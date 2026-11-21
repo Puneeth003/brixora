@@ -6,11 +6,12 @@ import { Suspense } from "react";
 import { getOwner } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { MY_PROPERTY_SELECT } from "@/lib/owner";
-import { formatDate, formatPrice, displayPhone } from "@/lib/format";
+import { formatDate, formatPrice } from "@/lib/format";
+import { unreadReplies } from "@/lib/member";
+import { AccountShell } from "@/components/account/AccountShell";
 import { publicImageUrl } from "@/lib/site";
 import { PropertyStatusBadge } from "@/components/StatusBadge";
 import type { MyProperty } from "@/lib/types";
-import { signOut } from "./actions";
 
 export const metadata: Metadata = { title: "Manage my listing", robots: { index: false } };
 
@@ -31,7 +32,7 @@ async function Content({ searchParams }: Pick<PageProps<"/manage">, "searchParam
     redirect(`/login?next=${encodeURIComponent(typeof next === "string" && next.startsWith("/manage") ? next : "/manage")}`);
   }
 
-  const [list, requests] = await Promise.all([
+  const [list, requests, unread] = await Promise.all([
     db.all<MyProperty>(
       `SELECT ${MY_PROPERTY_SELECT} FROM properties p WHERE p.owner_id = ? AND p.status <> 'draft' ORDER BY p.created_at DESC`,
       [owner.id],
@@ -41,33 +42,24 @@ async function Content({ searchParams }: Pick<PageProps<"/manage">, "searchParam
         WHERE p.owner_id = ? AND r.status = 'pending' AND r.submitted = 1`,
       [owner.id],
     ),
+    unreadReplies(owner.id),
   ]);
   const pending = new Map<string, number>();
   for (const r of requests) pending.set(r.property_id, (pending.get(r.property_id) ?? 0) + 1);
 
   return (
-    <>
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">My listings</h1>
-          <p className="text-sm text-zinc-500">
-            Signed in as {owner.profile.name ? `${owner.profile.name} · ` : ""}
-            {displayPhone(owner.phone)}
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <Link href="/account" className="btn-secondary">
-            My account
-          </Link>
-          <Link href="/post" className="btn-primary">
-            Post another property
-          </Link>
-          <form action={signOut}>
-            <button className="btn-secondary">Sign out</button>
-          </form>
-        </div>
-      </div>
-
+    <AccountShell
+      active="/manage"
+      title="My listings"
+      name={owner.profile.name}
+      phone={owner.phone}
+      unread={unread}
+      actions={
+        <Link href="/post" className="btn-primary">
+          Post another property
+        </Link>
+      }
+    >
       {list.length === 0 ? (
         <div className="card p-10 text-center text-zinc-500">
           You haven&apos;t submitted any properties with this number yet.
@@ -105,6 +97,6 @@ async function Content({ searchParams }: Pick<PageProps<"/manage">, "searchParam
           })}
         </ul>
       )}
-    </>
+    </AccountShell>
   );
 }

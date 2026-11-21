@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { normalizeIndianPhone } from "@/lib/format";
@@ -37,6 +38,8 @@ export async function updateMemberProfile(_prev: ActionState, formData: FormData
     "id = ?",
     [member.id],
   );
+  // The name is shown in the header and page titles; reload them.
+  revalidatePath("/", "layout");
   return { ok: true, message: "Saved." };
 }
 

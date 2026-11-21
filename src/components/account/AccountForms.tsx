@@ -26,7 +26,13 @@ export function ProfileForm({
   altPhone: string | null;
   waUpdates: boolean;
 }) {
-  const [state, action, pending] = useActionState(updateMemberProfile, null);
+  const router = useRouter();
+  // React resets the form to its defaultValues after submitting; refresh so they are the saved ones.
+  const [state, action, pending] = useActionState(async (prev: ActionState, fd: FormData) => {
+    const res = await updateMemberProfile(prev, fd);
+    if (res?.ok) router.refresh();
+    return res;
+  }, null);
   return (
     <form action={action} className="grid gap-3 sm:grid-cols-2">
       <label className="block">
