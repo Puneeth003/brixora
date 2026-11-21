@@ -37,8 +37,8 @@ async function Content({ params }: Pick<PageProps<"/manage/[ref]">, "params">) {
   if (!p) notFound();
 
   const [imgs, requests, docs, visit, audit] = await Promise.all([
-    db.all<Pick<PropertyImage, "id" | "watermarked_path" | "is_visible" | "approved" | "change_request_id">>(
-      "SELECT id, watermarked_path, is_visible, approved, change_request_id FROM property_images WHERE property_id = ? ORDER BY sort_order",
+    db.all<Pick<PropertyImage, "id" | "watermarked_path" | "is_visible" | "is_cover" | "approved" | "change_request_id">>(
+      "SELECT id, watermarked_path, is_visible, is_cover, approved, change_request_id FROM property_images WHERE property_id = ? ORDER BY is_cover DESC, sort_order, created_at",
       [p.id],
     ),
     db.all<ChangeRequest>(
@@ -67,6 +67,8 @@ async function Content({ params }: Pick<PageProps<"/manage/[ref]">, "params">) {
   const liveImages = imgs
     .filter((i) => !i.change_request_id || i.approved)
     .map((i) => ({ id: i.id, url: publicImageUrl(i.watermarked_path)!, is_visible: i.is_visible }));
+  // Everything the owner uploaded, except photos from change requests we turned down.
+  const gallery = imgs.filter((i) => !(i.change_request_id && !i.approved && !i.is_visible));
   const blocked = {
     price: requests.some((r) => r.type === "price" && r.status === "pending"),
     details: requests.some((r) => r.type === "details" && r.status === "pending"),
@@ -143,6 +145,43 @@ async function Content({ params }: Pick<PageProps<"/manage/[ref]">, "params">) {
         )}
         {p.status === "archived" && <p className="mt-4 rounded-lg bg-zinc-100 p-3 text-sm text-zinc-700">This listing is withdrawn. Contact us to bring it back.</p>}
       </div>
+
+      <section className="card p-5">
+        <h2 className="mb-3 font-semibold">
+          Photos <span className="font-normal text-zinc-500">({gallery.length})</span>
+        </h2>
+        {gallery.length === 0 ? (
+          <p className="text-sm text-zinc-500">No photos yet.</p>
+        ) : (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {gallery.map((img) => {
+              const url = publicImageUrl(img.watermarked_path);
+              if (!url) return null;
+              const waiting = Boolean(img.change_request_id && !img.approved);
+              return (
+                <a
+                  key={img.id}
+                  href={url}
+                  target="_blank"
+                  rel="noopener"
+                  className={`relative block aspect-[4/3] overflow-hidden rounded-lg bg-zinc-100 ${img.is_visible || waiting ? "" : "opacity-50"}`}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element -- owner's own uploads, already resized */}
+                  <img src={url} alt="" loading="lazy" className="size-full object-cover" />
+                  <span className="absolute top-1.5 left-1.5 flex flex-wrap gap-1">
+                    {img.is_cover && img.is_visible && <span className="badge bg-brand-600 text-white">Cover</span>}
+                    {waiting && <span className="badge bg-amber-400 text-amber-950">Waiting for review</span>}
+                    {!img.is_visible && !waiting && <span className="badge bg-zinc-800 text-white">Hidden</span>}
+                  </span>
+                </a>
+              );
+            })}
+          </div>
+        )}
+        <p className="mt-3 text-xs text-zinc-500">
+          {p.status === "approved" ? "To add or remove photos, use “Update details” below." : "Tap a photo to see it full size."}
+        </p>
+      </section>
 
       {p.status === "approved" && (
         <OwnerRequests
