@@ -13,11 +13,11 @@ export const metadata: Metadata = { title: "My account", robots: { index: false 
 
 export default function AccountPage() {
   return (
-    <div className="container-page max-w-4xl py-10">
+    <>
       <Suspense fallback={<div className="card mx-auto h-64 max-w-md animate-pulse bg-zinc-50" />}>
         <Content />
       </Suspense>
-    </div>
+    </>
   );
 }
 
@@ -40,7 +40,7 @@ async function Content() {
   ];
 
   return (
-    <AccountShell active="/account" name={member.profile.name} phone={member.phone} unread={unread}>
+    <AccountShell>
       <div className="grid gap-4 sm:grid-cols-3">
         {cards.map((c) => (
           <Link key={c.href} href={c.href} className="card block p-5 hover:border-brand-300">

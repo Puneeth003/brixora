@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { TagIcon } from "@/components/icons";
-import { memberSignOut } from "@/app/(site)/account/actions";
+import { memberSignOut } from "@/app/(site)/(owner)/account/actions";
 import { ACCOUNT_LINKS, GUEST_LINKS, isAccountLinkActive, useUnread, type HeaderUser } from "./ProfileMenu";
 
 export const NAV_LINKS: { href: string; match: string; label: string; highlight?: boolean }[] = [

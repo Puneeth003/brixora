@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useActionState, useState } from "react";
-import { requestPriceChange, requestSold, startDetailsRequest, submitDetailsRequest, uploadChangePhoto } from "@/app/(site)/manage/actions";
+import { requestPriceChange, requestSold, startDetailsRequest, submitDetailsRequest, uploadChangePhoto } from "@/app/(site)/(owner)/manage/actions";
 import { compressImage } from "@/lib/compress";
 import { PHOTO_LIMITS } from "@/lib/constants";
 

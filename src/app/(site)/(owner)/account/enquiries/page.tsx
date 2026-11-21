@@ -15,11 +15,11 @@ export const metadata: Metadata = { title: "My enquiries", robots: { index: fals
 
 export default function EnquiriesPage() {
   return (
-    <div className="container-page max-w-4xl py-10">
+    <>
       <Suspense fallback={<div className="card mx-auto h-64 max-w-md animate-pulse bg-zinc-50" />}>
         <Content />
       </Suspense>
-    </div>
+    </>
   );
 }
 
@@ -59,7 +59,7 @@ async function Content() {
     : [];
 
   return (
-    <AccountShell active="/account/enquiries" name={member.profile.name} phone={member.phone} unread={unread}>
+    <AccountShell title="My enquiries">
       <MarkRepliesRead unread={unread} />
       {enquiries.length === 0 ? (
         <div className="card p-10 text-center text-sm text-zinc-500">

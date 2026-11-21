@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useState } from "react";
-import { markRepliesRead, sendMemberMessage, updateMemberProfile } from "@/app/(site)/account/actions";
+import { markRepliesRead, sendMemberMessage, updateMemberProfile } from "@/app/(site)/(owner)/account/actions";
 import { REPLIES_READ_EVENT } from "@/components/public/ProfileMenu";
 import { SHORTLIST_EVENT, readShortlist, toggleShortlist } from "@/lib/shortlist";
 import type { ActionState } from "@/lib/types";

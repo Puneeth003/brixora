@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { UserIcon } from "@/components/icons";
-import { memberSignOut } from "@/app/(site)/account/actions";
+import { memberSignOut } from "@/app/(site)/(owner)/account/actions";
 
 export type HeaderUser = { name: string | null; phone: string; unread: number };
 

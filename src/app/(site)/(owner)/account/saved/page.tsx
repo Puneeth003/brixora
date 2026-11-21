@@ -4,7 +4,6 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { getOwner } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { unreadReplies } from "@/lib/member";
 import { AccountShell } from "@/components/account/AccountShell";
 import { PropertyCard } from "@/components/public/PropertyCard";
 import type { ListingCard } from "@/lib/queries";
@@ -13,18 +12,18 @@ export const metadata: Metadata = { title: "Saved properties", robots: { index: 
 
 export default function SavedPage() {
   return (
-    <div className="container-page max-w-5xl py-10">
+    <>
       <Suspense fallback={<div className="card mx-auto h-64 max-w-md animate-pulse bg-zinc-50" />}>
         <Content />
       </Suspense>
-    </div>
+    </>
   );
 }
 
 async function Content() {
   const member = await getOwner();
   if (!member) redirect("/login?next=/account/saved");
-  const [items, unread] = await Promise.all([
+  const [items] = await Promise.all([
     // Only live listings; saved ones that sold or expired drop out.
     db.all<ListingCard>(
       `SELECT p.id, p.reference_no, p.listing_type, p.property_type, p.title, p.price, p.price_negotiable, p.locality, p.city,
@@ -33,11 +32,10 @@ async function Content() {
         WHERE s.user_id = ? ORDER BY s.created_at DESC`,
       [member.id],
     ),
-    unreadReplies(member.id),
   ]);
 
   return (
-    <AccountShell active="/account/saved" name={member.profile.name} phone={member.phone} unread={unread}>
+    <AccountShell>
       {items.length ? (
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {items.map((p) => (

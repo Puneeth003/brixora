@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { getOwner } from "@/lib/auth";
-import { unreadReplies } from "@/lib/member";
 import { AccountShell } from "@/components/account/AccountShell";
 import { ShortlistView } from "@/components/public/ShortlistView";
 
@@ -14,11 +13,11 @@ export const metadata: Metadata = {
 
 export default function ShortlistPage() {
   return (
-    <div className="container-page max-w-4xl py-10">
+    <>
       <Suspense fallback={<Plain />}>
         <Content />
       </Suspense>
-    </div>
+    </>
   );
 }
 
@@ -26,9 +25,8 @@ export default function ShortlistPage() {
 async function Content() {
   const owner = await getOwner();
   if (!owner) return <Plain />;
-  const unread = await unreadReplies(owner.id);
   return (
-    <AccountShell active="/shortlist" title="Shortlist" name={owner.profile.name} phone={owner.phone} unread={unread}>
+    <AccountShell title="Shortlist">
       <p className="mb-4 text-sm text-zinc-500">Saved on this device only.</p>
       <ShortlistView />
     </AccountShell>

@@ -18,11 +18,11 @@ export const metadata: Metadata = { title: "Manage listing", robots: { index: fa
 
 export default function ManageListingPage({ params }: PageProps<"/manage/[ref]">) {
   return (
-    <div className="container-page max-w-4xl py-10">
+    <>
       <Suspense fallback={<div className="card h-96 animate-pulse bg-zinc-50" />}>
         <Content params={params} />
       </Suspense>
-    </div>
+    </>
   );
 }
 

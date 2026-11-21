@@ -7,7 +7,6 @@ import { getOwner } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { MY_PROPERTY_SELECT } from "@/lib/owner";
 import { formatDate, formatPrice } from "@/lib/format";
-import { unreadReplies } from "@/lib/member";
 import { AccountShell } from "@/components/account/AccountShell";
 import { publicImageUrl } from "@/lib/site";
 import { PropertyStatusBadge } from "@/components/StatusBadge";
@@ -17,11 +16,11 @@ export const metadata: Metadata = { title: "Manage my listing", robots: { index:
 
 export default function ManagePage({ searchParams }: PageProps<"/manage">) {
   return (
-    <div className="container-page max-w-4xl py-10">
+    <>
       <Suspense fallback={<div className="card mx-auto h-64 max-w-md animate-pulse bg-zinc-50" />}>
         <Content searchParams={searchParams} />
       </Suspense>
-    </div>
+    </>
   );
 }
 
@@ -32,7 +31,7 @@ async function Content({ searchParams }: Pick<PageProps<"/manage">, "searchParam
     redirect(`/login?next=${encodeURIComponent(typeof next === "string" && next.startsWith("/manage") ? next : "/manage")}`);
   }
 
-  const [list, requests, unread] = await Promise.all([
+  const [list, requests] = await Promise.all([
     db.all<MyProperty>(
       `SELECT ${MY_PROPERTY_SELECT} FROM properties p WHERE p.owner_id = ? AND p.status <> 'draft' ORDER BY p.created_at DESC`,
       [owner.id],
@@ -42,18 +41,13 @@ async function Content({ searchParams }: Pick<PageProps<"/manage">, "searchParam
         WHERE p.owner_id = ? AND r.status = 'pending' AND r.submitted = 1`,
       [owner.id],
     ),
-    unreadReplies(owner.id),
   ]);
   const pending = new Map<string, number>();
   for (const r of requests) pending.set(r.property_id, (pending.get(r.property_id) ?? 0) + 1);
 
   return (
     <AccountShell
-      active="/manage"
       title="My listings"
-      name={owner.profile.name}
-      phone={owner.phone}
-      unread={unread}
       actions={
         <Link href="/post" className="btn-primary">
           Post another property

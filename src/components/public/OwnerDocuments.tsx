@@ -5,7 +5,7 @@ import { useState, useTransition } from "react";
 import { Dropdown } from "@/components/Dropdown";
 import { DOCUMENT_LIMITS, DOCUMENT_TYPES, documentTypeLabel } from "@/lib/constants";
 import { compressImage } from "@/lib/compress";
-import { deleteOwnDocument, uploadListingDocument } from "@/app/(site)/manage/actions";
+import { deleteOwnDocument, uploadListingDocument } from "@/app/(site)/(owner)/manage/actions";
 import type { DocumentType } from "@/lib/types";
 
 type Doc = { id: string; doc_type: string; original_name: string | null; status: "pending" | "accepted" | "rejected"; review_note: string | null; created_at: string };
