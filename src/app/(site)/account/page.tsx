@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import { unreadReplies } from "@/lib/member";
 import { AccountShell } from "@/components/account/AccountShell";
 import { ProfileForm } from "@/components/account/AccountForms";
+import { displayPhone } from "@/lib/format";
 
 export const metadata: Metadata = { title: "My account", robots: { index: false } };
 
@@ -24,7 +25,7 @@ async function Content() {
   const member = await getOwner();
   if (!member) redirect("/login?next=/account");
   const [me, enquiries, unread, listings, live, saved] = await Promise.all([
-    db.one<{ email: string | null }>("SELECT email FROM users WHERE id = ?", [member.id]),
+    db.one<{ email: string | null; work_phone: string | null; wa_opt_out: boolean }>("SELECT email, work_phone, wa_opt_out FROM users WHERE id = ?", [member.id]),
     db.count("SELECT COUNT(*) FROM enquiries WHERE user_id = ?", [member.id]),
     unreadReplies(member.id),
     db.count("SELECT COUNT(*) FROM properties WHERE owner_id = ? AND status <> 'draft'", [member.id]),
@@ -35,7 +36,7 @@ async function Content() {
   const cards = [
     { href: "/account/enquiries", label: "My enquiries", value: enquiries, note: unread ? `${unread} new repl${unread === 1 ? "y" : "ies"}` : "Replies from our team" },
     { href: "/manage", label: "My listings", value: listings, note: listings ? `${live} live` : "Post your property for free" },
-    { href: "/account/saved", label: "Saved properties", value: saved, note: "Your shortlist" },
+    { href: "/shortlist", label: "Shortlist", value: saved, note: "Properties you saved" },
   ];
 
   return (
@@ -51,8 +52,15 @@ async function Content() {
       </div>
 
       <section className="card mt-6 p-5">
-        <h2 className="mb-4 font-semibold">Your details</h2>
-        <ProfileForm name={member.profile.name} email={me?.email ?? null} />
+        <h2 className="mb-1 font-semibold">Edit profile</h2>
+        <p className="mb-4 text-sm text-zinc-500">Your name is shown to our team only, never on the website.</p>
+        <ProfileForm
+          name={member.profile.name}
+          email={me?.email ?? null}
+          phone={displayPhone(member.phone)}
+          altPhone={me?.work_phone ?? null}
+          waUpdates={!me?.wa_opt_out}
+        />
         <p className="mt-4 text-xs text-zinc-500">You sign in with your WhatsApp number; there&apos;s no password to remember.</p>
       </section>
 

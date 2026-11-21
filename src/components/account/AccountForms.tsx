@@ -13,17 +13,53 @@ function Status({ state }: { state: ActionState }) {
   return <p className={`text-sm ${state.ok ? "text-brand-700" : "text-red-600"}`}>{state.ok ? state.message : state.error}</p>;
 }
 
-export function ProfileForm({ name, email }: { name: string | null; email: string | null }) {
+export function ProfileForm({
+  name,
+  email,
+  phone,
+  altPhone,
+  waUpdates,
+}: {
+  name: string | null;
+  email: string | null;
+  phone: string;
+  altPhone: string | null;
+  waUpdates: boolean;
+}) {
   const [state, action, pending] = useActionState(updateMemberProfile, null);
   return (
     <form action={action} className="grid gap-3 sm:grid-cols-2">
       <label className="block">
         <span className="label">Your name</span>
-        <input name="name" defaultValue={name ?? ""} required className="input" />
+        <input name="name" defaultValue={name ?? ""} required maxLength={80} className="input" />
       </label>
       <label className="block">
         <span className="label">Email (optional)</span>
         <input name="email" type="email" defaultValue={email ?? ""} className="input" />
+      </label>
+      <label className="block">
+        <span className="label">WhatsApp number (sign-in)</span>
+        <input value={phone} readOnly disabled className="input bg-zinc-50 text-zinc-500" />
+        <span className="mt-1 block text-xs text-zinc-500">To use a different number, sign in with it.</span>
+      </label>
+      <label className="block">
+        <span className="label">Other number (optional)</span>
+        <input
+          name="alt_phone"
+          defaultValue={altPhone ? altPhone.replace(/^91/, "") : ""}
+          inputMode="numeric"
+          maxLength={17}
+          placeholder="98765 43210"
+          className="input"
+        />
+        <span className="mt-1 block text-xs text-zinc-500">Our team can call you here too.</span>
+      </label>
+      <label className="flex items-start gap-2.5 text-sm sm:col-span-2">
+        <input type="checkbox" name="wa_updates" defaultChecked={waUpdates} className="mt-0.5 size-4 shrink-0 accent-brand-600" />
+        <span>
+          Send me WhatsApp updates about my listings (approval, change requests, site visits).
+          <span className="block text-xs text-zinc-500">Sign-in codes are always sent.</span>
+        </span>
       </label>
       <div className="flex items-center gap-3 sm:col-span-2">
         <button className="btn-primary" disabled={pending}>

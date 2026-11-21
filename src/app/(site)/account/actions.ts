@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { normalizeIndianPhone } from "@/lib/format";
 import { endSession, getOwner } from "@/lib/auth";
 import { db, transaction, uuid } from "@/lib/db";
 import { logClientActivity } from "@/lib/crm";
@@ -22,11 +23,20 @@ export async function updateMemberProfile(_prev: ActionState, formData: FormData
     })
     .safeParse({ name: formData.get("name"), email: String(formData.get("email") ?? "").trim() || null });
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
+  // Optional second number for our team to call (owners keep the users.work_phone column).
+  const altRaw = String(formData.get("alt_phone") ?? "").trim();
+  const altPhone = altRaw ? normalizeIndianPhone(altRaw) : null;
+  if (altRaw && !altPhone) return { ok: false, error: "Enter a valid 10-digit mobile number for the other number." };
   if (parsed.data.email) {
     const taken = await db.one<{ id: string }>("SELECT id FROM users WHERE email = ? AND id <> ?", [parsed.data.email, member.id]);
     if (taken) return { ok: false, error: "That email is already used by another account." };
   }
-  await db.update("users", parsed.data, "id = ?", [member.id]);
+  await db.update(
+    "users",
+    { ...parsed.data, work_phone: altPhone, wa_opt_out: formData.get("wa_updates") !== "on" },
+    "id = ?",
+    [member.id],
+  );
   return { ok: true, message: "Saved." };
 }
 

@@ -9,8 +9,8 @@ import { memberSignOut } from "@/app/(site)/account/actions";
 export type HeaderUser = { name: string | null; phone: string; unread: number };
 
 export const ACCOUNT_LINKS = [
-  // The account page, labelled "My listings" at the owner's request.
-  { href: "/account", label: "My listings" },
+  { href: "/manage", label: "My listings" },
+  { href: "/account", label: "My account" },
   { href: "/account/enquiries", label: "My enquiries" },
   { href: "/shortlist", label: "Shortlist" },
 ];
