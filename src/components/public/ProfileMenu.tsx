@@ -12,13 +12,11 @@ export const ACCOUNT_LINKS = [
   { href: "/manage", label: "My listings" },
   { href: "/account", label: "My account" },
   { href: "/account/enquiries", label: "My enquiries" },
-  { href: "/shortlist", label: "Shortlist" },
 ];
 
 /** The profile menu when signed out. */
 export const GUEST_LINKS = [
   { href: "/manage", label: "My listings" },
-  { href: "/shortlist", label: "Shortlist" },
 ];
 
 /** "/account" only matches itself; the others match their section. */

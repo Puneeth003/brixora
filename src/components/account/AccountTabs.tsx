@@ -8,7 +8,6 @@ const TABS = [
   { href: "/manage", label: "My listings" },
   { href: "/account", label: "My account" },
   { href: "/account/enquiries", label: "My enquiries" },
-  { href: "/shortlist", label: "Shortlist" },
 ];
 
 const isActive = (href: string, pathname: string) =>

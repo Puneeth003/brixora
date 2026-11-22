@@ -5,7 +5,7 @@ import { unreadReplies } from "@/lib/member";
 import { AccountTabs } from "@/components/account/AccountTabs";
 import { memberSignOut } from "./account/actions";
 
-// The owner's area: My listings, My account, My enquiries, Shortlist. The signed-in bar
+// The owner's area: My listings, My account, My enquiries. The signed-in bar
 // and tabs live here, so switching tabs only swaps the page below instead of redrawing
 // everything. Signed out (e.g. a buyer's shortlist) there's no bar and no tabs.
 export default function OwnerLayout({ children }: { children: React.ReactNode }) {

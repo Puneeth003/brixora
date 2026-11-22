@@ -11,7 +11,7 @@ export const NAV_LINKS: { href: string; match: string; label: string; highlight?
   { href: "/", match: "/", label: "Home" },
   { href: "/properties?listing=sale", match: "/properties", label: "Buy" },
   { href: "/post", match: "/post", label: "Sell", highlight: true },
-  // My listings and Shortlist live in the profile menu (ACCOUNT_LINKS / GUEST_LINKS).
+  // My listings and My enquiries live in the profile menu (ACCOUNT_LINKS / GUEST_LINKS).
 ];
 
 /** Home only matches the exact root; every other link matches its section prefix. */

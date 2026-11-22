@@ -24,24 +24,22 @@ export default function AccountPage() {
 async function Content() {
   const member = await getOwner();
   if (!member) redirect("/login?next=/account");
-  const [me, enquiries, unread, listings, live, saved] = await Promise.all([
+  const [me, enquiries, unread, listings, live] = await Promise.all([
     db.one<{ email: string | null; work_phone: string | null; wa_opt_out: boolean }>("SELECT email, work_phone, wa_opt_out FROM users WHERE id = ?", [member.id]),
     db.count("SELECT COUNT(*) FROM enquiries WHERE user_id = ?", [member.id]),
     unreadReplies(member.id),
     db.count("SELECT COUNT(*) FROM properties WHERE owner_id = ? AND status <> 'draft'", [member.id]),
     db.count("SELECT COUNT(*) FROM properties WHERE owner_id = ? AND status = 'approved'", [member.id]),
-    db.count("SELECT COUNT(*) FROM saved_properties s JOIN public_properties p ON p.id = s.property_id WHERE s.user_id = ?", [member.id]),
   ]);
 
   const cards = [
     { href: "/account/enquiries", label: "My enquiries", value: enquiries, note: unread ? `${unread} new repl${unread === 1 ? "y" : "ies"}` : "Replies from our team" },
-    { href: "/manage", label: "My listings", value: listings, note: listings ? `${live} live` : "Post your property for free" },
-    { href: "/shortlist", label: "Shortlist", value: saved, note: "Properties you saved" },
+    { href: "/manage", label: "My listings", value: listings, note: listings ? `${live} live` : "Post your property" },
   ];
 
   return (
     <AccountShell>
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2">
         {cards.map((c) => (
           <Link key={c.href} href={c.href} className="card block p-5 hover:border-brand-300">
             <p className="text-sm text-zinc-500">{c.label}</p>

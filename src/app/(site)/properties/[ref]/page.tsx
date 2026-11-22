@@ -18,7 +18,6 @@ import { RecentlyViewed } from "@/components/public/RecentlyViewed";
 import { CompareButton } from "@/components/public/Compare";
 import { LocalityMap } from "@/components/public/LocalityMap";
 import { pricePerSqft, shareLinks } from "@/lib/listing-facts";
-import { SaveButton } from "@/components/account/AccountForms";
 import { ShieldIcon } from "@/components/icons";
 
 export async function generateMetadata({ params }: PageProps<"/properties/[ref]">): Promise<Metadata> {
@@ -207,7 +206,6 @@ async function Detail({ params }: Pick<PageProps<"/properties/[ref]">, "params">
             </p>
             <EnquiryForm refNo={p.reference_no} visitDates={visitDates} />
           </div>
-          <SaveButton propertyId={p.id} refNo={p.reference_no} />
           {p.verified_at && (
             <div className="card flex items-start gap-3 p-4 text-sm">
               <ShieldIcon className="mt-0.5 size-5! text-emerald-600" />
