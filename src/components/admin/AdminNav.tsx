@@ -88,13 +88,11 @@ function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Sec
     {
       title: tab === "sale" ? "For sale" : "For rent",
       view: tab,
-      // The property side, in the order the work happens: submitted → visited → live → changes.
+      // The property side, in the order the work happens: submitted → live → changes.
       items: [
         { href: "/admin/submissions", label: "New submissions", icon: "submissions", count: forTab(counts.saleSubmissions, counts.rentSubmissions), tone: "warn" },
-        visits,
         { href: "/admin/listings", label: "Listings", icon: "listings" },
         { href: "/admin/requests", label: "Change requests", icon: "requests", count: forTab(counts.saleRequests, counts.rentRequests), tone: "warn" },
-        { href: "/admin/insights/listings", label: "Hot & cold", icon: "insights" },
         { href: "/admin/builders", label: "Builders", icon: "builders" },
       ],
     },
@@ -105,6 +103,9 @@ function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Sec
       items: [
         { href: "/admin/enquiries", label: "Enquiries", icon: "enquiries", count: counts.enquiries, tone: "bad" },
         ...leads,
+        // Every desk here, so both sale and rent visits count.
+        { ...visits, count: counts.saleVisits + counts.rentVisits },
+        { href: "/admin/insights/listings", label: "Hot & cold", icon: "insights" },
         { href: "/admin/deals", label: "Deals", icon: "deals" },
         { href: "/admin/partners", label: "Partners", icon: "partners" },
       ],
