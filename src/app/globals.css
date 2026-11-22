@@ -227,8 +227,8 @@ body {
   box-shadow: 0 16px 40px -16px rgba(10, 16, 12, 0.35);
 }
 .admin-nav-heading {
-  padding: 0 16px 6px;
-  font-size: 12px;
+  padding: 0 16px 4px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -238,17 +238,17 @@ body {
   display: grid;
   grid-template-columns: 1fr 1fr auto;
   gap: 6px;
-  margin: 0 14px 22px;
+  margin: 0 14px 14px;
 }
 .admin-desk-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  height: 42px;
-  padding: 0 14px;
+  gap: 7px;
+  height: 36px;
+  padding: 0 12px;
   border-radius: 999px;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
   color: var(--s-text);
   background: #fff;
@@ -256,7 +256,7 @@ body {
   transition: background 0.14s, color 0.14s, box-shadow 0.14s;
 }
 .admin-desk-btn.is-icon {
-  width: 42px;
+  width: 36px;
   padding: 0;
 }
 .admin-desk-btn:hover {
@@ -271,19 +271,19 @@ body {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 14px;
-  min-height: 40px;
-  padding: 0 14px 0 16px;
+  gap: 12px;
+  min-height: 34px;
+  padding: 0 12px 0 16px;
   margin: 1px 0;
-  border-radius: 12px;
-  font-size: 15px;
+  border-radius: 10px;
+  font-size: 14px;
   font-weight: 600;
   color: #1b2420;
   transition: background 0.14s, color 0.14s;
 }
 .admin-nav-item svg {
-  width: 21px;
-  height: 21px;
+  width: 19px;
+  height: 19px;
   flex-shrink: 0;
   color: #27302c;
 }
@@ -307,9 +307,9 @@ body {
 }
 .admin-nav-count {
   margin-left: auto;
-  min-width: 22px;
-  height: 22px;
-  padding: 0 6px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
@@ -328,9 +328,9 @@ body {
   display: flex;
   width: 100%;
   align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
-  border-radius: 18px;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 16px;
   text-align: left;
   background: #fff;
   box-shadow: 0 0 0 1px #eee8db, 0 6px 16px -10px rgba(60, 45, 10, 0.25);

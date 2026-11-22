@@ -122,7 +122,7 @@ async function Shell({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <div className="admin-frame flex min-h-dvh flex-1" style={themeVars}>
+    <div className="admin-frame flex min-h-dvh flex-1 md:h-dvh md:max-h-dvh md:overflow-hidden" style={themeVars}>
       <AdminSidebar
         nav={{ role: staff.role, isPartner: partner, desk }}
         brandName={site.name}
@@ -142,7 +142,8 @@ async function Shell({ children }: { children: React.ReactNode }) {
         }}
         footer={<UserCard name={displayName} email={staff.email} role={partner ? "partner" : staff.role} signOut={signOut} />}
       />
-      <div className="flex min-w-0 flex-1 flex-col md:py-3 md:pr-3">
+      {/* Desktop: the content column scrolls on its own; the sidebar never moves with it. */}
+      <div id="admin-scroll" className="flex min-w-0 flex-1 flex-col md:overflow-y-auto md:overscroll-contain md:py-3 md:pr-3">
         <div className="admin-canvas flex min-h-full flex-1 flex-col md:rounded-[28px]">
           {/* Phones: slim top bar beside the menu button. */}
           <header className="flex items-center justify-end gap-2 px-4 pt-3 pb-1 pl-[68px] md:hidden">

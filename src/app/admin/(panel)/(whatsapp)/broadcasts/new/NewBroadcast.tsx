@@ -682,7 +682,8 @@ export function NewBroadcast({
     if (i === 3) setMinAt(toLocalInput(new Date()));
     update({ step: i });
     setSendError(null);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    // On desktop the admin content scrolls inside #admin-scroll, not the window.
+    (document.getElementById("admin-scroll") ?? window).scrollTo({ top: 0, behavior: "smooth" });
   }
 
   function buildInput(scheduledAt: string | null): BroadcastInput | null {

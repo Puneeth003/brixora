@@ -146,7 +146,15 @@ export const NAV_ICONS: Record<string, React.ReactNode> = {
       <P d="M12 3c1 3 4 4.5 4 8.5a4 4 0 0 1-8 0c0-1.6.6-2.6 1.5-3.5.3 1.4 1 2 1.8 2.3C11 8 11 5.5 12 3z" />
       <P d="M8 21h8" />
     </Svg>
-  ),  reminders: (
+  ),
+  // Site visits: a map pin (a buyer or tenant going to see a place); Calendar keeps the calendar.
+  visits: (
+    <Svg>
+      <P d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z" />
+      <circle cx="12" cy="9.5" r="2.5" />
+    </Svg>
+  ),
+  reminders: (
     <Svg>
       <P d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
       <P d="M10.3 21a1.9 1.9 0 0 0 3.4 0" />

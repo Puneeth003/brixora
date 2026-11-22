@@ -37,9 +37,6 @@ type Item = {
 type Section = {
   title?: string;
   items: Item[];
-  /** The desk an admin's links in this section show: "sale" / "rent" for the listings
-   *  section (the selected tab), "all" for pages that cover every desk. */
-  view?: Desk | "all";
   /** Starts folded (the "More" group); opens itself when one of its pages is open. */
   collapsible?: boolean;
 };
@@ -53,8 +50,8 @@ export type NavContext = {
 };
 
 // Sidebar (admins): Sale / Rent tabs on top, then that tab's listings section, Leads, and
-// everything else folded under More. Leads and More pages cover every desk, so their links
-// switch the lists to every desk; the tab stays on Sale or Rent for the listings.
+// everything else folded under More. Opening a More page keeps the chosen Sale / Rent / All
+// view: those pages just don't filter by it.
 function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Section[] {
   if (isPartner) {
     return [
@@ -78,7 +75,7 @@ function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Sec
     { href: "/admin/inbox", label: "Inbox", icon: "inbox", count: counts.unread, tone: "bad" },
     { href: "/admin/calendar", label: "Calendar", icon: "calendar" },
   ];
-  const sales: Item = { href: "/admin/sales", label: "Sales dashboard", icon: "sales" };
+  const sales: Item = { href: "/admin/sales", label: "Sales overview", icon: "sales" };
   // The admin's Sale / Rent / All switch (null or the buy desk show as All).
   const tab: "sale" | "rent" | "all" = desk === "sale" ? "sale" : desk === "rent" ? "rent" : "all";
   // Counts: the switch's side; agents get their own desk's total.
@@ -86,7 +83,7 @@ function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Sec
   // Two kinds of visit: the auditor's check of a property (Site audits, property side) and a
   // buyer or tenant going to see one (Site visits, Leads).
   const audits: Item = { href: "/admin/verifications", label: "Site audits", icon: "verify", count: forTab(counts.saleVisits, counts.rentVisits), tone: "warn" };
-  const leadVisits: Item = { href: "/admin/visits", label: "Site visits", icon: "calendar", count: counts.leadVisits, tone: "warn" };
+  const leadVisits: Item = { href: "/admin/visits", label: "Site visits", icon: "visits", count: counts.leadVisits, tone: "warn" };
 
   if (role !== "admin") {
     // Desk agents work their own desk: their leads, then the rest.
@@ -102,11 +99,11 @@ function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Sec
       title: tab === "sale" ? "For sale" : tab === "rent" ? "For rent" : "Listings",
       // The property side, in the order the work happens: submitted → live → changes.
       items: [
-        { href: "/admin/submissions", label: "New submissions", icon: "submissions", count: forTab(counts.saleSubmissions, counts.rentSubmissions), tone: "warn" },
+        { href: "/admin/submissions", label: "Submissions", icon: "submissions", count: forTab(counts.saleSubmissions, counts.rentSubmissions), tone: "warn" },
         audits,
         { href: "/admin/listings", label: "Listings", icon: "listings" },
         { href: "/admin/requests", label: "Change requests", icon: "requests", count: forTab(counts.saleRequests, counts.rentRequests), tone: "warn" },
-        { href: "/admin/builders", label: "Builders", icon: "builders" },
+        { href: "/admin/builders", label: "Builders & projects", icon: "builders" },
       ],
     },
     {
@@ -116,7 +113,7 @@ function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Sec
         ...leads,
         leadVisits,
         sales,
-        { href: "/admin/insights/listings", label: "Hot & cold", icon: "insights" },
+        { href: "/admin/insights/listings", label: "Hot & cold listings", icon: "insights" },
         { href: "/admin/deals", label: "Deals", icon: "deals" },
         { href: "/admin/partners", label: "Partners", icon: "partners" },
         { href: "/admin/clients/trash", label: "Trash", icon: "trash" },
@@ -124,7 +121,6 @@ function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Sec
     },
     {
       title: "More",
-      view: "all",
       collapsible: true,
       items: [
         { href: "/admin/users", label: "Users", icon: "users" },
@@ -149,18 +145,19 @@ function isActive(pathname: string, it: Item, siblings: Item[]) {
   return !siblings.some((o) => o !== it && o.href.length > it.href.length && o.href.startsWith(it.href) && hit(o.href));
 }
 
-type DeskNav = { current: Desk | "all"; go: (view: Desk | "all", href: string) => void };
+type DeskNav = { current: "sale" | "rent" | "all"; go: (view: "sale" | "rent" | "all", href: string) => void };
 
 /**
- * Opens a page with a given desk view: saves the choice (cookie, server action) only when it
- * changes, then navigates inside the app. Plain links stay plain links.
+ * The Sale / Rent / All switch: saves the choice (cookie, server action), then reopens the
+ * page inside the app. Sidebar links are plain links and never change it.
  */
 function useDeskNav(desk: Desk | null) {
   const router = useRouter();
   const pathname = usePathname();
   const [pending, start] = useTransition();
-  const current = desk ?? "all";
-  const go = (view: Desk | "all", href: string) =>
+  // An old "buy" choice (the switch no longer offers it) shows and filters as All.
+  const current = desk === "sale" || desk === "rent" ? desk : "all";
+  const go = (view: "sale" | "rent" | "all", href: string) =>
     start(async () => {
       await setDeskView(view);
       if (href === pathname) router.refresh();
@@ -169,7 +166,7 @@ function useDeskNav(desk: Desk | null) {
   return { nav: { current, go } as DeskNav, pending };
 }
 
-function NavSection({ s, desk, onNavigate }: { s: Section; desk: DeskNav | null; onNavigate?: () => void }) {
+function NavSection({ s, onNavigate }: { s: Section; onNavigate?: () => void }) {
   const pathname = usePathname();
   const activeItem = s.items.find((it) => isActive(pathname, it, s.items));
   const [open, setOpen] = useState(!s.collapsible || Boolean(activeItem));
@@ -180,8 +177,6 @@ function NavSection({ s, desk, onNavigate }: { s: Section; desk: DeskNav | null;
     if (activeItem) setOpen(true);
   }
   const needsAttention = s.items.some((it) => it.count);
-  // Admin links that need another desk view switch it first (see useDeskNav).
-  const switching = desk && s.view && s.view !== desk.current ? { desk, view: s.view } : null;
 
   return (
     <div>
@@ -209,13 +204,7 @@ function NavSection({ s, desk, onNavigate }: { s: Section; desk: DeskNav | null;
             <Link
               key={it.href}
               href={it.href}
-              onClick={(e) => {
-                if (switching) {
-                  e.preventDefault();
-                  switching.desk.go(switching.view, it.href);
-                }
-                onNavigate?.();
-              }}
+              onClick={() => onNavigate?.()}
               className="admin-nav-item"
               aria-current={active ? "page" : undefined}
             >
@@ -233,18 +222,18 @@ function NavSection({ s, desk, onNavigate }: { s: Section; desk: DeskNav | null;
   );
 }
 
-function NavList({ sections, desk, onNavigate }: { sections: Section[]; desk: DeskNav | null; onNavigate?: () => void }) {
+function NavList({ sections, onNavigate }: { sections: Section[]; onNavigate?: () => void }) {
   return (
-    <nav className="space-y-5">
+    <nav className="space-y-3.5">
       {sections.map((s, i) => (
-        <NavSection key={i} s={s} desk={desk} onNavigate={onNavigate} />
+        <NavSection key={i} s={s} onNavigate={onNavigate} />
       ))}
     </nav>
   );
 }
 
 // Sale and Rent are pills with an icon and a word (Sale's house fills in when on); All is only an icon.
-const DESK_TABS: { value: Desk | "all"; label: string; icon: React.ReactNode }[] = [
+const DESK_TABS: { value: "sale" | "rent" | "all"; label: string; icon: React.ReactNode }[] = [
   { value: "sale", label: "Sale", icon: <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" /> },
   {
     value: "rent",
@@ -269,10 +258,11 @@ const COMMON_PAGES = ["/admin/settings", "/admin/users", "/admin/workload", "/ad
  */
 function DeskTabs({ desk, pending, onNavigate }: { desk: DeskNav; pending: boolean; onNavigate?: () => void }) {
   const pathname = usePathname();
-  const current = desk.current === "sale" || desk.current === "rent" ? desk.current : "all";
+  const current = desk.current;
   const to = COMMON_PAGES.some((p) => pathname === p || pathname.startsWith(`${p}/`)) ? "/admin/clients" : pathname;
   return (
-    <div className={`admin-desk-switch transition-opacity ${pending ? "opacity-60" : ""}`} role="radiogroup" aria-label="Show sale, rent or all" aria-busy={pending}>
+    // Links that reopen the page for a side; the chosen one is marked aria-current.
+    <div className={`admin-desk-switch transition-opacity ${pending ? "opacity-60" : ""}`} role="group" aria-label="Show sale, rent or all" aria-busy={pending}>
       {DESK_TABS.map((t) => {
         const on = current === t.value;
         return (
@@ -284,8 +274,7 @@ function DeskTabs({ desk, pending, onNavigate }: { desk: DeskNav; pending: boole
               if (t.value !== desk.current || to !== pathname) desk.go(t.value, to);
               onNavigate?.();
             }}
-            role="radio"
-            aria-checked={on}
+            aria-current={on ? "true" : undefined}
             aria-label={t.value === "all" ? "All (sale and rent)" : t.label}
             title={t.value === "all" ? "All (sale and rent)" : undefined}
             className={`admin-desk-btn${t.value === "all" ? " is-icon" : ""}`}
@@ -307,7 +296,7 @@ function Brand({ nav, brandName }: { nav: NavContext; brandName: string }) {
   return (
     <Link href="/admin" className="block px-2" aria-label={`${brandName} admin home`}>
       {/* The public header's artwork (green and gold, with the tagline) for light backgrounds. */}
-      <Image src="/brand/logo-light.svg" alt={brandName} width={1014} height={248} unoptimized loading="eager" className="h-[50px] w-auto" />
+      <Image src="/brand/logo-light.svg" alt={brandName} width={1014} height={248} unoptimized loading="eager" className="h-[42px] w-auto" />
       {workspace && <span className="mt-1.5 block text-[11px] font-bold tracking-wider text-[var(--s-muted)] uppercase">{workspace} workspace</span>}
     </Link>
   );
@@ -330,20 +319,28 @@ export function AdminSidebar({
   const { nav: deskNav, pending } = useDeskNav(nav.desk);
   const desk = isAdmin ? deskNav : null;
   const tabs = (onNavigate?: () => void) => (desk ? <DeskTabs desk={desk} pending={pending} onNavigate={onNavigate} /> : null);
-  // The drawer closes itself on navigation (NavList onNavigate).
+  // The drawer closes itself on navigation (NavList onNavigate) and on Esc.
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented) setOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open]);
 
   return (
     <>
       <aside className="admin-side sticky top-0 hidden h-dvh w-[264px] shrink-0 flex-col md:flex">
-        <div className="px-4 pt-7 pb-6">
+        <div className="px-4 pt-5 pb-4">
           <Brand nav={nav} brandName={brandName} />
         </div>
         {tabs()}
-        <div className={`min-h-0 flex-1 overflow-y-auto px-3 pb-3 transition-opacity ${pending ? "opacity-60" : ""}`} aria-busy={pending}>
-          <NavList sections={sections} desk={desk} />
+        <div className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3 transition-opacity ${pending ? "opacity-60" : ""}`} aria-busy={pending}>
+          <NavList sections={sections} />
         </div>
-        <div className="px-3 pt-2 pb-4">{footer}</div>
+        <div className="px-3 pt-2 pb-3">{footer}</div>
       </aside>
 
       <div className="fixed top-3 left-3 z-30 md:hidden">
@@ -361,10 +358,10 @@ export function AdminSidebar({
               <Brand nav={nav} brandName={brandName} />
             </div>
             {tabs(() => setOpen(false))}
-            <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
-              <NavList sections={sections} desk={desk} onNavigate={() => setOpen(false)} />
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3">
+              <NavList sections={sections} onNavigate={() => setOpen(false)} />
             </div>
-            <div className="px-3 pt-2 pb-4">{footer}</div>
+            <div className="px-3 pt-2 pb-3">{footer}</div>
           </aside>
         </div>
       )}
