@@ -6,7 +6,7 @@ import "@/styles/leads.css";
 import { requireStaff } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { staffOptions } from "@/lib/crm";
-import { displayPhone, formatDate, formatDateTime } from "@/lib/format";
+import { formatDate, formatDateTime } from "@/lib/format";
 import { CLIENT_TYPES } from "@/lib/crm-constants";
 import { fromNow, nowMs } from "@/lib/time";
 import { requirementSummary } from "@/components/crm/ClientBadges";
@@ -441,11 +441,14 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
                                 {c.unread > 0 && <span className="cn-new">{c.unread} new</span>}
                               </LeadNameLink>
                               <span className="cn-sub" title={requirementSummary(c)}>
-                                {displayPhone(c.phone)}
-                                {" · "}
-                                {requirementSummary(c)}
-                                {!desk && ` · ${DESKS.find((d) => d.value === cDesk)?.short ?? ""}`}
-                                {c.enquiries > 0 && ` · ${c.enquiries} enquir${c.enquiries === 1 ? "y" : "ies"}`}
+                                {/* No phone number here: it's on the call button and in the lead. */}
+                                {[
+                                  requirementSummary(c),
+                                  !desk ? DESKS.find((d) => d.value === cDesk)?.short : null,
+                                  c.enquiries > 0 ? `${c.enquiries} enquir${c.enquiries === 1 ? "y" : "ies"}` : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ")}
                               </span>
                             </span>
                           </div>
@@ -517,7 +520,7 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
                             <OpenLeadButton id={c.id} name={c.name} tab="reminders" title="Reminders" className="row-act ra-bell">
                               <IconBell />
                             </OpenLeadButton>
-                            <a href={`tel:+${c.phone}`} className="row-act ra-call" title={`Call ${displayPhone(c.phone)}`} aria-label={`Call ${c.name}`}>
+                            <a href={`tel:+${c.phone}`} className="row-act ra-call" title={`Call ${c.name}`} aria-label={`Call ${c.name}`}>
                               <IconPhone />
                             </a>
                             <OpenLeadButton id={c.id} name={c.name} tab="notes" title="Notes" className="row-act ra-doc">

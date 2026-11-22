@@ -2,7 +2,7 @@ import type { Staff } from "@/lib/auth";
 import { clientListSearch, type ClientListQuery } from "@/lib/client-filters";
 import { db } from "@/lib/db";
 import { clientDesk, deskLabel, DESKS, type Desk } from "@/lib/desks";
-import { displayPhone, formatDateTime, formatPrice } from "@/lib/format";
+import { formatDateTime, formatPrice } from "@/lib/format";
 import { findStage, slaOverHours, stageMap } from "@/lib/lead-stages";
 import { allTags, tagsForClients } from "@/lib/lead-tags";
 import { requirementSummary } from "@/components/crm/ClientBadges";
@@ -112,7 +112,6 @@ export async function LeadsBoard({ staff, desk, query, now, openInDrawer = false
       id: r.id,
       name: r.name,
       phone: r.phone,
-      phoneText: displayPhone(r.phone),
       desk: cDesk,
       deskText: DESKS.find((d) => d.value === cDesk)?.short ?? "",
       status: r.status,

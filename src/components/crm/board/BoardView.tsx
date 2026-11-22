@@ -34,7 +34,6 @@ export type BoardCard = {
   id: string;
   name: string;
   phone: string;
-  phoneText: string;
   desk: Desk;
   deskText: string;
   /** Stage key stored on the lead. */
@@ -351,9 +350,6 @@ function Card({
             )}
             {card.name}
           </Link>
-          <a href={`tel:+${card.phone}`} draggable={false} className="text-xs text-[var(--s-muted)] tabular-nums hover:text-[var(--brand)]">
-            {card.phoneText}
-          </a>
         </div>
         {card.flags.temperature && <TemperatureChip value={card.flags.temperature} compact />}
       </div>
