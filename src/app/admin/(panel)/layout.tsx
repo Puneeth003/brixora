@@ -87,7 +87,7 @@ async function Shell({ children }: { children: React.ReactNode }) {
     partner
       ? 0
       : db.count(
-          `SELECT COUNT(*) FROM clients c WHERE c.status = 'new' AND c.last_contact_at IS NULL AND c.deleted_at IS NULL${mine("c.assigned_to")}`,
+          `SELECT COUNT(*) FROM clients c WHERE c.status = 'new' AND c.first_contact_at IS NULL AND c.deleted_at IS NULL${mine("c.assigned_to")}`,
           me,
         ),
     getSite(),

@@ -114,7 +114,7 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
   const page = Math.min(pages, Math.max(1, Math.floor(Number(one(sp.page))) || 1));
 
   // New leads (fresh enquiries nobody has contacted yet) come first, newest first.
-  const isNew = "(c.status = 'new' AND c.last_contact_at IS NULL)";
+  const isNew = "(c.status = 'new' AND c.first_contact_at IS NULL)";
   const order =
     params.tab === "due"
       ? "c.next_follow_up ASC"
@@ -432,7 +432,7 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
                                   ) : null}
                                   {c.name}
                                 </span>
-                                {c.status === "new" && !c.last_contact_at && <span className="cn-new">New</span>}
+                                {c.status === "new" && !c.first_contact_at && <span className="cn-new">New</span>}
                                 {c.unread > 0 && <span className="cn-new">{c.unread} new</span>}
                               </LeadNameLink>
                               <span className="cn-sub" title={requirementSummary(c)}>
