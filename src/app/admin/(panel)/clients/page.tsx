@@ -17,7 +17,6 @@ import { findStage, slaOverHours, stageBadgeStyle, stageMap } from "@/lib/lead-s
 import { allTags, tagsForClients } from "@/lib/lead-tags";
 import { LEAD_FLAGS, TEMPERATURES, tagColor } from "@/lib/lead-tags-shared";
 import { fieldsFor } from "@/lib/lead-fields";
-import { LeadQuickMenu } from "@/components/crm/lead-flags/LeadFlagControls";
 import { UnassignedLeads, unassignedCount } from "@/components/crm/assign/UnassignedLeads";
 import { LeadsBoard } from "@/components/crm/board/LeadsBoard";
 import { BulkSelection, RowSelect, SelectAll } from "@/components/crm/bulk/BulkSelection";
@@ -461,6 +460,7 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
                           </td>
                         )}
                         <td className="cell-status">
+                          <div className="stage-line">
                           <span className="lf-pill" style={stageBadgeStyle(stage?.color ?? "#71717a")}>
                             <span className="dot" />
                             {stage?.label ?? c.status}
@@ -472,18 +472,12 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
                                 {t.label}
                               </span>
                             ))}
-                            <LeadQuickMenu
-                              clientId={c.id}
-                              name={c.name}
-                              state={{ temperature: c.temperature ?? null, is_hot: Boolean(c.is_hot), is_highlighted: Boolean(c.is_highlighted), about_to_convert: Boolean(c.about_to_convert) }}
-                              tags={tags}
-                              library={library}
-                              canCreate={isAdmin}
-                              showTags={false}
-                            />
+                          </div>
                           </div>
                         </td>
-                        <td>{sourceLabel(sources, c.source)}</td>
+                        <td className="cell-source" title={sourceLabel(sources, c.source)}>
+                          {sourceLabel(sources, c.source)}
+                        </td>
                         <td>
                           {c.last_note ? (
                             <div className="ln-box" title={`${c.last_note}${c.last_note_at ? `\n— ${formatDateTime(c.last_note_at)}` : ""}`}>
