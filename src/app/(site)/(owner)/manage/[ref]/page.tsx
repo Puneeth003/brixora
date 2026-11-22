@@ -77,9 +77,14 @@ async function Content({ params }: Pick<PageProps<"/manage/[ref]">, "params">) {
 
   return (
     <div className="space-y-6">
-      <Link href="/manage" className="text-sm text-zinc-500 hover:text-brand-700">
-        ← All my listings
-      </Link>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Link href="/manage" className="text-sm text-zinc-500 hover:text-brand-700">
+          ← All my listings
+        </Link>
+        <Link href="/post" className="btn-primary">
+          Post another property
+        </Link>
+      </div>
 
       <div className="card p-5">
         <div className="flex flex-wrap items-center gap-2">
