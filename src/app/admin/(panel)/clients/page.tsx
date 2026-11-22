@@ -8,7 +8,7 @@ import { db } from "@/lib/db";
 import { staffOptions } from "@/lib/crm";
 import { displayPhone, formatDate, formatDateTime } from "@/lib/format";
 import { CLIENT_TYPES } from "@/lib/crm-constants";
-import { fromNow, istInputValue, nowMs } from "@/lib/time";
+import { fromNow, nowMs } from "@/lib/time";
 import { requirementSummary } from "@/components/crm/ClientBadges";
 import { activeDesk } from "@/lib/desks-server";
 import { clientDesk, deskLabel, DESKS, type Desk } from "@/lib/desks";
@@ -20,7 +20,6 @@ import { LEAD_FLAGS, TEMPERATURES, tagColor } from "@/lib/lead-tags-shared";
 import { fieldsFor } from "@/lib/lead-fields";
 import { LeadQuickMenu } from "@/components/crm/lead-flags/LeadFlagControls";
 import { UnassignedLeads, unassignedCount } from "@/components/crm/assign/UnassignedLeads";
-import { CallbackTimer } from "@/components/crm/assign/CallbackTimer";
 import { LeadsBoard } from "@/components/crm/board/LeadsBoard";
 import { BulkSelection, RowSelect, SelectAll } from "@/components/crm/bulk/BulkSelection";
 import { ClientForm } from "@/components/crm/forms";
@@ -29,18 +28,19 @@ import { DrawerLoading, LeadsShell, type DrawerTab } from "@/components/leads/Le
 import { DRAWER_TABS, LeadDrawer } from "@/components/leads/LeadDrawer";
 import { FilterBar, type FilterSelect } from "@/components/leads/FilterBar";
 import { LeadModal } from "@/components/leads/LeadModal";
-import { HighlightStar, LeadNameLink, LeadRow, OpenLeadButton, TrashButton } from "@/components/leads/LeadRowParts";
+import { HighlightStar, LeadNameLink, LeadRow, OpenLeadButton } from "@/components/leads/LeadRowParts";
 import {
   IconBell,
   IconBin,
   IconClock,
   IconCold,
-  IconDoc,
+  IconCheck,
   IconDownload,
   IconEdit,
   IconHot,
   IconInbox,
   IconList,
+  IconNote,
   IconPhone,
   IconPlus,
   IconSearch,
@@ -48,7 +48,6 @@ import {
   IconUpload,
   IconUser,
   IconWarm,
-  IconWhatsApp,
 } from "@/components/leads/icons";
 import type { Client, LeadCustomField } from "@/lib/types";
 import { ImportWizard } from "./import/ImportWizard";
@@ -208,7 +207,6 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
   if (params.from || params.to) chips.push(`Added ${params.from ? formatDate(`${params.from}T12:00:00+05:30`) : "…"} – ${params.to ? formatDate(`${params.to}T12:00:00+05:30`) : "now"}`);
   const clearHref = href({ q: "", agent: "", type: "", source: "", temp: "", tag: "", flag: "", from: "", to: "" });
 
-  const today = istInputValue(new Date(now).toISOString()).slice(0, 10);
 
   return (
     <div className="leads-ui">
@@ -288,7 +286,7 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
             {[
               { key: "open", label: "Open", icon: <IconInbox /> },
               { key: "due", label: "Follow-ups due", icon: <IconClock /> },
-              ...stages.map((s) => ({ key: s.key, label: s.label, icon: <span className="crm-tab-dot" style={{ backgroundColor: s.color }} /> })),
+              ...stages.map((s) => ({ key: s.key, label: s.label, icon: <span className="crm-tab-tick" style={{ color: s.color }}><IconCheck /></span> })),
               { key: "all", label: "All", icon: <IconList /> },
             ].map((t) => (
               <Link
@@ -359,13 +357,7 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
                     <th className="col-note">
                       <span className="th-sort">Latest note / enquiry</span>
                     </th>
-                    <th className="col-fu">
-                      <span className="th-sort">Follow-up</span>
-                    </th>
-                    <th className="col-created">
-                      <span className="th-sort">Created</span>
-                    </th>
-                    <th>Actions</th>
+                    <th className="col-actions">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -390,9 +382,6 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
                     const stage = findStage(map[cDesk], c.status);
                     const over = slaOverHours(stage, c.stage_changed_at, now);
                     const tags = rowTags.get(c.id) ?? [];
-                    const fuAt = c.next_follow_up ? new Date(c.next_follow_up).getTime() : null;
-                    const fuDay = c.next_follow_up ? istInputValue(c.next_follow_up).slice(0, 10) : "";
-                    const fu = fuAt === null ? null : fuAt < now ? "overdue" : fuDay === today ? "today" : "upcoming";
                     const agent = c.assigned_to ? (c.agent_name ?? c.agent_email ?? "Agent") : null;
                     return (
                       <LeadRow key={c.id} id={c.id} name={c.name} highlighted={Boolean(c.is_highlighted)} unassigned={isAdmin && !c.assigned_to}>
@@ -502,21 +491,6 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
                           )}
                         </td>
                         <td>
-                          {fu ? (
-                            <span className={`fu-pill fu-${fu}`}>
-                              <span className="fu-when">{fu === "overdue" ? "Overdue" : fu === "today" ? "Today" : "Upcoming"}</span>
-                              <span className="fu-date">{formatDateTime(c.next_follow_up)}</span>
-                            </span>
-                          ) : (
-                            <span className="fu-none">—</span>
-                          )}
-                          <CallbackTimer at={c.next_follow_up} now={now} status={c.status} />
-                        </td>
-                        <td className="created-cell">
-                          <strong>{c.creator_name ?? sourceLabel(sources, c.source)}</strong>
-                          <small>{formatDate(c.created_at)}</small>
-                        </td>
-                        <td>
                           <div className="row-actions">
                             <OpenLeadButton id={c.id} name={c.name} title="Open" className="row-act ra-edit">
                               <IconEdit />
@@ -527,16 +501,12 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
                             <OpenLeadButton id={c.id} name={c.name} tab="reminders" title="Reminders" className="row-act ra-bell">
                               <IconBell />
                             </OpenLeadButton>
-                            <a href={`https://wa.me/${c.phone}`} target="_blank" rel="noopener" className="row-act ra-wa" title="WhatsApp" aria-label={`WhatsApp ${c.name}`}>
-                              <IconWhatsApp />
-                            </a>
                             <a href={`tel:+${c.phone}`} className="row-act ra-call" title={`Call ${displayPhone(c.phone)}`} aria-label={`Call ${c.name}`}>
                               <IconPhone />
                             </a>
-                            <OpenLeadButton id={c.id} name={c.name} tab="files" title="Files" className="row-act ra-doc">
-                              <IconDoc />
+                            <OpenLeadButton id={c.id} name={c.name} tab="notes" title="Notes" className="row-act ra-doc">
+                              <IconNote />
                             </OpenLeadButton>
-                            {isAdmin && <TrashButton id={c.id} name={c.name} />}
                           </div>
                         </td>
                       </LeadRow>

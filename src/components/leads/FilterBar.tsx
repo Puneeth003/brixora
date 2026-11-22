@@ -78,7 +78,7 @@ export function FilterBar({
           <span className="crm-search-icon">
             <IconSearch />
           </span>
-          <input type="text" value={q} onChange={(e) => onSearch(e.target.value)} placeholder="Search name, phone, email, locality…" aria-label="Search leads" maxLength={60} />
+          <input type="text" value={q} onChange={(e) => onSearch(e.target.value)} placeholder="Search name, phone, locality…" aria-label="Search leads" maxLength={60} />
         </form>
         {selects.map((s) => (
           <div key={s.key} className={`crm-fb-dd${values[s.key] ? " on" : ""}`}>
