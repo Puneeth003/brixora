@@ -65,9 +65,13 @@ export function clientDeskExpr(alias = "c") {
   return `COALESCE(${alias}.desk, CASE WHEN ${alias}.type = 'seller' THEN 'sale' WHEN ${alias}.type IN ('landlord', 'tenant') THEN 'rent' WHEN ${alias}.listing_type = 'rent' THEN 'rent' ELSE 'buy' END)`;
 }
 
-/** Clients on a desk. */
+/**
+ * Clients on a desk. "sale" is the whole sale side: sellers (sale desk) and the buyers and
+ * investors looking for sale property (buy desk), so the sidebar's Sale view shows both.
+ */
 export function clientDeskFilter(desk: Desk | null, alias = "c"): SqlFilter {
   if (!desk) return ALL;
+  if (desk === "sale") return { sql: `${clientDeskExpr(alias)} IN ('sale', 'buy')`, values: [] };
   return { sql: `${clientDeskExpr(alias)} = ?`, values: [desk] };
 }
 
@@ -95,11 +99,12 @@ export function ownerSideDeskFilter(desk: Desk | null, alias = "p"): SqlFilter {
  * `clients` as `cAlias` (LEFT JOIN). A linked client on a seeker desk (rent / buy) decides;
  * otherwise the listing: rent → rent desk, sale → buy desk. A linked client on the sale
  * desk (an owner who is also enquiring) doesn't hide the enquiry from the seeker desks.
- * The sale desk (owners) has none.
+ * The Sale view shows the sale side's enquiries (those of the buy desk).
  */
 export function enquiryDeskFilter(desk: Desk | null, pAlias = "p", cAlias = "c"): SqlFilter {
   if (!desk) return ALL;
-  if (desk === "sale") return NONE;
+  // The Sale view covers the sale side, so its enquiries are the buyers' (buy desk).
+  if (desk === "sale") desk = "buy";
   const fromListing = `CASE WHEN ${pAlias}.listing_type = 'rent' THEN 'rent' ELSE 'buy' END`;
   const client = clientDeskExpr(cAlias);
   return { sql: `(CASE WHEN ${cAlias}.id IS NOT NULL AND ${client} <> 'sale' THEN ${client} ELSE ${fromListing} END) = ?`, values: [desk] };

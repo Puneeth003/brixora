@@ -78,10 +78,10 @@ function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Sec
     { href: "/admin/calendar", label: "Calendar", icon: "calendar" },
   ];
   const sales: Item = { href: "/admin/sales", label: "Sales dashboard", icon: "sales" };
-  // Admins always have a Sale or Rent tab selected (Sale unless Rent was chosen).
-  const tab: "sale" | "rent" = desk === "rent" ? "rent" : "sale";
-  // Counts: the admin's tab; agents get their own desk's total.
-  const forTab = (sale: number, rent: number) => (role !== "admin" ? sale + rent : tab === "sale" ? sale : rent);
+  // The admin's Sale / Rent / All switch (null or the buy desk show as All).
+  const tab: "sale" | "rent" | "all" = desk === "sale" ? "sale" : desk === "rent" ? "rent" : "all";
+  // Counts: the switch's side; agents get their own desk's total.
+  const forTab = (sale: number, rent: number) => (role !== "admin" || tab === "all" ? sale + rent : tab === "sale" ? sale : rent);
   // Two kinds of visit: the auditor's check of a property (Site audits, property side) and a
   // buyer or tenant going to see one (Site visits, Leads).
   const audits: Item = { href: "/admin/verifications", label: "Site audits", icon: "verify", count: forTab(counts.saleVisits, counts.rentVisits), tone: "warn" };
@@ -98,8 +98,7 @@ function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Sec
   return [
     { items: [{ href: "/admin", label: "Dashboard", icon: "dashboard" }] },
     {
-      title: tab === "sale" ? "For sale" : "For rent",
-      view: tab,
+      title: tab === "sale" ? "For sale" : tab === "rent" ? "For rent" : "Listings",
       // The property side, in the order the work happens: submitted → live → changes.
       items: [
         { href: "/admin/submissions", label: "New submissions", icon: "submissions", count: forTab(counts.saleSubmissions, counts.rentSubmissions), tone: "warn" },
@@ -111,8 +110,7 @@ function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Sec
     },
     {
       // Buyers and tenants, through to the deal.
-      title: "Leads",
-      view: "all",
+      title: tab === "sale" ? "Sale leads" : tab === "rent" ? "Rent leads" : "Leads",
       items: [
         ...leads,
         leadVisits,
@@ -244,43 +242,62 @@ function NavList({ sections, desk, onNavigate }: { sections: Section[]; desk: De
   );
 }
 
-const DESK_TABS: { value: "sale" | "rent"; label: string }[] = [
-  { value: "sale", label: "Sale" },
-  { value: "rent", label: "Rent" },
+const DESK_TABS: { value: Desk | "all"; label: string; icon: React.ReactNode }[] = [
+  {
+    value: "sale",
+    label: "Sale",
+    icon: <path d="M3 12V4h8l9 9-8 8-9-9zM7.5 7.5h.01" />,
+  },
+  {
+    value: "rent",
+    label: "Rent",
+    icon: <path d="M15.5 7.5a3.5 3.5 0 1 1-4.95 3.18L4 17.2V20h3v-2h2v-2h2l1.55-1.55A3.5 3.5 0 0 1 15.5 7.5zM16.5 8.5h.01" />,
+  },
+  {
+    value: "all",
+    label: "All",
+    icon: <path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" />,
+  },
 ];
-// Pages split by sale / rent (the listings section). On any other page a tab opens Listings.
-const DESK_PAGES = ["/admin/submissions", "/admin/verifications", "/admin/listings", "/admin/requests", "/admin/insights", "/admin/builders", "/admin/properties"];
+// Pages shared by every desk (team, system, settings). Switching there opens Leads instead.
+const COMMON_PAGES = ["/admin/settings", "/admin/users", "/admin/workload", "/admin/activity", "/admin/reports", "/admin/broadcasts", "/admin/templates", "/admin/messages", "/admin/enquiries"];
 
-/** Admin tabs: Sale / Rent. Reopens the current listings page for that desk. */
+/**
+ * Admin switch, three small icon buttons: Sale / Rent / All. Listings and Leads follow it
+ * (Sale = sale listings, sellers and buyers; Rent = rent listings, landlords and tenants).
+ * It reopens the current page for that side; on a shared page it opens Leads.
+ */
 function DeskTabs({ desk, pending, onNavigate }: { desk: DeskNav; pending: boolean; onNavigate?: () => void }) {
   const pathname = usePathname();
-  const current = desk.current === "rent" ? "rent" : "sale";
-  const to = DESK_PAGES.some((p) => pathname === p || pathname.startsWith(`${p}/`)) ? pathname : "/admin/listings";
+  const current = desk.current === "sale" || desk.current === "rent" ? desk.current : "all";
+  const to = COMMON_PAGES.some((p) => pathname === p || pathname.startsWith(`${p}/`)) ? "/admin/clients" : pathname;
   return (
-    <div
-      className={`mx-3 mb-4 grid grid-cols-2 gap-0.5 rounded-xl bg-white/10 p-1 transition-opacity ${pending ? "opacity-60" : ""}`}
-      role="tablist"
-      aria-label="Show listings for"
-      aria-busy={pending}
-    >
-      {DESK_TABS.map((t) => (
-        <Link
-          key={t.value}
-          href={to}
-          onClick={(e) => {
-            e.preventDefault();
-            if (t.value !== desk.current || to !== pathname) desk.go(t.value, to);
-            onNavigate?.();
-          }}
-          role="tab"
-          aria-selected={current === t.value}
-          className={`rounded-lg py-1.5 text-center text-sm font-bold transition-colors ${
-            current === t.value ? "bg-white text-[var(--sidebar-bg,#27292f)] shadow-sm" : "text-white/60 hover:text-white"
-          }`}
-        >
-          {t.label}
-        </Link>
-      ))}
+    <div className={`mx-3 mb-3 flex items-center gap-2 transition-opacity ${pending ? "opacity-60" : ""}`} aria-busy={pending}>
+      <span className="text-[11px] font-bold tracking-wider text-white/40 uppercase">Showing</span>
+      <div className="ml-auto inline-flex gap-0.5 rounded-xl bg-white/10 p-0.5" role="radiogroup" aria-label="Show sale, rent or all">
+        {DESK_TABS.map((t) => (
+          <Link
+            key={t.value}
+            href={to}
+            onClick={(e) => {
+              e.preventDefault();
+              if (t.value !== desk.current || to !== pathname) desk.go(t.value, to);
+              onNavigate?.();
+            }}
+            role="radio"
+            aria-checked={current === t.value}
+            aria-label={t.label}
+            title={t.label}
+            className={`grid size-8 place-items-center rounded-lg transition-colors ${
+              current === t.value ? "bg-white text-[var(--sidebar-bg,#27292f)] shadow-sm" : "text-white/60 hover:text-white"
+            }`}
+          >
+            <svg viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              {t.icon}
+            </svg>
+          </Link>
+        ))}
+      </div>
     </div>
   );
 }
