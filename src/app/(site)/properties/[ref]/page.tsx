@@ -15,6 +15,7 @@ import { EnquiryForm } from "@/components/public/EnquiryForm";
 import { PropertyCard } from "@/components/public/PropertyCard";
 import { ShareButtons } from "@/components/public/ShareButtons";
 import { RecentlyViewed } from "@/components/public/RecentlyViewed";
+import { ViewTracker } from "@/components/perf/ViewTracker";
 import { CompareButton } from "@/components/public/Compare";
 import { LocalityMap } from "@/components/public/LocalityMap";
 import { pricePerSqft, shareLinks } from "@/lib/listing-facts";
@@ -237,6 +238,7 @@ async function Detail({ params }: Pick<PageProps<"/properties/[ref]">, "params">
       </Suspense>
 
       <RecentlyViewed currentRef={p.reference_no} className="mt-12 border-t border-zinc-200 pt-8" />
+      <ViewTracker propertyId={p.id} />
     </>
   );
 }

@@ -10,9 +10,21 @@ import { fromNow, nowMs } from "@/lib/time";
 import { Empty, PageHeader, Table, Tabs } from "@/components/admin/ui";
 import { Dropdown } from "@/components/Dropdown";
 import { ClientStatusBadge, FollowUp, requirementSummary } from "@/components/crm/ClientBadges";
+import { activeDesk } from "@/lib/desks-server";
+import { clientDesk, clientDeskFilter, deskLabel, DESKS, type Desk } from "@/lib/desks";
+import { UnassignedLeads } from "@/components/crm/assign/UnassignedLeads";
+import { CallbackTimer } from "@/components/crm/assign/CallbackTimer";
 import type { Client } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Clients" };
+
+// Client types each desk usually works (the type filter offers only these on a desk).
+const DESK_TYPES: Record<Desk, string[]> = { sale: ["seller"], rent: ["tenant", "landlord"], buy: ["buyer", "investor"] };
+const DESK_BLURB: Record<Desk, string> = {
+  sale: "Owners selling their property.",
+  rent: "Tenants looking to rent and landlords letting out.",
+  buy: "Buyers and investors looking for sale property.",
+};
 
 const TABS = [
   { key: "open", label: "Open" },
@@ -32,10 +44,15 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
   const agent = staff.role === "admin" && typeof sp.agent === "string" ? sp.agent : "";
   const type = typeof sp.type === "string" && CLIENT_TYPES.some((t) => t.value === sp.type) ? sp.type : "";
   const now = nowMs();
+  // The desk the list is for (null = all desks): sellers, rent clients, or buyers and investors.
+  const desk = await activeDesk(staff);
+  // Agents already see only their own clients; the desk narrows the view for admins only,
+  // so an agent's own lead that sits on another desk never disappears.
+  const onDesk = clientDeskFilter(staff.role === "admin" ? desk : null, "c");
 
   const scope = clientScope(staff);
-  const where = [scope.sql];
-  const values: unknown[] = [...scope.values];
+  const where = [scope.sql, onDesk.sql];
+  const values: unknown[] = [...scope.values, ...onDesk.values];
   if (active === "open") where.push("c.status NOT IN ('won', 'lost')");
   else if (active === "due") {
     where.push("c.status NOT IN ('won', 'lost')", "c.next_follow_up <= ?");
@@ -84,7 +101,14 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
     <>
       <PageHeader
         title="Clients"
-        description={staff.role === "admin" ? "Buyers, tenants, sellers and landlords. Website enquiries arrive here automatically." : "Clients assigned to you."}
+        eyebrow={desk ? deskLabel(desk) : undefined}
+        description={
+          staff.role === "admin"
+            ? desk
+              ? `${DESK_BLURB[desk]} Website enquiries arrive here automatically.`
+              : "Buyers, tenants, sellers and landlords. Website enquiries arrive here automatically."
+            : `Clients assigned to you${desk ? ` on the ${deskLabel(desk).toLowerCase()}` : ""}.`
+        }
         actions={
           <Link href="/admin/clients/new" className="btn-primary">
             + Add client
@@ -99,7 +123,10 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
           label="Type"
           variant="field"
           defaultValue={type}
-          options={[{ value: "", label: "All types" }, ...CLIENT_TYPES.map((t) => ({ value: t.value, label: t.label }))]}
+          options={[
+            { value: "", label: "All types" },
+            ...CLIENT_TYPES.filter((t) => !desk || DESK_TYPES[desk].includes(t.value) || t.value === type).map((t) => ({ value: t.value, label: t.label })),
+          ]}
           className="w-auto min-w-40"
         />
         {staff.role === "admin" && (
@@ -122,6 +149,7 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
         )}
         <button className="btn-primary ml-auto px-5">Filter</button>
       </form>
+      <UnassignedLeads staff={staff} desk={desk} />
       <Tabs active={active} tabs={TABS.map((t) => ({ key: t.key, label: t.label, href: qs({ tab: t.key }) }))} />
       {rows.length ? (
         <Table>
@@ -157,13 +185,18 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
                     </div>
                   </div>
                 </td>
-                <td className="max-w-xs text-[var(--s-text-2)]">{requirementSummary(c)}</td>
+                <td className="max-w-xs text-[var(--s-text-2)]">
+                  {requirementSummary(c)}
+                  {/* Every desk at once: say which desk each client belongs to. */}
+                  {!desk && <span className="mt-0.5 block text-xs text-[var(--s-muted)]">{DESKS.find((d) => d.value === clientDesk(c))?.label}</span>}
+                </td>
                 <td>
                   <ClientStatusBadge status={c.status} />
                 </td>
                 {staff.role === "admin" && <td className="text-[var(--s-text-2)]">{c.agent_name ?? c.agent_email ?? <span className="font-semibold text-amber-700">Unassigned</span>}</td>}
                 <td className="whitespace-nowrap">
                   <FollowUp at={c.next_follow_up} now={now} />
+                  <CallbackTimer at={c.next_follow_up} now={now} status={c.status} />
                 </td>
                 <td className="whitespace-nowrap text-[var(--s-muted)]">{formatDate(c.last_contact_at)}</td>
               </tr>
@@ -171,7 +204,7 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
           </tbody>
         </Table>
       ) : (
-        <Empty>{active === "due" ? "No follow-ups due. Nice." : "No clients here yet."}</Empty>
+        <Empty>{active === "due" ? "No follow-ups due. Nice." : desk ? `No ${deskLabel(desk).toLowerCase()} clients here yet.` : "No clients here yet."}</Empty>
       )}
     </>
   );

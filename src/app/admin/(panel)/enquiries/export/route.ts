@@ -1,4 +1,6 @@
 import { checkAdmin } from "@/lib/auth";
+import { enquiryDeskFilter } from "@/lib/desks";
+import { activeDesk } from "@/lib/desks-server";
 import { db } from "@/lib/db";
 import { connection } from "next/server";
 
@@ -15,6 +17,9 @@ export async function GET() {
   await connection();
   const check = await checkAdmin();
   if (check.status !== "ok") return new Response("Unauthorized", { status: 401 });
+  // Same desk as the Enquiries page (the admin desk switcher).
+  const desk = await activeDesk(check);
+  const onDesk = enquiryDeskFilter(desk, "p", "c");
 
   const data = await db.all<{
     created_at: string;
@@ -28,8 +33,10 @@ export async function GET() {
     locality: string | null;
   }>(
     `SELECT e.created_at, e.name, e.phone, e.message, e.forwarded, e.forward_error, p.reference_no, p.title, p.locality
-       FROM enquiries e LEFT JOIN properties p ON p.id = e.property_id
+       FROM enquiries e LEFT JOIN properties p ON p.id = e.property_id LEFT JOIN clients c ON c.id = e.client_id
+      WHERE ${onDesk.sql}
       ORDER BY e.created_at DESC LIMIT 10000`,
+    onDesk.values,
   );
 
   const header = ["Date", "Reference", "Property", "Locality", "Name", "Phone", "Message", "Forwarded", "Forward error"];
@@ -43,7 +50,7 @@ export async function GET() {
   return new Response(csv, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="enquiries-${new Date().toISOString().slice(0, 10)}.csv"`,
+      "Content-Disposition": `attachment; filename="enquiries-${desk ? `${desk}-desk-` : ""}${new Date().toISOString().slice(0, 10)}.csv"`,
       "Cache-Control": "no-store",
     },
   });

@@ -3,7 +3,8 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { db, dbConfigured } from "./db";
 import { randomToken, sha256 } from "./crypto";
-import type { Profile } from "./types";
+import type { Desk } from "./desks";
+import type { AgentType, Profile } from "./types";
 
 // Database-backed sessions. The cookie holds a random token; the sessions table keeps
 // only its SHA-256. Owners and staff (admin + agents) use separate cookies, and the
@@ -27,6 +28,8 @@ type SessionRow = Profile & {
   mfa_required: boolean | number;
   phone_verified_at: string | null;
   is_active: boolean;
+  agent_type: AgentType | null;
+  desk: Desk | null;
 };
 
 export async function clientIp() {
@@ -39,7 +42,7 @@ async function readSession(kind: Kind): Promise<SessionRow | null> {
   const token = (await cookies()).get(COOKIE[kind].name)?.value;
   if (!token) return null;
   return db.one<SessionRow>(
-    `SELECT s.id AS session_id, s.mfa_verified, ${PROFILE_COLUMNS}, u.email, u.totp_enabled, u.mfa_required, u.phone_verified_at, u.is_active
+    `SELECT s.id AS session_id, s.mfa_verified, ${PROFILE_COLUMNS}, u.email, u.totp_enabled, u.mfa_required, u.phone_verified_at, u.is_active, u.agent_type, u.desk
        FROM sessions s JOIN users u ON u.id = s.user_id
       WHERE s.id = ? AND s.kind = ? AND s.expires_at > UTC_TIMESTAMP(3) AND u.is_active = 1`,
     [sha256(token), kind],
@@ -108,7 +111,18 @@ export async function requireOwner(returnTo = "/manage") {
 
 
 export type StaffRole = "admin" | "agent";
-export type Staff = { userId: string; email: string; name: string | null; role: StaffRole };
+export type Staff = {
+  userId: string;
+  email: string;
+  name: string | null;
+  role: StaffRole;
+  /** users.agent_type: null for admins (and older agent rows). */
+  agentType: AgentType | null;
+  /** users.desk: the desk this staff ID works; null = no desk (admins see every desk). */
+  desk: Desk | null;
+  /** Channel partner: an agent with agent_type 'broker'. Sees only the partner portal. */
+  isPartner: boolean;
+};
 
 type StaffCheck =
   | ({ status: "ok" } & Staff)
@@ -123,7 +137,17 @@ export async function checkStaff(): Promise<StaffCheck> {
   if (Number(s.mfa_required) && (!s.mfa_verified || !s.totp_enabled)) {
     return { status: "needs_mfa", enrolled: s.totp_enabled, userId: s.id, email: s.email };
   }
-  return { status: "ok", userId: s.id, email: s.email, name: s.name, role: s.role };
+  const agentType = s.role === "admin" ? null : (s.agent_type ?? null);
+  return {
+    status: "ok",
+    userId: s.id,
+    email: s.email,
+    name: s.name,
+    role: s.role,
+    agentType,
+    desk: s.desk ?? null,
+    isPartner: s.role === "agent" && agentType === "broker",
+  };
 }
 
 /** Same as checkStaff, but an agent session counts as "not_admin". */
@@ -132,10 +156,21 @@ export async function checkAdmin(): Promise<StaffCheck> {
   return check.status === "ok" && check.role !== "admin" ? { status: "not_admin" } : check;
 }
 
-/** Signed-in admin or agent (TOTP-verified when 2FA is on); otherwise redirects to login / MFA. */
-export async function requireStaff(): Promise<Staff> {
+/** Where a signed-in partner lands; they never see the internal admin pages. */
+export const PARTNER_HOME = "/admin/partner";
+
+/**
+ * Signed-in admin or agent (TOTP-verified when 2FA is on); otherwise redirects to login / MFA.
+ * Channel partners are sent to their portal unless `allowPartner` is set (the panel
+ * layout, settings → profile, and the partner pages via requirePartner).
+ */
+export async function requireStaff(opts: { allowPartner?: boolean } = {}): Promise<Staff> {
   const check = await checkStaff();
-  if (check.status === "ok") return { userId: check.userId, email: check.email, name: check.name, role: check.role };
+  if (check.status === "ok") {
+    if (check.isPartner && !opts.allowPartner) redirect(PARTNER_HOME);
+    const { userId, email, name, role, agentType, desk, isPartner } = check;
+    return { userId, email, name, role, agentType, desk, isPartner };
+  }
   if (check.status === "needs_mfa") redirect("/admin/mfa");
   redirect("/admin/login");
 }
@@ -144,6 +179,13 @@ export async function requireStaff(): Promise<Staff> {
 export async function requireAdmin(): Promise<Staff> {
   const staff = await requireStaff();
   if (staff.role !== "admin") redirect("/admin/clients");
+  return staff;
+}
+
+/** Channel partner only (partner portal pages and actions). Internal staff go to the dashboard. */
+export async function requirePartner(): Promise<Staff> {
+  const staff = await requireStaff({ allowPartner: true });
+  if (!staff.isPartner) redirect("/admin");
   return staff;
 }
 

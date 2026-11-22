@@ -6,7 +6,8 @@ import { useActionState, useId, useState } from "react";
 import { addClientActivity, changeClientStatus, changeOwnPassword, replyToEnquiry, saveAgent, saveClient, sendAgentWelcome } from "@/app/admin/crm-actions";
 import { ACTIVITY_TYPES, AGENT_TYPES, CLIENT_SOURCES, CLIENT_STATUSES, CLIENT_TYPES } from "@/lib/crm-constants";
 import { PROPERTY_TYPES } from "@/lib/constants";
-import type { ActionState, Agent, Client } from "@/lib/types";
+import { DESKS } from "@/lib/desks";
+import type { ActionState, Agent, AgentType, Client } from "@/lib/types";
 import { DatePicker } from "@/components/DatePicker";
 
 export type StaffOption = { id: string; name: string | null; email: string | null; role: string; agent_type: string | null };
@@ -27,11 +28,14 @@ export function ClientForm({
   staff,
   isAdmin,
   followUpValue,
+  defaultType = "buyer",
 }: {
   client?: Client;
   staff: StaffOption[];
   isAdmin: boolean;
   followUpValue?: string;
+  /** Client type a new client starts with (a desk agent's usual type). */
+  defaultType?: Client["type"];
 }) {
   const [state, action, pending] = useActionState(saveClient, null);
   const brokers = staff.filter((s) => s.agent_type === "broker");
@@ -54,7 +58,7 @@ export function ClientForm({
         <input name="email" type="email" defaultValue={client?.email ?? ""} className="input" />
       </Field>
       <Field label="Client type" htmlFor={`${formId}-type`}>
-        <Dropdown id={`${formId}-type`} variant="field" name="type" label="Client type" defaultValue={client?.type ?? "buyer"} options={CLIENT_TYPES} />
+        <Dropdown id={`${formId}-type`} variant="field" name="type" label="Client type" defaultValue={client?.type ?? defaultType} options={CLIENT_TYPES} />
       </Field>
       <Field label="Source" htmlFor={`${formId}-source`}>
         <Dropdown id={`${formId}-source`} variant="field" name="source" label="Source" defaultValue={client?.source ?? "phone"} options={CLIENT_SOURCES} />
@@ -114,6 +118,17 @@ export function ClientForm({
           />
         </Field>
       )}
+      {/* Empty = worked out from the client type and what they are looking for (desks.ts). */}
+      <Field label="Desk" htmlFor={`${formId}-desk`}>
+        <Dropdown
+          id={`${formId}-desk`}
+          variant="field"
+          name="desk"
+          label="Desk"
+          defaultValue={client?.desk ?? ""}
+          options={[{ value: "", label: "Decide from the client type" }, ...DESKS.map((d) => ({ value: d.value, label: d.label, hint: d.description }))]}
+        />
+      </Field>
       <Field label="Referred by broker" htmlFor={`${formId}-broker`}>
         <Dropdown
           id={`${formId}-broker`}
@@ -295,9 +310,10 @@ export function ReplyForm({ enquiryId }: { enquiryId: string }) {
 // Agents & brokers
 // ---------------------------------------------------------------------------
 
-export function AgentForm({ agent, mailReady }: { agent?: Agent; mailReady: boolean }) {
+export function AgentForm({ agent, mailReady, defaultAgentType = "agent" }: { agent?: Agent; mailReady: boolean; defaultAgentType?: AgentType }) {
   const [state, action, pending] = useActionState(saveAgent, null);
   const [role, setRole] = useState<"agent" | "admin">(agent?.role ?? "agent");
+  const [agentType, setAgentType] = useState<AgentType>(agent?.agent_type ?? defaultAgentType);
   const formId = useId();
   return (
     <form action={action} className="grid gap-3 sm:grid-cols-2">
@@ -324,7 +340,28 @@ export function AgentForm({ agent, mailReady }: { agent?: Agent; mailReady: bool
       </Field>
       {role === "agent" && (
         <Field label="Type" htmlFor={`${formId}-agent-type`}>
-          <Dropdown id={`${formId}-agent-type`} variant="field" name="agent_type" label="Type" defaultValue={agent?.agent_type ?? "agent"} options={AGENT_TYPES} />
+          <Dropdown
+            id={`${formId}-agent-type`}
+            variant="field"
+            name="agent_type"
+            label="Type"
+            value={agentType}
+            onChange={(v) => setAgentType(v as AgentType)}
+            options={AGENT_TYPES}
+          />
+        </Field>
+      )}
+      {/* Partners work through their own portal, so only in-house staff get a desk. */}
+      {role === "agent" && agentType !== "broker" && (
+        <Field label="Desk" htmlFor={`${formId}-desk`}>
+          <Dropdown
+            id={`${formId}-desk`}
+            variant="field"
+            name="desk"
+            label="Desk"
+            defaultValue={agent?.desk ?? ""}
+            options={[{ value: "", label: "No desk – sees every desk" }, ...DESKS.map((d) => ({ value: d.value, label: d.label, hint: d.description }))]}
+          />
         </Field>
       )}
       <Field label="Phone">

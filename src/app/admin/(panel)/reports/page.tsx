@@ -6,6 +6,7 @@ import { CLIENT_SOURCES, CLIENT_STATUSES, label } from "@/lib/crm-constants";
 import { fromNow } from "@/lib/time";
 import { PageHeader, StatCard, Table, Tabs } from "@/components/admin/ui";
 import { PropertyStatusBadge } from "@/components/StatusBadge";
+import { CommissionReport } from "@/components/deals/CommissionReport";
 import type { ClientSource, ClientStatus, Property } from "@/lib/types";
 
 export const metadata = { title: "Reports" };
@@ -186,6 +187,10 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/re
             </tbody>
           </Table>
         </section>
+
+        <div className="xl:col-span-2">
+          <CommissionReport since={since} periodLabel={periodLabel} />
+        </div>
 
         <Section title="Top localities by enquiries" description="Enquiries in this period, by the listing's locality.">
           <Bars rows={localityBars} empty="No enquiries in this period." />

@@ -21,6 +21,7 @@ import { ActivityList } from "@/components/admin/ActivityList";
 import { VerificationPanel } from "@/components/admin/VerificationPanel";
 import { DOCUMENT_ROW_SELECT, PropertyDocuments, type DocumentRow } from "@/components/admin/PropertyDocuments";
 import { mapsLink } from "@/lib/geo";
+import { ListingPerformance } from "@/components/perf/ListingPerformance";
 import type { ActivityLog, Builder, ChangeRequest, Profile, Project, Property, PropertyImage, SiteVerification } from "@/lib/types";
 import {
   archiveProperty,
@@ -373,6 +374,8 @@ export default async function PropertyAdminPage({ params, searchParams }: PagePr
               </form>
             </section>
           )}
+
+          {p.status !== "draft" && <ListingPerformance propertyId={p.id} audience="admin" />}
 
           {matchingClients.length > 0 && (
             <section className="card p-6 text-sm">

@@ -1,0 +1,124 @@
+import "server-only";
+import { configValue, db } from "./db";
+import { deskForClientType, deskForListingType, deskLabel, isDesk, type Desk } from "./desks";
+import { logClientActivity } from "./crm";
+import type { ClientType, ListingType } from "./types";
+
+// Lead auto-assignment (feature: assign). Called after a CRM client is created or updated
+// by a website enquiry / requirement (crm.ts) and by partner-submitted leads. Decides the
+// client's desk and, when nobody holds the lead and app_config auto_assign_leads = '1',
+// assigns it round-robin to active staff on that desk. Must never throw into the caller.
+
+export type AssignResult = { desk: Desk | null; assignedTo: string | null; changed: boolean };
+
+/** app_config switch: '1' (default) = new leads are assigned automatically. */
+export const AUTO_ASSIGN_CONFIG = "auto_assign_leads";
+
+/** First callback is due this long after a lead lands, when nothing is planned yet. */
+const FIRST_CALLBACK_MS = 2 * 60 * 60 * 1000;
+
+
+const isUuid = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+
+export async function autoAssignOn() {
+  return ((await configValue(AUTO_ASSIGN_CONFIG)) ?? "1") === "1";
+}
+
+type LeadRow = {
+  id: string;
+  type: ClientType;
+  desk: Desk | null;
+  status: string;
+  listing_type: ListingType | null;
+  assigned_to: string | null;
+  property_listing_type: ListingType | null;
+};
+
+/** The desk a lead belongs to: an enquiry on a listing follows the listing; owners follow their type. */
+function deskFor(c: LeadRow): Desk {
+  if (c.property_listing_type && c.type !== "seller" && c.type !== "landlord") return deskForListingType(c.property_listing_type, "seeker");
+  return deskForClientType(c.type, c.listing_type);
+}
+
+/**
+ * The next person on a desk's round-robin: active in-house agents (not channel partners or
+ * auditors) on that desk, fewest open clients first, then whoever was given a lead longest ago.
+ */
+export async function nextAssignee(desk: Desk) {
+  return db.one<{ id: string; name: string | null; email: string | null }>(
+    `SELECT u.id, u.name, u.email
+       FROM users u
+       LEFT JOIN clients c ON c.assigned_to = u.id AND c.status NOT IN ('won', 'lost')
+      WHERE u.is_active = 1 AND u.role = 'agent' AND u.desk = ? AND (u.agent_type IS NULL OR u.agent_type = 'agent')
+      GROUP BY u.id, u.name, u.email, u.last_assigned_at, u.created_at
+      ORDER BY COUNT(c.id) ASC, u.last_assigned_at IS NOT NULL, u.last_assigned_at ASC, u.created_at ASC
+      LIMIT 1`,
+    [desk],
+  );
+}
+
+/**
+ * Sets the lead's desk (if not decided) and, when it has no owner and auto-assignment is on,
+ * hands it to the next person on that desk. Safe to call again: an assigned lead is left alone,
+ * and two calls racing for the same lead assign it once (conditional UPDATE).
+ */
+export async function assignLead(clientId: string, opts: { actorId?: string | null } = {}): Promise<AssignResult> {
+  const none: AssignResult = { desk: null, assignedTo: null, changed: false };
+  if (!isUuid(clientId)) return none;
+  try {
+    const c = await db.one<LeadRow>(
+      `SELECT c.id, c.type, c.desk, c.status, c.listing_type, c.assigned_to, p.listing_type AS property_listing_type
+         FROM clients c LEFT JOIN properties p ON p.id = c.property_id
+        WHERE c.id = ?`,
+      [clientId],
+    );
+    if (!c) return none;
+
+    let desk: Desk = isDesk(c.desk) ? c.desk : deskFor(c);
+    let changed = false;
+    if (!c.desk) {
+      changed = (await db.update("clients", { desk }, "id = ? AND desk IS NULL", [c.id])) > 0;
+      if (!changed) {
+        // Someone else decided it in the meantime: use theirs.
+        const now = await db.one<{ desk: Desk | null }>("SELECT desk FROM clients WHERE id = ?", [c.id]);
+        if (isDesk(now?.desk)) desk = now.desk;
+      }
+    }
+
+    if (c.assigned_to) {
+      // A reopened lead may still point at someone who left or isn't a desk agent: free it.
+      const holder = await db.one<{ ok: number }>(
+        "SELECT 1 AS ok FROM users WHERE id = ? AND is_active = 1 AND (agent_type IS NULL OR agent_type = 'agent')",
+        [c.assigned_to],
+      );
+      if (holder) return { desk, assignedTo: c.assigned_to, changed };
+      await db.update("clients", { assigned_to: null }, "id = ? AND assigned_to = ?", [c.id, c.assigned_to]);
+    }
+    if (c.status === "won" || c.status === "lost") return { desk, assignedTo: null, changed };
+    if (!(await autoAssignOn())) return { desk, assignedTo: null, changed };
+
+    const agent = await nextAssignee(desk);
+    if (!agent) return { desk, assignedTo: null, changed }; // nobody on the desk: shows in the Unassigned leads queue
+
+    const now = new Date();
+    const taken = await db.run(
+      "UPDATE clients SET assigned_to = ?, next_follow_up = COALESCE(next_follow_up, ?) WHERE id = ? AND assigned_to IS NULL",
+      [agent.id, new Date(now.getTime() + FIRST_CALLBACK_MS), c.id],
+    );
+    if (!taken.affectedRows) {
+      const holder = await db.one<{ assigned_to: string | null }>("SELECT assigned_to FROM clients WHERE id = ?", [c.id]);
+      return { desk, assignedTo: holder?.assigned_to ?? null, changed };
+    }
+    await db.update("users", { last_assigned_at: now }, "id = ?", [agent.id]);
+    await logClientActivity({
+      clientId: c.id,
+      type: "assigned",
+      body: `Auto-assigned to ${agent.name ?? agent.email ?? "agent"} (${deskLabel(desk)})`,
+      actorId: opts.actorId ?? null,
+    });
+    return { desk, assignedTo: agent.id, changed: true };
+  } catch (err) {
+    console.error("[assign] failed", err);
+    return none;
+  }
+}

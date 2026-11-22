@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
+import { deskLabel, ownerSideDeskFilter } from "@/lib/desks";
+import { activeDesk } from "@/lib/desks-server";
 import { db } from "@/lib/db";
 import { formatDateTime, formatPrice } from "@/lib/format";
 import { CHANGE_TYPE_LABELS } from "@/lib/constants";
@@ -19,16 +21,19 @@ const TABS = [
 type Row = ChangeRequest & { property: Pick<Property, "id" | "reference_no" | "title" | "price" | "listing_type"> };
 
 export default async function RequestsPage({ searchParams }: PageProps<"/admin/requests">) {
-  await requireAdmin();
+  const staff = await requireAdmin();
   const { tab } = await searchParams;
+  // Owner-side work: sale and rent desks only.
+  const desk = await activeDesk(staff);
+  const onDesk = ownerSideDeskFilter(desk, "p");
   const active = TABS.find((t) => t.key === tab)?.key ?? "pending";
 
   const order = active === "pending" ? "r.requested_at ASC" : "r.reviewed_at DESC";
   const flat = await db.all<ChangeRequest & { p_id: string; p_reference_no: string; p_title: string; p_price: number; p_listing_type: Property["listing_type"] }>(
     `SELECT r.*, p.id AS p_id, p.reference_no AS p_reference_no, p.title AS p_title, p.price AS p_price, p.listing_type AS p_listing_type
        FROM change_requests r JOIN properties p ON p.id = r.property_id
-      WHERE r.status = ? AND r.submitted = 1 ORDER BY ${order} LIMIT 200`,
-    [active],
+      WHERE r.status = ? AND r.submitted = 1 AND ${onDesk.sql} ORDER BY ${order} LIMIT 200`,
+    [active, ...onDesk.values],
   );
   const rows: Row[] = flat.map(({ p_id, p_reference_no, p_title, p_price, p_listing_type, ...r }) => ({
     ...r,
@@ -37,7 +42,11 @@ export default async function RequestsPage({ searchParams }: PageProps<"/admin/r
 
   return (
     <>
-      <PageHeader title="Change requests" description="Owner requests to change price, update details or mark sold." />
+      <PageHeader
+        title="Change requests"
+        eyebrow={desk ? deskLabel(desk) : undefined}
+        description="Owner requests to change price, update details or mark sold."
+      />
       <Tabs active={active} tabs={TABS.map((t) => ({ key: t.key, label: t.label, href: `/admin/requests?tab=${t.key}` }))} />
       {rows.length ? (
         <Table>
@@ -80,7 +89,7 @@ export default async function RequestsPage({ searchParams }: PageProps<"/admin/r
           </tbody>
         </Table>
       ) : (
-        <Empty>No {active} requests.</Empty>
+        <Empty>{desk === "buy" ? "The buy desk has no owner change requests. Switch to the sale or rent desk to see them." : `No ${active} requests.`}</Empty>
       )}
     </>
   );

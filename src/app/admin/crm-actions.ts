@@ -27,12 +27,12 @@ const optNum = (v: FormDataEntryValue | null) => {
 };
 const isUuid = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
 
-/** Only active admin/agent ids may be assigned. */
+/** Only active admin/agent ids may be assigned (never a channel partner). */
 async function validStaffId(id: string | null, kind: "assignee" | "broker") {
   if (!id) return null;
   if (!isUuid(id)) return undefined;
   const row = await db.one<{ id: string }>(
-    `SELECT id FROM users WHERE id = ? AND is_active = 1 AND ${kind === "broker" ? "role = 'agent' AND agent_type = 'broker'" : "role IN ('admin', 'agent')"}`,
+    `SELECT id FROM users WHERE id = ? AND is_active = 1 AND ${kind === "broker" ? "role = 'agent' AND agent_type = 'broker'" : "role IN ('admin', 'agent') AND (agent_type IS NULL OR agent_type IN ('agent', 'auditor'))"}`,
     [id],
   );
   return row ? row.id : undefined;
@@ -56,6 +56,7 @@ const clientSchema = z.object({
   budget_min: z.number().int().max(10_000_000_000).nullable(),
   budget_max: z.number().int().max(10_000_000_000).nullable(),
   notes: z.string().trim().max(4000).nullable(),
+  desk: z.enum(["sale", "rent", "buy"]).nullable(),
 });
 
 export async function saveClient(_prev: ActionState, formData: FormData): Promise<ActionState> {
@@ -75,6 +76,8 @@ export async function saveClient(_prev: ActionState, formData: FormData): Promis
     budget_min: optNum(formData.get("budget_min")),
     budget_max: optNum(formData.get("budget_max")),
     notes: opt(formData.get("notes")),
+    // Empty = no fixed desk: it follows the client type (clientDesk in desks.ts).
+    desk: opt(formData.get("desk")),
   });
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
   const phone = normalizeIndianPhone(parsed.data.phone);
@@ -90,7 +93,9 @@ export async function saveClient(_prev: ActionState, formData: FormData): Promis
   if (broker === undefined) return { ok: false, error: "Choose a valid broker." };
   const nextFollowUp = parseIstInput(formData.get("next_follow_up"));
 
-  const row = { ...parsed.data, phone, broker_id: broker, next_follow_up: nextFollowUp };
+  // A form without the Desk field leaves the stored desk alone.
+  const { desk, ...fields } = parsed.data;
+  const row = { ...fields, ...(formData.has("desk") ? { desk } : {}), phone, broker_id: broker, next_follow_up: nextFollowUp };
 
   if (id) {
     const before = await loadClientFor(staff, id);
@@ -298,6 +303,7 @@ const agentSchema = z.object({
   work_phone: z.string().trim().max(20).nullable(),
   role: z.enum(["agent", "admin"]),
   agent_type: z.enum(["agent", "broker", "auditor"]),
+  desk: z.enum(["sale", "rent", "buy"]).nullable(),
   company: z.string().trim().max(120).nullable(),
   rera_no: z.string().trim().max(80).nullable(),
   commission_pct: z.number().min(0).max(100).nullable(),
@@ -314,13 +320,20 @@ export async function saveAgent(_prev: ActionState, formData: FormData): Promise
     work_phone: opt(formData.get("work_phone")),
     role: formData.get("role") ?? "agent",
     agent_type: formData.get("agent_type") ?? "agent",
+    desk: opt(formData.get("desk")),
     company: opt(formData.get("company")),
     rera_no: opt(formData.get("rera_no")),
     commission_pct: pct === null ? null : Number(pct),
     notes: opt(formData.get("notes")),
   });
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
-  const data = { ...parsed.data, agent_type: parsed.data.role === "admin" ? null : parsed.data.agent_type };
+  const isAdminRole = parsed.data.role === "admin";
+  // Admins see every desk and partners have their own portal: neither keeps a desk.
+  const data = {
+    ...parsed.data,
+    agent_type: isAdminRole ? null : parsed.data.agent_type,
+    desk: isAdminRole || parsed.data.agent_type === "broker" ? null : parsed.data.desk,
+  };
   const password = String(formData.get("password") ?? "");
   if (password) {
     const problem = passwordProblem(password, data);
@@ -335,7 +348,7 @@ export async function saveAgent(_prev: ActionState, formData: FormData): Promise
   let userId = id;
   if (id) {
     const before = await db.one<Record<string, unknown> & { role: string; email: string | null }>(
-      "SELECT name, email, work_phone, role, agent_type, company, rera_no, commission_pct, notes FROM users WHERE id = ? AND role IN ('admin', 'agent')",
+      "SELECT name, email, work_phone, role, agent_type, desk, company, rera_no, commission_pct, notes FROM users WHERE id = ? AND role IN ('admin', 'agent')",
       [id],
     );
     if (!before) return { ok: false, error: "Agent not found." };
@@ -530,7 +543,8 @@ export async function openMemberClient(id: string) {
 // ---------------------------------------------------------------------------
 
 export async function changeOwnPassword(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const staff = await requireStaff();
+  // Own password only, so partners may use it too.
+  const staff = await requireStaff({ allowPartner: true });
   if (await tooManyAttempts("password_change", staff.userId, 5, 15)) {
     return { ok: false, error: "Too many attempts. Try again in 15 minutes." };
   }

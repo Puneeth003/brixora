@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { requireStaff } from "@/lib/auth";
+import { deskLabel, ownerSideDeskFilter } from "@/lib/desks";
+import { activeDesk } from "@/lib/desks-server";
 import { db } from "@/lib/db";
 import { displayPhone, formatDate, formatDateTime } from "@/lib/format";
 import { fromNow, startOfMonthIst, startOfTodayIstIso } from "@/lib/time";
@@ -51,9 +53,12 @@ export default async function VerificationsPage({ searchParams }: PageProps<"/ad
   const { tab } = await searchParams;
   const active: TabKey = TABS.find((t) => t.key === tab)?.key ?? "upcoming";
 
-  // Agents only see visits assigned to them.
-  const scope = isAdmin ? "1 = 1" : "v.assigned_to = ?";
-  const scopeArgs = isAdmin ? [] : [staff.userId];
+  // Agents only see visits assigned to them; everyone sees only the active desk's listings
+  // (sale desk: sale, rent desk: rent; the buy desk has no site visits).
+  const desk = await activeDesk(staff);
+  const onDesk = ownerSideDeskFilter(desk, "p");
+  const scope = `${isAdmin ? "1 = 1" : "v.assigned_to = ?"} AND ${onDesk.sql}`;
+  const scopeArgs = [...(isAdmin ? [] : [staff.userId]), ...onDesk.values];
 
   const now = fromNow(0);
   const todayEnd = new Date(new Date(startOfTodayIstIso()).getTime() + 86_400_000);
@@ -82,16 +87,17 @@ export default async function VerificationsPage({ searchParams }: PageProps<"/ad
          SUM(v.status = 'scheduled' AND v.scheduled_at >= ? AND v.scheduled_at < ?) AS due_today,
          SUM(v.status = 'scheduled' AND v.scheduled_at < ?) AS overdue,
          SUM(v.status = 'completed' AND v.result = 'verified' AND v.visited_at >= ?) AS verified_month
-         FROM site_verifications v WHERE ${scope}`,
+         FROM site_verifications v JOIN properties p ON p.id = v.property_id WHERE ${scope}`,
       [now, todayEnd, now, monthStart, ...scopeArgs],
     ),
     isAdmin
       ? db.all<Awaiting>(
           `SELECT p.id, p.reference_no, p.title, p.locality, p.status, p.submitted_at
              FROM properties p
-            WHERE p.status IN ('pending', 'under_review') AND p.verified_at IS NULL
+            WHERE p.status IN ('pending', 'under_review') AND p.verified_at IS NULL AND ${onDesk.sql}
               AND NOT EXISTS (SELECT 1 FROM site_verifications v WHERE v.property_id = p.id AND v.status = 'scheduled')
             ORDER BY p.submitted_at ASC LIMIT 50`,
+          onDesk.values,
         )
       : Promise.resolve([] as Awaiting[]),
   ]);
@@ -111,6 +117,7 @@ export default async function VerificationsPage({ searchParams }: PageProps<"/ad
     <>
       <PageHeader
         title="Site visits"
+        eyebrow={desk ? deskLabel(desk) : undefined}
         description={isAdmin ? "On-site checks of submitted properties before they go live." : "Properties you've been asked to visit and verify."}
       />
 
@@ -179,7 +186,13 @@ export default async function VerificationsPage({ searchParams }: PageProps<"/ad
           })}
         </ul>
       ) : (
-        <Empty>{active === "upcoming" ? "No visits scheduled." : "No visits here yet."}</Empty>
+        <Empty>
+          {desk === "buy"
+            ? "The buy desk has no site visits: they are part of listing a property on the sale and rent desks."
+            : active === "upcoming"
+              ? "No visits scheduled."
+              : "No visits here yet."}
+        </Empty>
       )}
 
       {isAdmin && (

@@ -11,6 +11,7 @@ import { publicImageUrl } from "@/lib/site";
 import { PropertyStatusBadge, RequestStatusBadge } from "@/components/StatusBadge";
 import { OwnerRequests } from "@/components/public/OwnerRequests";
 import { OwnerDocuments } from "@/components/public/OwnerDocuments";
+import { ListingPerformance } from "@/components/perf/ListingPerformance";
 import { withdrawListing } from "../actions";
 import type { ChangeRequest, MyProperty, PropertyImage } from "@/lib/types";
 
@@ -150,6 +151,9 @@ async function Content({ params }: Pick<PageProps<"/manage/[ref]">, "params">) {
         )}
         {p.status === "archived" && <p className="mt-4 rounded-lg bg-zinc-100 p-3 text-sm text-zinc-700">This listing is withdrawn. Contact us to bring it back.</p>}
       </div>
+
+      {/* Ownership checked above (owner_id = signed-in owner). */}
+      <ListingPerformance propertyId={p.id} audience="owner" />
 
       <section className="card p-5">
         <h2 className="mb-3 font-semibold">

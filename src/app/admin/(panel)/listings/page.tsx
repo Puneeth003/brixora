@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { requireAdmin } from "@/lib/auth";
+import { deskLabel, propertyDeskFilter } from "@/lib/desks";
+import { activeDesk } from "@/lib/desks-server";
 import { daysFromNowIso } from "@/lib/time";
 import { db, likeEscape } from "@/lib/db";
 import { Empty, PageHeader, Pagination, Tabs, pageFrom } from "@/components/admin/ui";
@@ -23,15 +25,18 @@ const TABS = [
 const PER_PAGE = 50;
 
 export default async function ListingsPage({ searchParams }: PageProps<"/admin/listings">) {
-  await requireAdmin();
+  const staff = await requireAdmin();
   await connection();
   const sp = await searchParams;
+  // Sale and buy desks see sale listings; the rent desk rent listings.
+  const desk = await activeDesk(staff);
+  const onDesk = propertyDeskFilter(desk, "p");
   const active = TABS.find((t) => t.key === sp.tab)?.key ?? "approved";
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 60) : "";
   const page = pageFrom(sp.page);
 
-  const where: string[] = [];
-  const values: unknown[] = [];
+  const where: string[] = [onDesk.sql];
+  const values: unknown[] = [...onDesk.values];
   if (active === "expiring") {
     where.push("p.status = 'approved'", "p.expires_at <= ?");
     values.push(daysFromNowIso(7));
@@ -61,7 +66,8 @@ export default async function ListingsPage({ searchParams }: PageProps<"/admin/l
   return (
     <>
       <PageHeader
-        title="Listings"
+        title={desk === "rent" ? "Rent listings" : desk ? "Sale listings" : "Listings"}
+        eyebrow={desk ? deskLabel(desk) : undefined}
         actions={
           <form className="flex w-full gap-2 sm:w-auto">
             {sort && <input type="hidden" name="sort" value={sort} />}

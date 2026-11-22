@@ -90,7 +90,7 @@ export function PropertyTable({
                       {p.title}
                     </Link>
                     <span className="block truncate text-xs text-[var(--s-muted)]">
-                      {propertyTypeLabel(p.property_type)} · {p.locality}
+                      {p.listing_type === "rent" ? "For rent" : "For sale"} · {propertyTypeLabel(p.property_type)} · {p.locality}
                     </span>
                     {p.status === "rejected" && p.rejected_reason && (
                       <span className="block truncate text-xs font-medium text-[var(--s-late)]">{p.rejected_reason}</span>

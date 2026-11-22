@@ -46,6 +46,8 @@ export const ACTIVITY_TYPES: { value: ClientActivityType; label: string; loggabl
   { value: "status", label: "Status change", loggable: false },
   { value: "assigned", label: "Assignment", loggable: false },
   { value: "enquiry", label: "Website enquiry", loggable: false },
+  { value: "shortlist", label: "Shortlist", loggable: false },
+  { value: "deal", label: "Deal", loggable: false },
 ];
 
 export const AGENT_TYPES: { value: AgentType; label: string }[] = [

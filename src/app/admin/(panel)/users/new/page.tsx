@@ -7,8 +7,11 @@ import { AgentForm } from "@/components/crm/forms";
 
 export const metadata: Metadata = { title: "Add staff" };
 
-export default async function NewUserPage() {
+export default async function NewUserPage({ searchParams }: PageProps<"/admin/users/new">) {
   await requireAdmin();
+  // "Invite a partner" (Partners page) links here with ?type=broker.
+  const { type } = await searchParams;
+  const defaultAgentType = type === "broker" ? "broker" : type === "auditor" ? "auditor" : "agent";
   const mailReady = (await mailConfigured()) || process.env.NODE_ENV !== "production";
 
   return (
@@ -23,7 +26,7 @@ export default async function NewUserPage() {
         description="In-house agents sign in and see only their clients. Partner brokers can be records only (no email) or have a login."
       />
       <div className="card max-w-3xl p-6 sm:p-7">
-        <AgentForm mailReady={mailReady} />
+        <AgentForm mailReady={mailReady} defaultAgentType={defaultAgentType} />
       </div>
     </>
   );

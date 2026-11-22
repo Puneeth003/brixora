@@ -4,49 +4,114 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { NAV_ICONS } from "./NavIcons";
+import { deskLabel, type Desk } from "@/lib/desks";
 
-type Counts = { submissions: number; requests: number; failed: number; followUps: number; unread: number; visits: number; enquiries: number };
-type Item = { href: string; label: string; icon: string; count?: number; tone?: "warn" | "bad"; /** Other paths that highlight this item. */ match?: string[] };
-type Section = { title?: string; items: Item[] };
+type Counts = {
+  saleSubmissions: number;
+  rentSubmissions: number;
+  requests: number;
+  failed: number;
+  followUps: number;
+  unread: number;
+  visits: number;
+  enquiries: number;
+};
+type Item = {
+  href: string;
+  label: string;
+  icon: string;
+  count?: number;
+  tone?: "warn" | "bad";
+  /** Other paths that highlight this item. */
+  match?: string[];
+};
+type Section = {
+  title?: string;
+  items: Item[];
+  /** Admin links in this section open the lists for this desk ("all" = every desk). */
+  view?: Desk | "all";
+  /** Starts folded (the "More" group); opens itself when one of its pages is open. */
+  collapsible?: boolean;
+};
 
-function sectionsFor(role: "admin" | "agent", counts: Counts): Section[] {
-  const crm: Item[] = [
+export type NavContext = {
+  role: "admin" | "agent";
+  /** Channel partner (agent_type 'broker'): sees only the partner portal. */
+  isPartner: boolean;
+  /** The desk the lists are filtered by: an agent's own desk, or the admin's last choice. null = all desks. */
+  desk: Desk | null;
+};
+
+// Sidebar (admins): For sale, For rent, Leads, then everything else folded under More.
+// The For sale / For rent links go through /admin/go, which sets the desk the lists show.
+function sectionsFor({ role, isPartner }: NavContext, counts: Counts): Section[] {
+  if (isPartner) {
+    return [
+      {
+        items: [
+          { href: "/admin/partner", label: "Dashboard", icon: "dashboard" },
+          { href: "/admin/partner/leads/new", label: "Submit a lead", icon: "lead" },
+          { href: "/admin/partner/leads", label: "My leads", icon: "clients" },
+          { href: "/admin/partner/commission", label: "My commission", icon: "deals" },
+        ],
+      },
+      { title: "Account", items: [{ href: "/admin/settings", label: "Settings", icon: "settings" }] },
+    ];
+  }
+
+  const leads: Item[] = [
     { href: "/admin/clients", label: "Clients", icon: "clients", count: counts.followUps, tone: "warn" },
     { href: "/admin/inbox", label: "Inbox", icon: "inbox", count: counts.unread, tone: "bad" },
     { href: "/admin/calendar", label: "Calendar", icon: "calendar" },
   ];
   const visits: Item = { href: "/admin/verifications", label: "Site visits", icon: "verify", count: counts.visits, tone: "warn" };
+
   if (role !== "admin") {
+    // Desk agents work their own desk: their leads, then the rest.
     return [
-      { items: [{ href: "/admin", label: "Dashboard", icon: "dashboard" }, visits, ...crm] },
-      { title: "Account", items: [{ href: "/admin/settings", label: "Settings", icon: "settings" }] },
+      { items: [{ href: "/admin", label: "Dashboard", icon: "dashboard" }] },
+      { title: "Leads", items: leads },
+      { title: "More", collapsible: true, items: [visits, { href: "/admin/settings", label: "Settings", icon: "settings" }] },
     ];
   }
   return [
-    { items: [{ href: "/admin", label: "Dashboard", icon: "dashboard" }] },
+    { view: "all", items: [{ href: "/admin", label: "Dashboard", icon: "dashboard" }] },
     {
-      title: "Listings",
+      title: "For sale",
+      view: "sale",
       items: [
-        { href: "/admin/submissions", label: "Submissions", icon: "submissions", count: counts.submissions, tone: "warn" },
-        visits,
         { href: "/admin/listings", label: "Listings", icon: "listings" },
-        { href: "/admin/requests", label: "Change requests", icon: "requests", count: counts.requests, tone: "warn" },
-        { href: "/admin/builders", label: "Builders", icon: "builders" },
+        { href: "/admin/submissions", label: "New submissions", icon: "submissions", count: counts.saleSubmissions, tone: "warn" },
       ],
     },
-    { title: "CRM", items: [...crm, { href: "/admin/enquiries", label: "Enquiries", icon: "enquiries", count: counts.enquiries, tone: "bad" }] },
     {
-      title: "Team",
+      title: "For rent",
+      view: "rent",
       items: [
+        { href: "/admin/listings", label: "Listings", icon: "listings" },
+        { href: "/admin/submissions", label: "New submissions", icon: "submissions", count: counts.rentSubmissions, tone: "warn" },
+      ],
+    },
+    {
+      title: "Leads",
+      view: "all",
+      items: [{ href: "/admin/enquiries", label: "Enquiries", icon: "enquiries", count: counts.enquiries, tone: "bad" }, ...leads],
+    },
+    {
+      title: "More",
+      view: "all",
+      collapsible: true,
+      items: [
+        visits,
+        { href: "/admin/requests", label: "Change requests", icon: "requests", count: counts.requests, tone: "warn" },
+        { href: "/admin/deals", label: "Deals", icon: "deals" },
+        { href: "/admin/partners", label: "Partners", icon: "partners" },
+        { href: "/admin/insights/listings", label: "Hot & cold", icon: "insights" },
+        { href: "/admin/builders", label: "Builders", icon: "builders" },
         { href: "/admin/users", label: "Users", icon: "users" },
         { href: "/admin/workload", label: "Workload", icon: "workload" },
         { href: "/admin/activity", label: "Activity", icon: "activity" },
         { href: "/admin/reports", label: "Reports", icon: "reports" },
-      ],
-    },
-    {
-      title: "System",
-      items: [
         // Broadcasts, Templates, Message log and Opt-outs are tabs inside this one item.
         { href: "/admin/broadcasts", label: "WhatsApp", icon: "messages", count: counts.failed, tone: "bad", match: ["/admin/templates", "/admin/messages"] },
         { href: "/admin/settings", label: "Settings", icon: "settings" },
@@ -55,34 +120,87 @@ function sectionsFor(role: "admin" | "agent", counts: Counts): Section[] {
   ];
 }
 
-function NavList({ sections, onNavigate }: { sections: Section[]; onNavigate?: () => void }) {
+/** Exact or nested path match; the most specific item wins (My leads vs Submit a lead). */
+function isActive(pathname: string, it: Item, siblings: Item[]) {
+  if (it.href === "/admin" || it.href === "/admin/partner") return pathname === it.href;
+  const hit = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
+  if (![it.href, ...(it.match ?? [])].some(hit)) return false;
+  return !siblings.some((o) => o !== it && o.href.length > it.href.length && o.href.startsWith(it.href) && hit(o.href));
+}
+
+function NavSection({ s, desk, onNavigate }: { s: Section; desk: Desk | null; onNavigate?: () => void }) {
   const pathname = usePathname();
+  // For sale and For rent share the same pages: only the section matching the desk lights up.
+  const onThisDesk = s.view === "sale" || s.view === "rent" || s.view === "buy" ? desk === s.view : true;
+  const activeItem = s.items.find((it) => onThisDesk && isActive(pathname, it, s.items));
+  const [open, setOpen] = useState(!s.collapsible || Boolean(activeItem));
+  // Opening a page inside a folded group unfolds it.
+  const [lastActive, setLastActive] = useState(activeItem?.href);
+  if (activeItem?.href !== lastActive) {
+    setLastActive(activeItem?.href);
+    if (activeItem) setOpen(true);
+  }
+  const needsAttention = s.items.some((it) => it.count);
+  const link = (href: string) => (s.view ? `/admin/go?desk=${s.view}&to=${encodeURIComponent(href)}` : href);
+
+  return (
+    <div>
+      {s.title &&
+        (s.collapsible ? (
+          <button
+            type="button"
+            onClick={() => setOpen((o) => !o)}
+            aria-expanded={open}
+            className="flex w-full items-center gap-2 px-4 pb-1 text-left text-[11px] font-bold tracking-wider text-white/40 uppercase hover:text-white/70"
+          >
+            {s.title}
+            {!open && needsAttention && <span className="size-1.5 rounded-full bg-[var(--accent)]" aria-label="Something here needs attention" />}
+            <svg viewBox="0 0 20 20" className={`ml-auto size-3.5 transition-transform ${open ? "rotate-180" : ""}`} fill="currentColor" aria-hidden>
+              <path d="M5.3 7.3a1 1 0 0 1 1.4 0L10 10.6l3.3-3.3a1 1 0 1 1 1.4 1.4l-4 4a1 1 0 0 1-1.4 0l-4-4a1 1 0 0 1 0-1.4Z" />
+            </svg>
+          </button>
+        ) : (
+          <p className="px-4 pb-1 text-[11px] font-bold tracking-wider text-white/40 uppercase">{s.title}</p>
+        ))}
+      {open &&
+        s.items.map((it) => {
+          const active = it === activeItem;
+          return (
+            // Desk links aren't prefetched: following /admin/go switches the desk.
+            <Link
+              key={it.href}
+              href={link(it.href)}
+              prefetch={s.view ? false : undefined}
+              onClick={onNavigate}
+              className="admin-nav-item"
+              aria-current={active ? "page" : undefined}
+            >
+              {NAV_ICONS[it.icon]}
+              <span className="truncate">{it.label}</span>
+              {it.count ? (
+                <span className="admin-nav-count" data-tone={it.tone}>
+                  {it.count}
+                </span>
+              ) : null}
+            </Link>
+          );
+        })}
+    </div>
+  );
+}
+
+function NavList({ sections, desk, onNavigate }: { sections: Section[]; desk: Desk | null; onNavigate?: () => void }) {
   return (
     <nav className="space-y-4">
       {sections.map((s, i) => (
-        <div key={i}>
-          {s.title && <p className="px-4 pb-1 text-[11px] font-bold tracking-wider text-white/40 uppercase">{s.title}</p>}
-          {s.items.map((it) => {
-            const active = it.href === "/admin" ? pathname === it.href : [it.href, ...(it.match ?? [])].some((p) => pathname.startsWith(p));
-            return (
-              <Link key={it.href} href={it.href} onClick={onNavigate} className="admin-nav-item" aria-current={active ? "page" : undefined}>
-                {NAV_ICONS[it.icon]}
-                <span className="truncate">{it.label}</span>
-                {it.count ? (
-                  <span className="admin-nav-count" data-tone={it.tone}>
-                    {it.count}
-                  </span>
-                ) : null}
-              </Link>
-            );
-          })}
-        </div>
+        <NavSection key={s.title ?? i} s={s} desk={desk} onNavigate={onNavigate} />
       ))}
     </nav>
   );
 }
 
-function Brand({ role, brandName }: { role: "admin" | "agent"; brandName: string }) {
+function Brand({ nav, brandName }: { nav: NavContext; brandName: string }) {
+  const workspace = nav.isPartner ? "Partner" : nav.role === "admin" ? "Admin" : nav.desk ? deskLabel(nav.desk) : "Agent";
   return (
     <Link href="/admin" className="flex items-center gap-3 px-2">
       <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-white text-lg font-extrabold text-[var(--brand)]">
@@ -90,7 +208,7 @@ function Brand({ role, brandName }: { role: "admin" | "agent"; brandName: string
       </span>
       <span className="min-w-0">
         <span className="block truncate text-[17px] font-extrabold tracking-tight">{brandName}</span>
-        <span className="block text-xs font-semibold text-white/50">{role === "admin" ? "Admin" : "Agent"} workspace</span>
+        <span className="block text-xs font-semibold text-white/50">{workspace} workspace</span>
       </span>
     </Link>
   );
@@ -98,17 +216,17 @@ function Brand({ role, brandName }: { role: "admin" | "agent"; brandName: string
 
 /** Desktop: sidebar on the dark frame. Phones: a drawer opened from the top bar. */
 export function AdminSidebar({
-  role,
+  nav,
   brandName,
   counts,
   footer,
 }: {
-  role: "admin" | "agent";
+  nav: NavContext;
   brandName: string;
   counts: Counts;
   footer: React.ReactNode;
 }) {
-  const sections = sectionsFor(role, counts);
+  const sections = sectionsFor(nav, counts);
   // The drawer closes itself on navigation (NavList onNavigate).
   const [open, setOpen] = useState(false);
 
@@ -116,10 +234,10 @@ export function AdminSidebar({
     <>
       <aside className="sticky top-0 hidden h-dvh w-[252px] shrink-0 flex-col text-white md:flex">
         <div className="px-4 pt-6 pb-5">
-          <Brand role={role} brandName={brandName} />
+          <Brand nav={nav} brandName={brandName} />
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
-          <NavList sections={sections} />
+          <NavList sections={sections} desk={nav.desk} />
         </div>
         <div className="px-3 pt-2 pb-4">{footer}</div>
       </aside>
@@ -136,10 +254,10 @@ export function AdminSidebar({
           <button type="button" className="absolute inset-0 bg-black/45" aria-label="Close menu" onClick={() => setOpen(false)} />
           <aside className="admin-sidebar absolute inset-y-0 left-0 flex w-[280px] flex-col rounded-l-none">
             <div className="px-4 pt-6 pb-5">
-              <Brand role={role} brandName={brandName} />
+              <Brand nav={nav} brandName={brandName} />
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
-              <NavList sections={sections} onNavigate={() => setOpen(false)} />
+              <NavList sections={sections} desk={nav.desk} onNavigate={() => setOpen(false)} />
             </div>
             <div className="px-3 pt-2 pb-4">{footer}</div>
           </aside>

@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { mailConfigured } from "@/lib/mail";
 import { displayPhone, formatDate } from "@/lib/format";
 import { Empty, PageHeader, Table } from "@/components/admin/ui";
+import { deskLabel } from "@/lib/desks";
 import { AgentForm, InviteButton } from "@/components/crm/forms";
 import { PropertyStatusBadge } from "@/components/StatusBadge";
 import { openMemberClient, setMemberActive, setStaffActive } from "../../../crm-actions";
@@ -21,6 +22,7 @@ type UserRow = {
   role: "admin" | "agent" | "owner";
   is_active: boolean | number;
   agent_type: "agent" | "broker" | "auditor" | null;
+  desk: Agent["desk"];
   name: string | null;
   email: string | null;
   work_phone: string | null;
@@ -78,7 +80,7 @@ export default async function UserPage({ params, searchParams }: PageProps<"/adm
   if (!UUID_RE.test(id)) notFound();
 
   const u = await db.one<UserRow>(
-    `SELECT id, role, is_active, agent_type, name, email, work_phone, company, rera_no, commission_pct, notes,
+    `SELECT id, role, is_active, agent_type, desk, name, email, work_phone, company, rera_no, commission_pct, notes,
             phone, phone_verified_at, last_login_at, (password_hash IS NOT NULL) AS has_password,
             totp_enabled, mfa_required, wa_opt_out, created_at
        FROM users WHERE id = ?`,
@@ -176,6 +178,7 @@ export default async function UserPage({ params, searchParams }: PageProps<"/adm
         role: u.role as Agent["role"],
         is_active: isActive,
         agent_type: u.agent_type,
+        desk: u.desk,
         name: u.name,
         email: u.email,
         work_phone: u.work_phone,
@@ -223,6 +226,9 @@ export default async function UserPage({ params, searchParams }: PageProps<"/adm
               <span className="text-lg font-extrabold text-[var(--s-text)]">{displayName}</span>
               {isMe && <span className="text-xs font-semibold text-[var(--s-muted)]">(you)</span>}
               <span className={`badge ${roleCls[roleLabel]}`}>{roleLabel}</span>
+              {u.role === "agent" && u.agent_type !== "broker" && (
+                <span className="badge bg-[var(--s-brand-soft)] text-[var(--brand)]">{u.desk ? deskLabel(u.desk) : "No desk"}</span>
+              )}
               <span className={`badge ${status.cls}`}>{status.label}</span>
               {staff && !Number(u.mfa_required) ? (
                 <span className="badge bg-amber-50 text-amber-800">2FA off</span>

@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
+import { deskLabel, enquiryDeskFilter } from "@/lib/desks";
+import { activeDesk } from "@/lib/desks-server";
 import { db } from "@/lib/db";
 import { displayPhone, formatDateTime } from "@/lib/format";
 import { Empty, PageHeader, Pagination, Table, Tabs, pageFrom } from "@/components/admin/ui";
@@ -32,21 +34,25 @@ type TabKey = keyof typeof TAB_WHERE;
 const FROM = "FROM enquiries e LEFT JOIN properties p ON p.id = e.property_id LEFT JOIN clients c ON c.id = e.client_id LEFT JOIN users a ON a.id = c.assigned_to";
 
 export default async function EnquiriesPage({ searchParams }: PageProps<"/admin/enquiries">) {
-  await requireAdmin();
+  const staff = await requireAdmin();
   const sp = await searchParams;
+  // Rent desk: rent enquiries and tenants; buy desk: sale enquiries and buyers; the sale desk has none.
+  const desk = await activeDesk(staff);
+  const onDesk = enquiryDeskFilter(desk, "p", "c");
   const tab: TabKey = sp.tab === "all" || sp.tab === "failed" ? sp.tab : "new";
   const page = pageFrom(sp.page);
 
   const [counts, rows] = await Promise.all([
     db.one<Record<TabKey, number>>(
-      `SELECT SUM(${TAB_WHERE.new}) AS new, COUNT(*) AS \`all\`, SUM(${TAB_WHERE.failed}) AS failed ${FROM}`,
+      `SELECT SUM(${TAB_WHERE.new}) AS new, COUNT(*) AS \`all\`, SUM(${TAB_WHERE.failed}) AS failed ${FROM} WHERE ${onDesk.sql}`,
+      onDesk.values,
     ),
     db.all<Row>(
       `SELECT e.*, p.id AS p_id, p.reference_no AS p_reference_no, p.title AS p_title,
               c.id AS c_id, c.status AS c_status, a.name AS agent_name
-         ${FROM} WHERE ${TAB_WHERE[tab]}
+         ${FROM} WHERE ${TAB_WHERE[tab]} AND ${onDesk.sql}
         ORDER BY e.created_at DESC LIMIT ? OFFSET ?`,
-      [PER_PAGE, (page - 1) * PER_PAGE],
+      [...onDesk.values, PER_PAGE, (page - 1) * PER_PAGE],
     ),
   ]);
   const href = (t: TabKey, pg = 1) => `/admin/enquiries?${new URLSearchParams({ ...(t !== "new" ? { tab: t } : {}), ...(pg > 1 ? { page: String(pg) } : {}) })}`;
@@ -55,9 +61,10 @@ export default async function EnquiriesPage({ searchParams }: PageProps<"/admin/
     <>
       <PageHeader
         title="Enquiries"
+        eyebrow={desk ? deskLabel(desk) : undefined}
         description="Every enquiry comes to the brokerage. New ones haven't been contacted yet: open the client to call back and log it."
         actions={
-          <a href="/admin/enquiries/export" className="btn-secondary">
+          <a href="/admin/enquiries/export" className="btn-secondary" title={desk ? `Only the ${deskLabel(desk).toLowerCase()}'s enquiries` : undefined}>
             Export CSV
           </a>
         }
@@ -140,7 +147,13 @@ export default async function EnquiriesPage({ searchParams }: PageProps<"/admin/
           </tbody>
         </Table>
       ) : (
-        <Empty>{tab === "new" ? "No new enquiries. Everyone has been contacted." : "No enquiries yet."}</Empty>
+        <Empty>
+          {desk === "sale"
+            ? "The sale desk works with owners, so it has no enquiries. Switch to the rent or buy desk to see them."
+            : tab === "new"
+              ? "No new enquiries. Everyone has been contacted."
+              : "No enquiries yet."}
+        </Empty>
       )}
       <Pagination page={page} perPage={PER_PAGE} total={Number(counts?.[tab] ?? 0)} href={(pg) => href(tab, pg)} />
     </>

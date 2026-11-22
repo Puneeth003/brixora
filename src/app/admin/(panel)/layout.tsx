@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { requireStaff } from "@/lib/auth";
+import { activeDesk } from "@/lib/desks-server";
+import { clientDeskFilter, enquiryDeskFilter, ownerSideDeskFilter } from "@/lib/desks";
 import { db } from "@/lib/db";
 import { getSite } from "@/lib/site-settings";
 import { fromNow } from "@/lib/time";
@@ -22,30 +24,68 @@ export default function PanelLayout({ children }: { children: React.ReactNode })
 }
 
 async function Shell({ children }: { children: React.ReactNode }) {
-  const staff = await requireStaff();
+  // Partners get the same frame with only their portal in the sidebar; every internal page
+  // and action still calls requireStaff(), which sends a partner back to their portal.
+  const staff = await requireStaff({ allowPartner: true });
   const isAdmin = staff.role === "admin";
-  const mine = isAdmin ? "" : " AND assigned_to = ?";
+  const partner = staff.isPartner;
+  const desk = partner ? null : await activeDesk(staff);
+  // Admins' sidebar has its own For sale / For rent sections, so their badges count every
+  // desk (sale and rent submissions separately). Desk agents' badges follow their desk.
+  const countDesk = isAdmin ? null : desk;
+  const ownerSide = ownerSideDeskFilter(countDesk, "p");
+  // Follow-ups: admins count every desk (the Leads section isn't per desk); agents count
+  // their own clients, whatever desk a client sits on.
+  const clientDesk = clientDeskFilter(null, "c");
+  const enquiryDesk = enquiryDeskFilter(countDesk, "p", "c");
+  const mine = (col: string) => (isAdmin ? "" : ` AND ${col} = ?`);
+  const me = isAdmin ? [] : [staff.userId];
   const [submissions, requests, failed, followUps, unread, theme, visits, enquiries, site] = await Promise.all([
-    isAdmin ? db.count("SELECT COUNT(*) FROM properties WHERE status IN ('pending', 'under_review')") : 0,
-    isAdmin ? db.count("SELECT COUNT(*) FROM change_requests WHERE status = 'pending' AND submitted = 1") : 0,
+    isAdmin
+      ? db.one<{ sale: number | null; rent: number | null }>(
+          "SELECT SUM(listing_type = 'sale') AS sale, SUM(listing_type = 'rent') AS rent FROM properties WHERE status IN ('pending', 'under_review')",
+        )
+      : null,
+    isAdmin
+      ? db.count(
+          `SELECT COUNT(*) FROM change_requests r JOIN properties p ON p.id = r.property_id WHERE r.status = 'pending' AND r.submitted = 1 AND ${ownerSide.sql}`,
+          ownerSide.values,
+        )
+      : 0,
     isAdmin ? db.count("SELECT COUNT(*) FROM messages WHERE status = 'failed'") : 0,
-    db.count(
-      `SELECT COUNT(*) FROM clients WHERE next_follow_up <= ? AND status NOT IN ('won', 'lost')${mine}`,
-      [fromNow(86_400_000), ...(isAdmin ? [] : [staff.userId])],
-    ),
+    partner
+      ? 0
+      : db.count(`SELECT COUNT(*) FROM clients c WHERE c.next_follow_up <= ? AND c.status NOT IN ('won', 'lost') AND ${clientDesk.sql}${mine("c.assigned_to")}`, [
+          fromNow(86_400_000),
+          ...clientDesk.values,
+          ...me,
+        ]),
     // Member messages on enquiries that staff haven't read yet.
-    db.count(
-      `SELECT COUNT(*) FROM enquiry_messages m JOIN enquiries e ON e.id = m.enquiry_id LEFT JOIN clients c ON c.id = e.client_id
-        WHERE m.sender = 'member' AND m.read_at IS NULL${isAdmin ? "" : " AND c.assigned_to = ?"}`,
-      isAdmin ? [] : [staff.userId],
-    ),
+    partner
+      ? 0
+      : db.count(
+          `SELECT COUNT(*) FROM enquiry_messages m JOIN enquiries e ON e.id = m.enquiry_id LEFT JOIN clients c ON c.id = e.client_id
+             LEFT JOIN properties p ON p.id = e.property_id
+            WHERE m.sender = 'member' AND m.read_at IS NULL${mine("c.assigned_to")}`,
+          // Not desk-filtered: the Inbox page lists every thread, so the badge must match it.
+          me,
+        ),
     // Colours chosen in Settings → Organization.
     db.all<{ name: string; value: string }>("SELECT name, value FROM app_config WHERE name IN ('brand_color', 'sidebar_color')"),
     // Open site visits (an agent's own).
-    db.count(`SELECT COUNT(*) FROM site_verifications WHERE status = 'scheduled'${mine}`, isAdmin ? [] : [staff.userId]),
+    partner
+      ? 0
+      : db.count(
+          `SELECT COUNT(*) FROM site_verifications v JOIN properties p ON p.id = v.property_id WHERE v.status = 'scheduled' AND ${ownerSide.sql}${mine("v.assigned_to")}`,
+          [...ownerSide.values, ...me],
+        ),
     // Enquiries nobody has contacted yet (same as the Enquiries page's "New" tab).
     isAdmin
-      ? db.count("SELECT COUNT(*) FROM enquiries e LEFT JOIN clients c ON c.id = e.client_id WHERE c.id IS NULL OR c.status = 'new'")
+      ? db.count(
+          `SELECT COUNT(*) FROM enquiries e LEFT JOIN clients c ON c.id = e.client_id LEFT JOIN properties p ON p.id = e.property_id
+            WHERE (c.id IS NULL OR c.status = 'new') AND ${enquiryDesk.sql}`,
+          enquiryDesk.values,
+        )
       : 0,
     getSite(),
   ]);
@@ -71,21 +111,34 @@ async function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="admin-frame flex min-h-dvh flex-1" style={themeVars}>
       <AdminSidebar
-        role={staff.role}
+        nav={{ role: staff.role, isPartner: partner, desk }}
         brandName={site.name}
-        counts={{ submissions, requests, failed, followUps, unread, visits, enquiries }}
-        footer={<UserCard name={displayName} email={staff.email} role={staff.role} signOut={signOut} />}
+        counts={{
+          saleSubmissions: Number(submissions?.sale ?? 0),
+          rentSubmissions: Number(submissions?.rent ?? 0),
+          requests,
+          failed,
+          followUps,
+          unread,
+          visits,
+          enquiries,
+        }}
+        footer={<UserCard name={displayName} email={staff.email} role={partner ? "partner" : staff.role} signOut={signOut} />}
       />
       <div className="flex min-w-0 flex-1 flex-col md:py-3 md:pr-3">
         <div className="admin-canvas flex min-h-full flex-1 flex-col md:rounded-[28px]">
           {/* Phones: slim top bar beside the menu button. */}
           <header className="flex items-center justify-end gap-2 px-4 pt-3 pb-1 pl-[68px] md:hidden">
-            <Link href="/admin/calendar" className="admin-chip" title="Follow-ups due in the next 24 hours">
-              Follow-ups
-              {followUps > 0 && (
-                <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--brand)] px-1.5 text-[11px] font-extrabold text-white">{followUps}</span>
-              )}
-            </Link>
+            {!partner && (
+              <Link href="/admin/calendar" className="admin-chip" title="Follow-ups due in the next 24 hours">
+                Follow-ups
+                {followUps > 0 && (
+                  <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--brand)] px-1.5 text-[11px] font-extrabold text-white">
+                    {followUps}
+                  </span>
+                )}
+              </Link>
+            )}
           </header>
           <main className="min-w-0 flex-1 px-4 pt-3 pb-10 sm:px-8 md:pt-8">
             {mfaOff.length > 0 && (

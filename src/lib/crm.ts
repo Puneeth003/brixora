@@ -1,6 +1,7 @@
 import "server-only";
 import { db, uuid, type Db } from "./db";
 import type { Staff } from "./auth";
+import { assignLead } from "./assign";
 import { fitsClient, inPreferredLocality, NEW_MATCH_DAYS, type MatchListing } from "./match";
 import type { Client, ClientActivityType, ListingType, PropertyType } from "./types";
 
@@ -86,6 +87,8 @@ export async function recordEnquiryInCrm(e: {
     }
     await db.update("enquiries", { client_id: clientId }, "id = ?", [e.enquiryId]);
     await logClientActivity({ clientId: clientId!, type: "enquiry", body: e.message, propertyId: e.propertyId });
+    // Desk + round-robin owner for the lead; a failure here must not unlink the enquiry.
+    await assignLead(clientId!).catch((err) => console.error("[crm] assign failed", err));
     return clientId!;
   } catch (err) {
     // The enquiry itself is already saved; the CRM link must never fail it.
@@ -155,6 +158,8 @@ export async function recordRequirementInCrm(e: {
     );
   }
   await logClientActivity({ clientId: clientId!, type: "enquiry", body: e.summary });
+  // Desk + round-robin owner for the lead; never fails the requirement.
+  await assignLead(clientId!).catch((err) => console.error("[crm] assign failed", err));
   return clientId!;
 }
 

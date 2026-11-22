@@ -4,6 +4,7 @@ import { requireAdmin } from "@/lib/auth";
 import { db, likeEscape } from "@/lib/db";
 import { displayPhone, formatDate, normalizeIndianPhone } from "@/lib/format";
 import { Empty, PageHeader, Table, Tabs } from "@/components/admin/ui";
+import { DESKS, type Desk } from "@/lib/desks";
 
 export const metadata: Metadata = { title: "Users" };
 
@@ -19,6 +20,7 @@ type Row = {
   phone: string | null;
   work_phone: string | null;
   company: string | null;
+  desk: Desk | null;
   is_active: boolean;
   has_password: boolean;
   totp_enabled: boolean;
@@ -120,7 +122,7 @@ export default async function UsersPage({ searchParams }: PageProps<"/admin/user
   const pages = Math.max(1, Math.ceil(total / PER_PAGE));
 
   const rows = await db.all<Row>(
-    `SELECT u.id, ${KIND_SQL} AS kind, u.name, u.email, u.phone, u.work_phone, u.company,
+    `SELECT u.id, ${KIND_SQL} AS kind, u.name, u.email, u.phone, u.work_phone, u.company, u.desk,
             u.is_active, (u.password_hash IS NOT NULL) AS has_password, u.totp_enabled, u.mfa_required, u.wa_opt_out, u.created_at,
             CASE WHEN u.role = 'owner' THEN u.last_login_at
                  ELSE (SELECT MAX(s.created_at) FROM sessions s WHERE s.user_id = u.id) END AS last_seen,
@@ -220,6 +222,12 @@ export default async function UsersPage({ searchParams }: PageProps<"/admin/user
                   </td>
                   <td>
                     <span className={`badge ${badge.cls}`}>{badge.label}</span>
+                    {/* The desk an agent or auditor works; admins see every desk. */}
+                    {(u.kind === "agent" || u.kind === "auditor") && (
+                      <span className="mt-1 block text-xs whitespace-nowrap" style={{ color: "var(--s-muted)" }}>
+                        {DESKS.find((d) => d.value === u.desk)?.label ?? "No desk"}
+                      </span>
+                    )}
                   </td>
                   <td className="whitespace-nowrap">
                     {!u.is_active ? (

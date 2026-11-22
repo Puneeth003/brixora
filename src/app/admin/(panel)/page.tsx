@@ -12,10 +12,15 @@ import { formatDateTime, formatPrice } from "@/lib/format";
 import { istHour, nowMs, startOfMonthIst, startOfTodayIstIso } from "@/lib/time";
 import { Empty } from "@/components/admin/ui";
 import { PropertyStatusBadge } from "@/components/StatusBadge";
+import { activeDesk } from "@/lib/desks-server";
+import { clientDesk, clientDeskFilter, deskLabel, enquiryDeskFilter, ownerSideDeskFilter, propertyDeskFilter, type Desk } from "@/lib/desks";
+import { NewLeadSuggestions } from "@/components/crm/NewLeadSuggestions";
+import { HotColdCard } from "@/components/perf/HotColdCard";
 
 // Dashboard: welcome banner, four quick numbers, the client pipeline (donut) and, on
 // the right, "My activity": upcoming follow-ups, site visits and the latest activity.
-// Admins see everything; agents see their own clients and visits.
+// Admins see everything; agents see their own clients and visits. Every number and queue
+// follows the active desk (an agent's own desk, or the admin desk switcher).
 
 const IST = "Asia/Kolkata";
 const STATUS_HEX: Record<Client["status"], string> = {
@@ -52,40 +57,68 @@ export default async function DashboardPage() {
   const staff = await requireStaff();
   await connection();
   const isAdmin = staff.role === "admin";
-  const crm = await loadCrm(staff);
-  const matches = await newMatchesFor(staff, crm.now);
+  // The desk the numbers and queues are for (null = all desks).
+  const desk = await activeDesk(staff);
+  const crm = await loadCrm(staff, desk);
+  const matches = await deskMatches(staff, desk, crm.now);
+  // The buy desk has no owner-side work; the sale desk has no enquiries.
+  const ownerWork = desk !== "buy";
+  const seekerWork = desk !== "sale";
 
   type QueueRow = Pick<Property, "id" | "reference_no" | "title" | "status" | "price" | "listing_type" | "locality" | "submitted_at" | "verified_at">;
-  const [pending, live, queue, pipeline] = isAdmin
+  const ownerSide = ownerSideDeskFilter(desk, "p");
+  const listed = propertyDeskFilter(desk, "p");
+  const [pending, live, queue, pipeline, enquiryQueue] = isAdmin
     ? await Promise.all([
-        db.count("SELECT COUNT(*) FROM properties WHERE status IN ('pending', 'under_review')"),
-        db.count("SELECT COUNT(*) FROM properties WHERE status = 'approved'"),
-        db.all<QueueRow>(
-          `SELECT id, reference_no, title, status, price, listing_type, locality, submitted_at, verified_at FROM properties
-            WHERE status IN ('pending', 'under_review') ORDER BY verified_at IS NULL, submitted_at ASC LIMIT 5`,
-        ),
-        loadPipeline(crm.now),
+        db.count(`SELECT COUNT(*) FROM properties p WHERE p.status IN ('pending', 'under_review') AND ${ownerSide.sql}`, ownerSide.values),
+        db.count(`SELECT COUNT(*) FROM properties p WHERE p.status = 'approved' AND ${listed.sql}`, listed.values),
+        ownerWork
+          ? db.all<QueueRow>(
+              `SELECT p.id, p.reference_no, p.title, p.status, p.price, p.listing_type, p.locality, p.submitted_at, p.verified_at FROM properties p
+                WHERE p.status IN ('pending', 'under_review') AND ${ownerSide.sql} ORDER BY p.verified_at IS NULL, p.submitted_at ASC LIMIT 5`,
+              ownerSide.values,
+            )
+          : ([] as QueueRow[]),
+        loadPipeline(crm.now, desk),
+        desk && seekerWork ? newEnquiries(desk) : ([] as EnquiryRow[]),
       ])
-    : [0, 0, [] as QueueRow[], null];
+    : [0, 0, [] as QueueRow[], null, [] as EnquiryRow[]];
 
+  const clientsLabel = desk === "sale" ? "Open sellers" : desk === "buy" ? "Open buyers" : "Open clients";
   const stats = isAdmin
-    ? [
-        { label: "To review", value: pending, href: "/admin/submissions", icon: ICONS.inbox },
-        { label: "Live listings", value: live, href: "/admin/listings", icon: ICONS.home },
-        { label: "Open clients", value: crm.openCount, href: "/admin/clients", icon: ICONS.users },
-        { label: "Site visits", value: crm.visitsOpen, href: "/admin/verifications", icon: ICONS.shield },
-      ]
+    ? desk === "buy"
+      ? [
+          { label: "New enquiries", value: pipeline?.newEnquiries ?? 0, href: "/admin/enquiries", icon: ICONS.inbox },
+          { label: "Sale listings live", value: live, href: "/admin/listings", icon: ICONS.home },
+          { label: clientsLabel, value: crm.openCount, href: "/admin/clients", icon: ICONS.users },
+          { label: "Due today", value: crm.due, href: "/admin/clients?tab=due", icon: ICONS.clock },
+        ]
+      : [
+          { label: "To review", value: pending, href: "/admin/submissions", icon: ICONS.inbox },
+          { label: desk ? `${desk === "rent" ? "Rent" : "Sale"} listings live` : "Live listings", value: live, href: "/admin/listings", icon: ICONS.home },
+          { label: clientsLabel, value: crm.openCount, href: "/admin/clients", icon: ICONS.users },
+          { label: "Site visits", value: crm.visitsOpen, href: "/admin/verifications", icon: ICONS.shield },
+        ]
     : [
         { label: "Due today", value: crm.due, href: "/admin/clients?tab=due", icon: ICONS.clock },
         { label: "New leads", value: crm.fresh, href: "/admin/clients?tab=new", icon: ICONS.star },
-        { label: "Open clients", value: crm.openCount, href: "/admin/clients", icon: ICONS.users },
-        { label: "Site visits", value: crm.visitsOpen, href: "/admin/verifications", icon: ICONS.shield },
+        { label: clientsLabel, value: crm.openCount, href: "/admin/clients", icon: ICONS.users },
+        ownerWork
+          ? { label: "Site visits", value: crm.visitsOpen, href: "/admin/verifications", icon: ICONS.shield }
+          : { label: "Won this month", value: crm.wonMonth, href: "/admin/clients?tab=won", icon: ICONS.star },
       ];
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
       <div className="min-w-0 space-y-6">
-        <h1 className="text-[28px] font-extrabold tracking-tight">Dashboard</h1>
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h1 className="text-[28px] font-extrabold tracking-tight">Dashboard</h1>
+          {desk && (
+            <span className="badge bg-[var(--s-brand-soft)] text-[var(--brand)]" title={isAdmin ? "Change it with the desk switcher in the sidebar" : undefined}>
+              {deskLabel(desk)}
+            </span>
+          )}
+        </div>
 
         <section className="admin-hero-gold flex items-center gap-6">
           <div className="relative min-w-0 flex-1">
@@ -97,9 +130,9 @@ export default async function DashboardPage() {
               {summarize(
                 isAdmin
                   ? [
-                      [pipeline?.readyToApprove ?? 0, "listing", "listings", "ready for final approval"],
-                      [pipeline?.auditNeeded ?? 0, "listing", "listings", "waiting for a site visit to be booked"],
-                      [pipeline?.newEnquiries ?? 0, "new enquiry", "new enquiries", "to call back"],
+                      [ownerWork ? (pipeline?.readyToApprove ?? 0) : 0, "listing", "listings", "ready for final approval"],
+                      [ownerWork ? (pipeline?.auditNeeded ?? 0) : 0, "listing", "listings", "waiting for a site visit to be booked"],
+                      [seekerWork ? (pipeline?.newEnquiries ?? 0) : 0, "new enquiry", "new enquiries", "to call back"],
                       [crm.due, "follow-up", "follow-ups", "due today"],
                       [crm.unread, "unread message", "unread messages", ""],
                     ]
@@ -113,7 +146,7 @@ export default async function DashboardPage() {
             <div className="mt-5 flex flex-wrap gap-2.5">
               {(isAdmin
                 ? [
-                    { href: "/admin/submissions", label: "Review submissions" },
+                    ownerWork ? { href: "/admin/submissions", label: "Review submissions" } : { href: "/admin/enquiries", label: "Call back enquiries" },
                     { href: "/admin/clients/new", label: "Add client" },
                   ]
                 : [
@@ -148,7 +181,9 @@ export default async function DashboardPage() {
           ))}
         </div>
 
-        {pipeline && <ListingPipeline p={pipeline} />}
+        {pipeline && <ListingPipeline p={pipeline} desk={desk} />}
+
+        {isAdmin && desk && seekerWork && <EnquiryQueue rows={enquiryQueue} desk={desk} />}
 
         <PipelineCard byStatus={crm.byStatus} />
 
@@ -196,7 +231,12 @@ export default async function DashboardPage() {
           )}
         </section>
 
-        {isAdmin && (
+        {/* Buyers' and tenants' leads: nothing to show on the sale (owners) desk. */}
+        {seekerWork && <NewLeadSuggestions staff={staff} desk={desk} now={crm.now} />}
+
+        {isAdmin && <HotColdCard desk={desk} />}
+
+        {isAdmin && ownerWork && (
           <section className="card p-6">
             <div className="mb-4 flex items-baseline justify-between">
               <h2 className="text-lg font-extrabold tracking-tight">Review queue</h2>
@@ -247,18 +287,20 @@ export default async function DashboardPage() {
           ))}
         </ActivitySection>
 
-        <ActivitySection title="Upcoming site visits" href="/admin/verifications" empty="No site visits booked.">
-          {crm.visits.map((v) => (
-            <DateRow
-              key={v.id}
-              href={`/admin/verifications/${v.id}`}
-              at={v.scheduled_at}
-              overdue={new Date(v.scheduled_at).getTime() < crm.now}
-              title={v.title}
-              sub={`${timeOf(v.scheduled_at)} · ${v.reference_no}${isAdmin && v.assignee ? ` · ${v.assignee}` : ""}`}
-            />
-          ))}
-        </ActivitySection>
+        {ownerWork && (
+          <ActivitySection title="Upcoming site visits" href="/admin/verifications" empty="No site visits booked.">
+            {crm.visits.map((v) => (
+              <DateRow
+                key={v.id}
+                href={`/admin/verifications/${v.id}`}
+                at={v.scheduled_at}
+                overdue={new Date(v.scheduled_at).getTime() < crm.now}
+                title={v.title}
+                sub={`${timeOf(v.scheduled_at)} · ${v.reference_no}${isAdmin && v.assignee ? ` · ${v.assignee}` : ""}`}
+              />
+            ))}
+          </ActivitySection>
+        )}
 
         <ActivitySection title="Latest activity" href={isAdmin ? "/admin/activity" : "/admin/clients"} empty="Nothing logged yet.">
           {crm.recent.map((a) => (
@@ -280,51 +322,66 @@ export default async function DashboardPage() {
   );
 }
 
-/** Admin work queues for the listing process: audit → final approval → live → expiry. */
-async function loadPipeline(now: number) {
+/** Admin work queues for the listing process: audit → final approval → live → expiry, on the active desk. */
+async function loadPipeline(now: number, desk: Desk | null) {
   const inReview = "p.status IN ('pending', 'under_review')";
   const hadIssues = "EXISTS (SELECT 1 FROM site_verifications v WHERE v.property_id = p.id AND v.status = 'completed' AND v.result = 'issues')";
+  const own = ownerSideDeskFilter(desk, "p");
+  const enq = enquiryDeskFilter(desk, "p", "c");
   const [auditNeeded, visitsBooked, visitsOverdue, readyToApprove, auditIssues, docsToCheck, requests, newEnquiries, expiring, reaudit] = await Promise.all([
     db.count(
-      `SELECT COUNT(*) FROM properties p WHERE ${inReview} AND p.verified_at IS NULL AND NOT ${hadIssues}
+      `SELECT COUNT(*) FROM properties p WHERE ${inReview} AND p.verified_at IS NULL AND NOT ${hadIssues} AND ${own.sql}
           AND NOT EXISTS (SELECT 1 FROM site_verifications v WHERE v.property_id = p.id AND v.status = 'scheduled')`,
+      own.values,
     ),
-    db.count("SELECT COUNT(*) FROM site_verifications WHERE status = 'scheduled'"),
-    db.count("SELECT COUNT(*) FROM site_verifications WHERE status = 'scheduled' AND scheduled_at < ?", [new Date(now)]),
-    db.count(`SELECT COUNT(*) FROM properties p WHERE ${inReview} AND p.verified_at IS NOT NULL`),
-    db.count(`SELECT COUNT(*) FROM properties p WHERE ${inReview} AND p.verified_at IS NULL AND ${hadIssues}`),
-    db.count("SELECT COUNT(*) FROM property_documents d JOIN properties p ON p.id = d.property_id WHERE d.status = 'pending' AND p.status <> 'draft'"),
-    db.count("SELECT COUNT(*) FROM change_requests WHERE status = 'pending' AND submitted = 1"),
+    db.count(`SELECT COUNT(*) FROM site_verifications v JOIN properties p ON p.id = v.property_id WHERE v.status = 'scheduled' AND ${own.sql}`, own.values),
+    db.count(`SELECT COUNT(*) FROM site_verifications v JOIN properties p ON p.id = v.property_id WHERE v.status = 'scheduled' AND v.scheduled_at < ? AND ${own.sql}`, [
+      new Date(now),
+      ...own.values,
+    ]),
+    db.count(`SELECT COUNT(*) FROM properties p WHERE ${inReview} AND p.verified_at IS NOT NULL AND ${own.sql}`, own.values),
+    db.count(`SELECT COUNT(*) FROM properties p WHERE ${inReview} AND p.verified_at IS NULL AND ${hadIssues} AND ${own.sql}`, own.values),
+    db.count(`SELECT COUNT(*) FROM property_documents d JOIN properties p ON p.id = d.property_id WHERE d.status = 'pending' AND p.status <> 'draft' AND ${own.sql}`, own.values),
+    db.count(`SELECT COUNT(*) FROM change_requests r JOIN properties p ON p.id = r.property_id WHERE r.status = 'pending' AND r.submitted = 1 AND ${own.sql}`, own.values),
     // Same as the Enquiries page's "New" tab.
-    db.count("SELECT COUNT(*) FROM enquiries e LEFT JOIN clients c ON c.id = e.client_id WHERE c.id IS NULL OR c.status = 'new'"),
-    db.count("SELECT COUNT(*) FROM properties WHERE status = 'approved' AND expires_at <= ?", [new Date(now + 7 * 86_400_000)]),
-    db.count("SELECT COUNT(*) FROM properties WHERE status = 'approved' AND verified_at IS NULL"),
+    db.count(
+      `SELECT COUNT(*) FROM enquiries e LEFT JOIN clients c ON c.id = e.client_id LEFT JOIN properties p ON p.id = e.property_id
+        WHERE (c.id IS NULL OR c.status = 'new') AND ${enq.sql}`,
+      enq.values,
+    ),
+    db.count(`SELECT COUNT(*) FROM properties p WHERE p.status = 'approved' AND p.expires_at <= ? AND ${own.sql}`, [new Date(now + 7 * 86_400_000), ...own.values]),
+    db.count(`SELECT COUNT(*) FROM properties p WHERE p.status = 'approved' AND p.verified_at IS NULL AND ${own.sql}`, own.values),
   ]);
   return { auditNeeded, visitsBooked, visitsOverdue, readyToApprove, auditIssues, docsToCheck, requests, newEnquiries, expiring, reaudit };
 }
 
-function ListingPipeline({ p }: { p: Awaited<ReturnType<typeof loadPipeline>> }) {
-  const tiles: { label: string; value: number; href: string; hint: string; tone?: "warn" | "bad" | "good" }[] = [
-    { label: "Book a site visit", value: p.auditNeeded, href: "/admin/submissions?tab=audit", hint: "New submissions with no visit yet", tone: "warn" },
+function ListingPipeline({ p, desk }: { p: Awaited<ReturnType<typeof loadPipeline>>; desk: Desk | null }) {
+  type Tile = { label: string; value: number; href: string; hint: string; tone?: "warn" | "bad" | "good"; side: "owner" | "seeker" };
+  const all: Tile[] = [
+    { label: "Book a site visit", value: p.auditNeeded, href: "/admin/submissions?tab=audit", hint: "New submissions with no visit yet", tone: "warn", side: "owner" },
     {
       label: "Site visits booked",
       value: p.visitsBooked,
       href: "/admin/verifications",
       hint: p.visitsOverdue ? `${p.visitsOverdue} overdue` : "Waiting for the auditor",
       tone: p.visitsOverdue ? "bad" : undefined,
+      side: "owner",
     },
-    { label: "Ready for final approval", value: p.readyToApprove, href: "/admin/submissions?tab=approval", hint: "Audit passed", tone: "good" },
-    { label: "Audit found issues", value: p.auditIssues, href: "/admin/submissions?tab=issues", hint: "Follow up with the owner", tone: "bad" },
-    { label: "Documents to check", value: p.docsToCheck, href: "/admin/submissions?tab=audit", hint: "Uploaded by owners", tone: "warn" },
-    { label: "Change requests", value: p.requests, href: "/admin/requests", hint: "From owners of live listings", tone: "warn" },
-    { label: "New enquiries", value: p.newEnquiries, href: "/admin/enquiries", hint: "Not contacted yet", tone: "bad" },
-    { label: "Expiring in 7 days", value: p.expiring, href: "/admin/listings?tab=expiring", hint: "Extend or let them lapse", tone: "warn" },
-    { label: "Live, needs re-audit", value: p.reaudit, href: "/admin/listings?tab=reaudit", hint: "Changed since the site visit", tone: "warn" },
+    { label: "Ready for final approval", value: p.readyToApprove, href: "/admin/submissions?tab=approval", hint: "Audit passed", tone: "good", side: "owner" },
+    { label: "Audit found issues", value: p.auditIssues, href: "/admin/submissions?tab=issues", hint: "Follow up with the owner", tone: "bad", side: "owner" },
+    { label: "Documents to check", value: p.docsToCheck, href: "/admin/submissions?tab=audit", hint: "Uploaded by owners", tone: "warn", side: "owner" },
+    { label: "Change requests", value: p.requests, href: "/admin/requests", hint: "From owners of live listings", tone: "warn", side: "owner" },
+    { label: "New enquiries", value: p.newEnquiries, href: "/admin/enquiries", hint: "Not contacted yet", tone: "bad", side: "seeker" },
+    { label: "Expiring in 7 days", value: p.expiring, href: "/admin/listings?tab=expiring", hint: "Extend or let them lapse", tone: "warn", side: "owner" },
+    { label: "Live, needs re-audit", value: p.reaudit, href: "/admin/listings?tab=reaudit", hint: "Changed since the site visit", tone: "warn", side: "owner" },
   ];
+  // The buy desk works no owner-side queues and the sale desk no enquiries; hide what can't apply.
+  const tiles = all.filter((t) => (t.side === "owner" ? desk !== "buy" : desk !== "sale"));
+  if (!tiles.length || desk === "buy") return null;
   const toneCls = { warn: "text-amber-700", bad: "text-[var(--s-late)]", good: "text-emerald-700" } as const;
   return (
     <section className="card p-6">
-      <h2 className="mb-4 text-lg font-extrabold tracking-tight">Listing pipeline</h2>
+      <h2 className="mb-4 text-lg font-extrabold tracking-tight">{desk ? `${desk === "rent" ? "Rent" : "Sale"} listing pipeline` : "Listing pipeline"}</h2>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         {tiles.map((t) => (
           <Link key={t.label} href={t.href} className="rounded-2xl border border-[var(--s-border)] p-3.5 transition hover:bg-[var(--s-hover)]">
@@ -338,15 +395,92 @@ function ListingPipeline({ p }: { p: Awaited<ReturnType<typeof loadPipeline>> })
   );
 }
 
+type EnquiryRow = {
+  id: string;
+  name: string;
+  created_at: string;
+  message: string | null;
+  reference_no: string | null;
+  title: string | null;
+  client_id: string | null;
+  agent_name: string | null;
+};
+
+/** The desk's newest enquiries nobody has called back yet (same rule as the Enquiries page's "New" tab). */
+function newEnquiries(desk: Desk) {
+  const enq = enquiryDeskFilter(desk, "p", "c");
+  return db.all<EnquiryRow>(
+    `SELECT e.id, e.name, e.created_at, e.message, p.reference_no, p.title, c.id AS client_id, a.name AS agent_name
+       FROM enquiries e LEFT JOIN properties p ON p.id = e.property_id LEFT JOIN clients c ON c.id = e.client_id LEFT JOIN users a ON a.id = c.assigned_to
+      WHERE (c.id IS NULL OR c.status = 'new') AND ${enq.sql}
+      ORDER BY e.created_at ASC LIMIT 5`,
+    enq.values,
+  );
+}
+
+/** Rent and buy desks: who to call back first (oldest first). */
+function EnquiryQueue({ rows, desk }: { rows: EnquiryRow[]; desk: Desk }) {
+  return (
+    <section className="card p-6">
+      <div className="mb-4 flex items-baseline justify-between gap-3">
+        <h2 className="text-lg font-extrabold tracking-tight">{desk === "rent" ? "Tenants to call back" : "Buyers to call back"}</h2>
+        <Link href="/admin/enquiries" className="text-sm font-bold text-[var(--accent)] hover:underline">
+          View all
+        </Link>
+      </div>
+      {rows.length ? (
+        <ul className="-mx-2 divide-y divide-[var(--s-border)]">
+          {rows.map((e) => (
+            <li key={e.id}>
+              <Link
+                href={e.client_id ? `/admin/clients/${e.client_id}` : "/admin/enquiries"}
+                className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl px-2 py-3 hover:bg-[var(--s-hover)]"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-bold">{e.name}</p>
+                  <p className="truncate text-xs text-[var(--s-muted)]">
+                    {e.reference_no ? <span className="font-mono">{e.reference_no}</span> : "General enquiry"}
+                    {e.title && ` · ${e.title}`} · {formatDateTime(e.created_at)}
+                  </p>
+                </div>
+                <span className={`text-xs font-bold ${e.agent_name ? "text-[var(--s-text-2)]" : "text-amber-700"}`}>{e.agent_name ?? "Unassigned"}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <Empty>Everyone on this desk has been called back.</Empty>
+      )}
+    </section>
+  );
+}
+
+/** New matches limited to the desk's clients. */
+async function deskMatches(staff: Staff, desk: Desk | null, now: number) {
+  if (!desk) return newMatchesFor(staff, now);
+  // Sellers and landlords never get matches, so the sale desk has none.
+  if (desk === "sale") return { rows: [], total: 0 };
+  const all = await newMatchesFor(staff, now, 500);
+  const rows = all.rows.filter((m) => clientDesk(m.client) === desk);
+  return { rows: rows.slice(0, 6), total: rows.length };
+}
+
 /** Follow-ups, pipeline, visits and recent activity: everyone's for admins, an agent's own otherwise. */
-async function loadCrm(staff: Staff) {
-  const scope = clientScope(staff);
+async function loadCrm(staff: Staff, desk: Desk | null) {
+  // Own clients (agents) on the active desk.
+  const own = clientScope(staff);
+  // Agents already see only their own clients; the desk narrows the view for admins only,
+  // so an agent's own lead that sits on another desk never disappears.
+  const onDesk = clientDeskFilter(staff.role === "admin" ? desk : null, "c");
+  const scope = { sql: `${own.sql} AND ${onDesk.sql}`, values: [...own.values, ...onDesk.values] };
+  const visitDesk = ownerSideDeskFilter(desk, "p");
+  const enqDesk = enquiryDeskFilter(desk, "p", "c");
   const now = nowMs();
   const endOfToday = new Date(new Date(startOfTodayIstIso()).getTime() + 86_400_000);
   const monthStart = startOfMonthIst();
   const open = "c.status NOT IN ('won', 'lost')";
-  const mineVisit = staff.role === "admin" ? "" : " AND v.assigned_to = ?";
-  const visitArgs = staff.role === "admin" ? [] : [staff.userId];
+  const mineVisit = `${staff.role === "admin" ? "" : " AND v.assigned_to = ?"} AND ${visitDesk.sql}`;
+  const visitArgs = [...(staff.role === "admin" ? [] : [staff.userId]), ...visitDesk.values];
 
   const [due, fresh, openCount, wonMonth, unread, byStatus, followUps, visitsOpen, visits, recent] = await Promise.all([
     db.count(`SELECT COUNT(*) FROM clients c WHERE ${scope.sql} AND ${open} AND c.next_follow_up < ?`, [...scope.values, endOfToday]),
@@ -355,15 +489,16 @@ async function loadCrm(staff: Staff) {
     db.count(`SELECT COUNT(*) FROM clients c WHERE ${scope.sql} AND c.status = 'won' AND c.updated_at >= ?`, [...scope.values, monthStart]),
     db.count(
       `SELECT COUNT(*) FROM enquiry_messages m JOIN enquiries e ON e.id = m.enquiry_id LEFT JOIN clients c ON c.id = e.client_id
-        WHERE ${staff.role === "admin" ? "1 = 1" : scope.sql} AND m.sender = 'member' AND m.read_at IS NULL`,
-      scope.values,
+         LEFT JOIN properties p ON p.id = e.property_id
+        WHERE ${own.sql} AND ${enqDesk.sql} AND m.sender = 'member' AND m.read_at IS NULL`,
+      [...own.values, ...enqDesk.values],
     ),
     db.all<{ status: Client["status"]; n: number }>(`SELECT c.status, COUNT(*) AS n FROM clients c WHERE ${scope.sql} GROUP BY c.status`, scope.values),
     db.all<Client>(
       `SELECT c.* FROM clients c WHERE ${scope.sql} AND ${open} AND c.next_follow_up IS NOT NULL ORDER BY c.next_follow_up ASC LIMIT 3`,
       scope.values,
     ),
-    db.count(`SELECT COUNT(*) FROM site_verifications v WHERE v.status = 'scheduled'${mineVisit}`, visitArgs),
+    db.count(`SELECT COUNT(*) FROM site_verifications v JOIN properties p ON p.id = v.property_id WHERE v.status = 'scheduled'${mineVisit}`, visitArgs),
     db.all<{ id: string; scheduled_at: string; reference_no: string; title: string; assignee: string | null }>(
       `SELECT v.id, v.scheduled_at, p.reference_no, p.title, u.name AS assignee
          FROM site_verifications v JOIN properties p ON p.id = v.property_id LEFT JOIN users u ON u.id = v.assigned_to

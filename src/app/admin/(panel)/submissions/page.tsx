@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { requireAdmin } from "@/lib/auth";
+import { deskLabel, ownerSideDeskFilter } from "@/lib/desks";
+import { activeDesk } from "@/lib/desks-server";
 import { db, likeEscape } from "@/lib/db";
 import { Empty, PageHeader, Pagination, Tabs, pageFrom } from "@/components/admin/ui";
 import { PROPERTY_ROW_SELECT, PropertyTable, type PropertyRow } from "@/components/admin/PropertyTable";
@@ -23,15 +25,18 @@ type TabKey = (typeof TABS)[number]["key"];
 const PER_PAGE = 50;
 
 export default async function SubmissionsPage({ searchParams }: PageProps<"/admin/submissions">) {
-  await requireAdmin();
+  const staff = await requireAdmin();
   const sp = await searchParams;
+  // Sale desk: sale submissions; rent desk: rent ones; the buy desk has none.
+  const desk = await activeDesk(staff);
+  const onDesk = ownerSideDeskFilter(desk, "p");
   const tab = TABS.find((t) => t.key === sp.tab) ?? TABS[0];
   const page = pageFrom(sp.page);
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 60) : "";
   const sort = sortKey(sp.sort);
 
-  const search: string[] = [];
-  const values: unknown[] = [];
+  const search: string[] = [onDesk.sql];
+  const values: unknown[] = [...onDesk.values];
   if (q) {
     const like = `%${likeEscape(q)}%`;
     const digits = q.replace(/\D/g, "");
@@ -58,6 +63,7 @@ export default async function SubmissionsPage({ searchParams }: PageProps<"/admi
     <>
       <PageHeader
         title="Submissions"
+        eyebrow={desk ? deskLabel(desk) : undefined}
         description="New properties from owners. The auditor verifies on site, then a different admin gives the final approval."
         actions={
           <form className="flex w-full gap-2 sm:w-auto">
@@ -82,7 +88,13 @@ export default async function SubmissionsPage({ searchParams }: PageProps<"/admi
       {rows.length ? (
         <PropertyTable rows={rows} />
       ) : (
-        <Empty>{q ? `Nothing matches “${q}”.` : "Nothing here."}</Empty>
+        <Empty>
+          {desk === "buy"
+            ? "The buy desk has no owner submissions. Switch to the sale or rent desk to review them."
+            : q
+              ? `Nothing matches “${q}”.`
+              : "Nothing here."}
+        </Empty>
       )}
       <Pagination page={page} perPage={PER_PAGE} total={Number(counts?.[tab.key] ?? 0)} href={(pg) => href(tab.key, pg)} />
     </>

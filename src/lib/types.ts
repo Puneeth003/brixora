@@ -1,6 +1,8 @@
 // Hand-written row types matching db/schema.sql. Rows are normalised by src/lib/db.ts:
 // timestamps are ISO strings, TINYINT(1) is boolean, JSON columns are parsed.
 
+import type { Desk } from "./desks";
+
 export type UserRole = "admin" | "agent" | "owner";
 export type PropertyStatus =
   | "draft"
@@ -260,6 +262,8 @@ export type Agent = {
   role: "admin" | "agent";
   is_active: boolean;
   agent_type: AgentType | null;
+  /** The desk this staff ID works; null = no desk. */
+  desk: Desk | null;
   name: string | null;
   email: string | null;
   work_phone: string | null;
@@ -282,6 +286,8 @@ export type Client = {
   alt_phone: string | null;
   email: string | null;
   type: ClientType;
+  /** Set by lead assignment; null = not decided (see clientDesk() in desks.ts). */
+  desk: Desk | null;
   status: ClientStatus;
   source: ClientSource;
   listing_type: ListingType | null;
@@ -302,7 +308,18 @@ export type Client = {
   updated_at: string;
 };
 
-export type ClientActivityType = "note" | "call" | "whatsapp" | "email" | "meeting" | "site_visit" | "status" | "assigned" | "enquiry";
+export type ClientActivityType =
+  | "note"
+  | "call"
+  | "whatsapp"
+  | "email"
+  | "meeting"
+  | "site_visit"
+  | "status"
+  | "assigned"
+  | "enquiry"
+  | "shortlist"
+  | "deal";
 
 export type ClientActivity = {
   id: string;
@@ -349,5 +366,68 @@ export type SiteVerification = {
   created_at: string;
   updated_at: string;
 };
+
+// ---------------------------------------------------------------------------
+// Shortlists sent to leads (/s/<token>)
+// ---------------------------------------------------------------------------
+
+export type LeadShortlist = {
+  id: string;
+  token: string;
+  client_id: string;
+  created_by: string | null;
+  title: string | null;
+  note: string | null;
+  sent_at: string | null;
+  first_viewed_at: string | null;
+  created_at: string;
+  expires_at: string | null;
+};
+
+export type LeadShortlistItem = { shortlist_id: string; property_id: string; sort_order: number };
+
+export type LeadShortlistView = { id: number; shortlist_id: string; property_id: string | null; viewed_at: string; ip_hash: string | null };
+
+// ---------------------------------------------------------------------------
+// Deals & commission
+// ---------------------------------------------------------------------------
+
+export type DealStatus = "in_progress" | "closed" | "cancelled";
+export type FeeStatus = "pending" | "partly_paid" | "paid";
+
+export type Deal = {
+  id: string;
+  client_id: string | null;
+  property_id: string | null;
+  desk: Desk;
+  deal_type: ListingType;
+  title: string;
+  /** Sale price, or monthly rent. */
+  deal_value: number;
+  fee_pct: number | null;
+  /** Brokerage fee due to us. */
+  fee_amount: number;
+  agent_id: string | null;
+  agent_share_pct: number | null;
+  partner_id: string | null;
+  partner_share_pct: number | null;
+  status: DealStatus;
+  fee_status: FeeStatus;
+  fee_received: number;
+  partner_paid: boolean;
+  partner_paid_at: string | null;
+  closed_at: string | null;
+  notes: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+// ---------------------------------------------------------------------------
+// Listing views (owner performance)
+// ---------------------------------------------------------------------------
+
+/** Public listing views per India day. */
+export type PropertyViewStat = { property_id: string; day: string; views: number };
 
 export type ActionState = { ok: boolean; error?: string; message?: string } | null;

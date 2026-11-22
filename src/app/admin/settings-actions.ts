@@ -16,7 +16,8 @@ const str = (formData: FormData, key: string) => String(formData.get(key) ?? "")
 
 /** Name and work phone of the signed-in staff member. */
 export async function updateStaffProfile(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const staff = await requireStaff();
+  // Own profile only, so partners may use it too.
+  const staff = await requireStaff({ allowPartner: true });
   const name = str(formData, "name");
   const workPhone = str(formData, "work_phone");
   if (name.length < 2 || name.length > 80) return { ok: false, error: "Name must be 2–80 characters." };

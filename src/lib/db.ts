@@ -141,7 +141,12 @@ export type Table =
   | "site_verification_photos"
   | "broadcasts"
   | "broadcast_recipients"
-  | "wa_optouts";
+  | "wa_optouts"
+  | "lead_shortlists"
+  | "lead_shortlist_items"
+  | "lead_shortlist_views"
+  | "deals"
+  | "property_view_stats";
 
 function setClause(row: Record<string, unknown>) {
   const keys = Object.keys(row).filter((k) => row[k] !== undefined);
