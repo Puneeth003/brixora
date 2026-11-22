@@ -45,10 +45,20 @@ export function SectionHeading({ children, count, className = "" }: { children: 
   );
 }
 
-export function Tabs({ tabs, active }: { tabs: { href: string; label: string; key: string; count?: number }[]; active: string }) {
+export function Tabs({
+  tabs,
+  active,
+  end,
+}: {
+  tabs: { href: string; label: string; key: string; count?: number }[];
+  active: string;
+  /** Shown at the right end of the same line, e.g. a sort dropdown. */
+  end?: React.ReactNode;
+}) {
   return (
-    <div className="mb-5 max-w-full overflow-x-auto">
-      <div className="inline-flex gap-0.5 rounded-2xl bg-[var(--s-seg)] p-1">
+    <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+      <div className="max-w-full overflow-x-auto">
+        <div className="inline-flex gap-0.5 rounded-2xl bg-[var(--s-seg)] p-1">
         {tabs.map((t) => {
           const on = active === t.key;
           return (
@@ -73,7 +83,9 @@ export function Tabs({ tabs, active }: { tabs: { href: string; label: string; ke
             </Link>
           );
         })}
+        </div>
       </div>
+      {end && <div className="ml-auto">{end}</div>}
     </div>
   );
 }

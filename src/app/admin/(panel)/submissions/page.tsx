@@ -60,15 +60,25 @@ export default async function SubmissionsPage({ searchParams }: PageProps<"/admi
         title="Submissions"
         description="New properties from owners. The auditor verifies on site, then a different admin gives the final approval."
         actions={
-          <form className="flex w-full flex-wrap gap-2 sm:w-auto sm:flex-nowrap">
+          <form className="flex w-full gap-2 sm:w-auto">
+            {sort && <input type="hidden" name="sort" value={sort} />}
             <input type="hidden" name="tab" value={tab.key} />
             <input name="q" defaultValue={q} placeholder="Search ref, title, locality, owner" className="input w-full sm:w-72" />
-            <SortSelect value={sort} defaultLabel={tab.order === "DESC" ? "Newest first" : "Oldest first"} />
             <button className="btn-secondary">Search</button>
           </form>
         }
       />
-      <Tabs active={tab.key} tabs={TABS.map((t) => ({ key: t.key, label: t.label, href: href(t.key), count: Number(counts?.[t.key] ?? 0) }))} />
+      <Tabs
+        active={tab.key}
+        tabs={TABS.map((t) => ({ key: t.key, label: t.label, href: href(t.key), count: Number(counts?.[t.key] ?? 0) }))}
+        end={
+          <form>
+            <input type="hidden" name="tab" value={tab.key} />
+            {q && <input type="hidden" name="q" value={q} />}
+            <SortSelect value={sort} defaultLabel={tab.order === "DESC" ? "Newest first" : "Oldest first"} />
+          </form>
+        }
+      />
       {rows.length ? (
         <PropertyTable rows={rows} />
       ) : (

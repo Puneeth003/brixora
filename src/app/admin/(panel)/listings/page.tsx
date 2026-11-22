@@ -63,10 +63,10 @@ export default async function ListingsPage({ searchParams }: PageProps<"/admin/l
       <PageHeader
         title="Listings"
         actions={
-          <form className="flex w-full flex-wrap gap-2 sm:w-auto sm:flex-nowrap">
+          <form className="flex w-full gap-2 sm:w-auto">
+            {sort && <input type="hidden" name="sort" value={sort} />}
             <input type="hidden" name="tab" value={active} />
             <input name="q" defaultValue={q} placeholder="Search ref, title, locality, owner" className="input w-full sm:w-72" />
-            <SortSelect value={sort} defaultLabel={defaultLabel} />
             <button className="btn-secondary">Search</button>
           </form>
         }
@@ -76,7 +76,17 @@ export default async function ListingsPage({ searchParams }: PageProps<"/admin/l
           {sp.removed} was deleted permanently.
         </p>
       )}
-      <Tabs active={active} tabs={TABS.map((t) => ({ key: t.key, label: t.label, href: `/admin/listings?tab=${t.key}${sort ? `&sort=${sort}` : ""}` }))} />
+      <Tabs
+        active={active}
+        tabs={TABS.map((t) => ({ key: t.key, label: t.label, href: `/admin/listings?tab=${t.key}${sort ? `&sort=${sort}` : ""}` }))}
+        end={
+          <form>
+            <input type="hidden" name="tab" value={active} />
+            {q && <input type="hidden" name="q" value={q} />}
+            <SortSelect value={sort} defaultLabel={defaultLabel} />
+          </form>
+        }
+      />
       {rows.length ? (
         <>
           <h2 className="mb-3 flex items-center gap-2 text-xl font-extrabold tracking-tight">
