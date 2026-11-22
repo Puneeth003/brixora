@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
@@ -190,16 +191,16 @@ function NavSection({ s, desk, onNavigate }: { s: Section; desk: DeskNav | null;
             type="button"
             onClick={() => setOpen((o) => !o)}
             aria-expanded={open}
-            className="flex w-full items-center gap-2 px-4 pb-1 text-left text-[11px] font-bold tracking-wider text-white/40 uppercase hover:text-white/70"
+            className="admin-nav-heading flex w-full items-center gap-2 text-left hover:text-[var(--s-text)]"
           >
             {s.title}
-            {!open && needsAttention && <span className="size-1.5 rounded-full bg-[var(--accent)]" aria-label="Something here needs attention" />}
+            {!open && needsAttention && <span className="size-1.5 rounded-full bg-[var(--badge)]" aria-label="Something here needs attention" />}
             <svg viewBox="0 0 20 20" className={`ml-auto size-3.5 transition-transform ${open ? "rotate-180" : ""}`} fill="currentColor" aria-hidden>
               <path d="M5.3 7.3a1 1 0 0 1 1.4 0L10 10.6l3.3-3.3a1 1 0 1 1 1.4 1.4l-4 4a1 1 0 0 1-1.4 0l-4-4a1 1 0 0 1 0-1.4Z" />
             </svg>
           </button>
         ) : (
-          <p className="px-4 pb-1 text-[11px] font-bold tracking-wider text-white/40 uppercase">{s.title}</p>
+          <p className="admin-nav-heading">{s.title}</p>
         ))}
       {open &&
         s.items.map((it) => {
@@ -234,7 +235,7 @@ function NavSection({ s, desk, onNavigate }: { s: Section; desk: DeskNav | null;
 
 function NavList({ sections, desk, onNavigate }: { sections: Section[]; desk: DeskNav | null; onNavigate?: () => void }) {
   return (
-    <nav className="space-y-4">
+    <nav className="space-y-5">
       {sections.map((s, i) => (
         <NavSection key={i} s={s} desk={desk} onNavigate={onNavigate} />
       ))}
@@ -242,14 +243,21 @@ function NavList({ sections, desk, onNavigate }: { sections: Section[]; desk: De
   );
 }
 
+// Sale and Rent are pills with an icon and a word (Sale's house fills in when on); All is only an icon.
 const DESK_TABS: { value: Desk | "all"; label: string; icon: React.ReactNode }[] = [
-  { value: "sale", label: "Sale", icon: null },
-  { value: "rent", label: "Rent", icon: null },
+  { value: "sale", label: "Sale", icon: <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" /> },
   {
-    value: "all",
-    label: "All",
-    icon: <path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" />,
+    value: "rent",
+    label: "Rent",
+    icon: (
+      <>
+        <path d="M4 21V9.5L12 4l8 5.5V21z" />
+        <circle cx="10" cy="14" r="2.2" />
+        <path d="M12.2 14H16v2.2M14.5 14v1.6" />
+      </>
+    ),
   },
+  { value: "all", label: "All", icon: <path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" /> },
 ];
 // Pages shared by every desk (team, system, settings). Switching there opens Leads instead.
 const COMMON_PAGES = ["/admin/settings", "/admin/users", "/admin/workload", "/admin/activity", "/admin/reports", "/admin/broadcasts", "/admin/templates", "/admin/messages", "/admin/enquiries"];
@@ -264,59 +272,48 @@ function DeskTabs({ desk, pending, onNavigate }: { desk: DeskNav; pending: boole
   const current = desk.current === "sale" || desk.current === "rent" ? desk.current : "all";
   const to = COMMON_PAGES.some((p) => pathname === p || pathname.startsWith(`${p}/`)) ? "/admin/clients" : pathname;
   return (
-    <div
-      className={`mx-3 mb-4 grid grid-cols-[1fr_1fr_auto] gap-0.5 rounded-xl bg-white/10 p-1 transition-opacity ${pending ? "opacity-60" : ""}`}
-      role="radiogroup"
-      aria-label="Show sale, rent or all"
-      aria-busy={pending}
-    >
-      {DESK_TABS.map((t) => (
-        <Link
-          key={t.value}
-          href={to}
-          onClick={(e) => {
-            e.preventDefault();
-            if (t.value !== desk.current || to !== pathname) desk.go(t.value, to);
-            onNavigate?.();
-          }}
-          role="radio"
-          aria-checked={current === t.value}
-          aria-label={t.value === "all" ? "All (sale and rent)" : t.label}
-          title={t.value === "all" ? "All (sale and rent)" : undefined}
-          className={`grid place-items-center rounded-lg py-1.5 text-sm font-bold transition-colors ${t.value === "all" ? "px-2.5" : ""} ${
-            current === t.value ? "bg-white text-[var(--sidebar-bg,#27292f)] shadow-sm" : "text-white/60 hover:text-white"
-          }`}
-        >
-          {/* Sale and Rent are words; All is just an icon. */}
-          {t.value === "all" ? (
-            <svg viewBox="0 0 24 24" className="size-[17px]" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <div className={`admin-desk-switch transition-opacity ${pending ? "opacity-60" : ""}`} role="radiogroup" aria-label="Show sale, rent or all" aria-busy={pending}>
+      {DESK_TABS.map((t) => {
+        const on = current === t.value;
+        return (
+          <Link
+            key={t.value}
+            href={to}
+            onClick={(e) => {
+              e.preventDefault();
+              if (t.value !== desk.current || to !== pathname) desk.go(t.value, to);
+              onNavigate?.();
+            }}
+            role="radio"
+            aria-checked={on}
+            aria-label={t.value === "all" ? "All (sale and rent)" : t.label}
+            title={t.value === "all" ? "All (sale and rent)" : undefined}
+            className={`admin-desk-btn${t.value === "all" ? " is-icon" : ""}`}
+          >
+            <svg viewBox="0 0 24 24" className="size-[18px]" fill={on && t.value === "sale" ? "currentColor" : "none"} stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
               {t.icon}
             </svg>
-          ) : (
-            t.label
-          )}
-        </Link>
-      ))}
+            {t.value !== "all" && <span>{t.label}</span>}
+          </Link>
+        );
+      })}
     </div>
   );
 }
 
 function Brand({ nav, brandName }: { nav: NavContext; brandName: string }) {
-  const workspace = nav.isPartner ? "Partner" : nav.role === "admin" ? "Admin" : nav.desk ? deskLabel(nav.desk) : "Agent";
+  // Admins see just the logo; partners and desk agents also see whose workspace this is.
+  const workspace = nav.isPartner ? "Partner" : nav.role === "admin" ? null : nav.desk ? deskLabel(nav.desk) : "Agent";
   return (
-    <Link href="/admin" className="flex items-center gap-3 px-2">
-      <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-white text-lg font-extrabold text-[var(--brand)]">
-        {brandName.charAt(0).toUpperCase()}
-      </span>
-      <span className="min-w-0">
-        <span className="block truncate text-[17px] font-extrabold tracking-tight">{brandName}</span>
-        <span className="block text-xs font-semibold text-white/50">{workspace} workspace</span>
-      </span>
+    <Link href="/admin" className="block px-2" aria-label={`${brandName} admin home`}>
+      {/* The public header's artwork (green and gold, with the tagline) for light backgrounds. */}
+      <Image src="/brand/logo-light.svg" alt={brandName} width={1014} height={248} unoptimized loading="eager" className="h-[50px] w-auto" />
+      {workspace && <span className="mt-1.5 block text-[11px] font-bold tracking-wider text-[var(--s-muted)] uppercase">{workspace} workspace</span>}
     </Link>
   );
 }
 
-/** Desktop: sidebar on the dark frame. Phones: a drawer opened from the top bar. */
+/** Desktop: the light sidebar on the cream frame. Phones: the same panel as a drawer opened from the top bar. */
 export function AdminSidebar({
   nav,
   brandName,
@@ -338,8 +335,8 @@ export function AdminSidebar({
 
   return (
     <>
-      <aside className="sticky top-0 hidden h-dvh w-[252px] shrink-0 flex-col text-white md:flex">
-        <div className="px-4 pt-6 pb-5">
+      <aside className="admin-side sticky top-0 hidden h-dvh w-[264px] shrink-0 flex-col md:flex">
+        <div className="px-4 pt-7 pb-6">
           <Brand nav={nav} brandName={brandName} />
         </div>
         {tabs()}
@@ -359,7 +356,7 @@ export function AdminSidebar({
       {open && (
         <div className="fixed inset-0 z-40 md:hidden">
           <button type="button" className="absolute inset-0 bg-black/45" aria-label="Close menu" onClick={() => setOpen(false)} />
-          <aside className="admin-sidebar absolute inset-y-0 left-0 flex w-[280px] flex-col rounded-l-none">
+          <aside className="admin-side admin-sidebar absolute inset-y-0 left-0 flex w-[280px] flex-col">
             <div className="px-4 pt-6 pb-5">
               <Brand nav={nav} brandName={brandName} />
             </div>
@@ -406,22 +403,17 @@ export function UserCard({ name, email, role, signOut }: { name: string; email: 
           {signOut}
         </div>
       )}
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        aria-expanded={open}
-        className="flex w-full items-center gap-3 rounded-2xl border border-white/15 px-3 py-2.5 text-left text-white transition hover:bg-white/5"
-      >
-        <span className="relative flex size-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-xs font-extrabold text-[#1c1a14]">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="admin-user-card">
+        <span className="relative flex size-10 shrink-0 items-center justify-center rounded-full bg-[var(--brand-deep)] text-[13px] font-extrabold text-white">
           {initials}
-          <span className="absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-[var(--sidebar-bg)] bg-emerald-400" aria-hidden />
+          <span className="absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-white bg-emerald-500" aria-hidden />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-bold">{name}</span>
-          <span className="block text-xs text-white/55 capitalize">{role} · Active</span>
+          <span className="block truncate text-[14.5px] font-bold text-[var(--s-text)]">{name}</span>
+          <span className="block text-xs font-semibold text-[var(--s-muted)] capitalize">{role}</span>
         </span>
-        <svg viewBox="0 0 24 24" className="size-4 shrink-0 text-white/50" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
-          <path d="m7 15 5 5 5-5M7 9l5-5 5 5" />
+        <svg viewBox="0 0 24 24" className={`size-4 shrink-0 text-[var(--s-text-2)] transition-transform ${open ? "rotate-180" : ""}`} fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="m6 9 6 6 6-6" />
         </svg>
       </button>
     </div>

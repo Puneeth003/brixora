@@ -14,10 +14,23 @@ import { IconBin, IconStar } from "./icons";
 // drawer, buttons that open it on a given tab, the highlight star and Move to Trash.
 
 /** A table row that opens the lead's drawer when clicked anywhere that isn't a control. */
-export function LeadRow({ id, name, highlighted, children }: { id: string; name: string; highlighted: boolean; children: React.ReactNode }) {
+export function LeadRow({
+  id,
+  name,
+  highlighted,
+  unassigned = false,
+  children,
+}: {
+  id: string;
+  name: string;
+  highlighted: boolean;
+  /** No agent yet: the row gets a soft amber tint. */
+  unassigned?: boolean;
+  children: React.ReactNode;
+}) {
   const ctx = useLeads();
   const sel = useSelectionState(id);
-  const cls = [sel ? "is-selected" : "", highlighted ? "is-highlighted" : ""].filter(Boolean).join(" ");
+  const cls = [sel ? "is-selected" : "", highlighted ? "is-highlighted" : "", unassigned ? "is-unassigned" : ""].filter(Boolean).join(" ");
   return (
     <tr
       className={cls || undefined}

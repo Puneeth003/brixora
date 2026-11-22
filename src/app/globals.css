@@ -45,7 +45,7 @@ html {
   }
 }
 html:has(.admin-frame) {
-  background: #17181b;
+  background: #fbf8f1;
 }
 body {
   background: #f7f8f5;
@@ -204,71 +204,140 @@ body {
   font-weight: 600;
 }
 
-/* Floating sidebar */
+/* Sidebar: the owner's light design. A warm cream panel straight on the frame, dark text,
+   outline icons, uppercase muted headings, soft-green current page with a green edge,
+   orange count badges (green on the current page). The phone drawer uses the same look. */
+.admin-frame {
+  --sidebar-cream: #fbf8f1;
+  --brand-deep: color-mix(in srgb, var(--brand) 70%, #021a10);
+  --brand-soft: color-mix(in srgb, var(--brand) 11%, #fff);
+  --badge: #f08a1c;
+  background: var(--sidebar-cream);
+}
+.admin-side {
+  position: relative;
+  color: var(--s-text);
+  background:
+    linear-gradient(135deg, transparent 0 44%, rgba(201, 154, 58, 0.28) 44% 45%, transparent 45% 56%, rgba(201, 154, 58, 0.18) 56% 56.6%, transparent 56.6%) top right / 150px 110px no-repeat,
+    linear-gradient(135deg, transparent 0 44%, rgba(201, 154, 58, 0.22) 44% 45%, transparent 45%) bottom right / 120px 90px no-repeat,
+    var(--sidebar-cream);
+}
 .admin-sidebar {
-  background: var(--sidebar-bg);
-  border: 1px solid rgb(255 255 255 / 0.08);
-  border-radius: 22px;
-  box-shadow: 0 1px 2px rgba(10, 16, 12, 0.06), 0 16px 36px -18px rgba(10, 16, 12, 0.4);
+  border-radius: 0 22px 22px 0;
+  box-shadow: 0 16px 40px -16px rgba(10, 16, 12, 0.35);
+}
+.admin-nav-heading {
+  padding: 0 16px 6px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #4d5551;
+}
+.admin-desk-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 6px;
+  margin: 0 14px 22px;
+}
+.admin-desk-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 42px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--s-text);
+  background: #fff;
+  box-shadow: 0 0 0 1px #ece6d8, 0 2px 6px -3px rgba(60, 45, 10, 0.15);
+  transition: background 0.14s, color 0.14s, box-shadow 0.14s;
+}
+.admin-desk-btn.is-icon {
+  width: 42px;
+  padding: 0;
+}
+.admin-desk-btn:hover {
+  box-shadow: 0 0 0 1px #ddd4c1, 0 4px 10px -4px rgba(60, 45, 10, 0.25);
+}
+.admin-desk-btn[aria-checked="true"] {
+  background: var(--brand-deep);
   color: #fff;
+  box-shadow: 0 8px 18px -10px color-mix(in srgb, var(--brand-deep) 90%, transparent);
 }
 .admin-nav-item {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 14px;
-  min-height: 44px;
-  padding: 0 16px;
-  margin: 2px 0;
-  border-radius: 999px;
-  font-size: 14.5px;
+  min-height: 40px;
+  padding: 0 14px 0 16px;
+  margin: 1px 0;
+  border-radius: 12px;
+  font-size: 15px;
   font-weight: 600;
-  color: rgb(255 255 255 / 0.78);
+  color: #1b2420;
   transition: background 0.14s, color 0.14s;
 }
 .admin-nav-item svg {
-  width: 20px;
-  height: 20px;
+  width: 21px;
+  height: 21px;
   flex-shrink: 0;
-  opacity: 0.9;
+  color: #27302c;
 }
 .admin-nav-item:hover {
-  background: rgb(255 255 255 / 0.08);
-  color: #fff;
+  background: rgb(15 40 28 / 0.05);
 }
 .admin-nav-item[aria-current="page"] {
-  background: var(--accent);
-  color: #1c1a14;
+  background: var(--brand-soft);
+  color: var(--s-text);
   font-weight: 700;
 }
-/* The whole admin app sits on a dark frame; pages live on a rounded light panel. */
-.admin-frame {
-  background: var(--sidebar-bg);
-}
-.admin-nav-item {
-  border-radius: 14px;
+.admin-nav-item[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 7px;
+  bottom: 7px;
+  width: 3.5px;
+  border-radius: 0 4px 4px 0;
+  background: var(--brand-deep);
 }
 .admin-nav-count {
   margin-left: auto;
   min-width: 22px;
   height: 22px;
-  padding: 0 7px;
+  padding: 0 6px;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-size: 11.5px;
   font-weight: 800;
-  background: rgb(255 255 255 / 0.12);
+  background: var(--badge);
   color: #fff;
-}
-.admin-nav-count[data-tone="bad"] {
-  background: var(--s-late);
-}
-.admin-nav-count[data-tone="warn"] {
-  background: #d97706;
+  box-shadow: 0 2px 6px -2px rgb(240 138 28 / 0.6);
 }
 .admin-nav-item[aria-current="page"] .admin-nav-count {
-  background: rgb(255 255 255 / 0.22);
+  background: var(--brand);
+  box-shadow: none;
+}
+.admin-user-card {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 18px;
+  text-align: left;
+  background: #fff;
+  box-shadow: 0 0 0 1px #eee8db, 0 6px 16px -10px rgba(60, 45, 10, 0.25);
+  transition: box-shadow 0.14s;
+}
+.admin-user-card:hover {
+  box-shadow: 0 0 0 1px #e0d7c4, 0 8px 20px -10px rgba(60, 45, 10, 0.32);
 }
 
 /* Top-bar chips */
@@ -385,12 +454,17 @@ a.s-stat:hover {
   }
 }
 
-/* Page canvas: a soft brand glow behind the top of every admin page. */
+/* Page canvas: a near-white panel beside the cream sidebar, with a soft edge and shadow
+   (and a faint brand glow at the top) so white cards still stand off it. */
 .admin-canvas {
   background:
-    radial-gradient(900px 420px at 85% -120px, color-mix(in srgb, var(--brand) 9%, transparent), transparent 70%),
-    radial-gradient(700px 360px at 20% -160px, color-mix(in srgb, #2563eb 5%, transparent), transparent 70%),
-    var(--s-bg);
+    radial-gradient(900px 420px at 85% -120px, color-mix(in srgb, var(--brand) 6%, transparent), transparent 70%),
+    #f7f7f3;
+}
+@media (min-width: 768px) {
+  .admin-canvas {
+    box-shadow: 0 0 0 1px rgba(80, 64, 30, 0.07), 0 10px 40px -18px rgba(60, 45, 10, 0.22);
+  }
 }
 
 /* Cards that are links lift a little; list rows inside cards get a brand edge on hover. */
@@ -404,9 +478,6 @@ a.s-stat:hover {
 }
 .admin-ui .card li > a:hover {
   box-shadow: inset 3px 0 0 var(--brand);
-}
-.admin-nav-item[aria-current="page"] {
-  box-shadow: 0 8px 18px -10px color-mix(in srgb, var(--accent) 90%, transparent);
 }
 
 /* Dashboard welcome banner */

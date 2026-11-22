@@ -31,6 +31,7 @@ import { FilterBar, type FilterSelect } from "@/components/leads/FilterBar";
 import { LeadModal } from "@/components/leads/LeadModal";
 import { HighlightStar, LeadNameLink, LeadRow, OpenLeadButton, TrashButton } from "@/components/leads/LeadRowParts";
 import {
+  IconBell,
   IconBin,
   IconClock,
   IconCold,
@@ -247,7 +248,7 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
                     <span className="crm-tb-count tabular-nums">{unassigned}</span>
                   </>
                 }
-                triggerClassName={`crm-tb-btn${unassigned > 0 ? " crm-tb-warn" : ""}`}
+                triggerClassName={`crm-tb-btn crm-tb-unassigned${unassigned > 0 ? " crm-tb-warn" : ""}`}
                 wide
                 refreshOnClose
               >
@@ -394,7 +395,7 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
                     const fu = fuAt === null ? null : fuAt < now ? "overdue" : fuDay === today ? "today" : "upcoming";
                     const agent = c.assigned_to ? (c.agent_name ?? c.agent_email ?? "Agent") : null;
                     return (
-                      <LeadRow key={c.id} id={c.id} name={c.name} highlighted={Boolean(c.is_highlighted)}>
+                      <LeadRow key={c.id} id={c.id} name={c.name} highlighted={Boolean(c.is_highlighted)} unassigned={isAdmin && !c.assigned_to}>
                         <td>
                           <RowSelect id={c.id} label={c.name} />
                         </td>
@@ -452,7 +453,13 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
                                 <span className="assign-name">{agent}</span>
                               </span>
                             ) : (
-                              <span className="assign-cell unassigned">Unassigned</span>
+                              <span className="assign-cell unassigned" title="No agent yet">
+                                <IconUser />
+                                Unassigned
+                                <span className="assign-alert" aria-hidden>
+                                  !
+                                </span>
+                              </span>
                             )}
                           </td>
                         )}
@@ -516,6 +523,9 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
                             </OpenLeadButton>
                             <OpenLeadButton id={c.id} name={c.name} tab="activity" title="History" className="row-act ra-history">
                               <IconClock />
+                            </OpenLeadButton>
+                            <OpenLeadButton id={c.id} name={c.name} tab="reminders" title="Reminders" className="row-act ra-bell">
+                              <IconBell />
                             </OpenLeadButton>
                             <a href={`https://wa.me/${c.phone}`} target="_blank" rel="noopener" className="row-act ra-wa" title="WhatsApp" aria-label={`WhatsApp ${c.name}`}>
                               <IconWhatsApp />
