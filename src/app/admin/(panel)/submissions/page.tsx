@@ -3,6 +3,8 @@ import { requireAdmin } from "@/lib/auth";
 import { db, likeEscape } from "@/lib/db";
 import { Empty, PageHeader, Pagination, Tabs, pageFrom } from "@/components/admin/ui";
 import { PROPERTY_ROW_SELECT, PropertyTable, type PropertyRow } from "@/components/admin/PropertyTable";
+import { SortSelect } from "@/components/admin/SortSelect";
+import { sortKey, sortSql } from "@/components/admin/property-sorts";
 
 export const metadata: Metadata = { title: "Submissions" };
 
@@ -26,6 +28,7 @@ export default async function SubmissionsPage({ searchParams }: PageProps<"/admi
   const tab = TABS.find((t) => t.key === sp.tab) ?? TABS[0];
   const page = pageFrom(sp.page);
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 60) : "";
+  const sort = sortKey(sp.sort);
 
   const search: string[] = [];
   const values: unknown[] = [];
@@ -42,24 +45,25 @@ export default async function SubmissionsPage({ searchParams }: PageProps<"/admi
       `SELECT ${TABS.map((t) => `SUM(${t.where}) AS ${t.key}`).join(", ")} FROM properties p LEFT JOIN users u ON u.id = p.owner_id WHERE 1 = 1${and}`,
       values,
     ),
-    db.all<PropertyRow>(`${PROPERTY_ROW_SELECT} WHERE ${tab.where}${and} ORDER BY p.submitted_at ${tab.order} LIMIT ? OFFSET ?`, [
+    db.all<PropertyRow>(`${PROPERTY_ROW_SELECT} WHERE ${tab.where}${and} ORDER BY ${sortSql(sort, `p.submitted_at ${tab.order}`)} LIMIT ? OFFSET ?`, [
       ...values,
       PER_PAGE,
       (page - 1) * PER_PAGE,
     ]),
   ]);
   const href = (key: TabKey, pg = 1) =>
-    `/admin/submissions?${new URLSearchParams({ tab: key, ...(q ? { q } : {}), ...(pg > 1 ? { page: String(pg) } : {}) })}`;
+    `/admin/submissions?${new URLSearchParams({ tab: key, ...(q ? { q } : {}), ...(sort ? { sort } : {}), ...(pg > 1 ? { page: String(pg) } : {}) })}`;
 
   return (
     <>
       <PageHeader
         title="Submissions"
-        description="New properties from owners, oldest first. The auditor verifies on site, then a different admin gives the final approval."
+        description="New properties from owners. The auditor verifies on site, then a different admin gives the final approval."
         actions={
-          <form className="flex w-full gap-2 sm:w-auto">
+          <form className="flex w-full flex-wrap gap-2 sm:w-auto sm:flex-nowrap">
             <input type="hidden" name="tab" value={tab.key} />
             <input name="q" defaultValue={q} placeholder="Search ref, title, locality, owner" className="input w-full sm:w-72" />
+            <SortSelect value={sort} defaultLabel={tab.order === "DESC" ? "Newest first" : "Oldest first"} />
             <button className="btn-secondary">Search</button>
           </form>
         }
