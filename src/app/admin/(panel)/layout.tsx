@@ -6,7 +6,7 @@ import { activeDesk } from "@/lib/desks-server";
 import { clientDeskFilter, enquiryDeskFilter, ownerSideDeskFilter } from "@/lib/desks";
 import { db } from "@/lib/db";
 import { getSite } from "@/lib/site-settings";
-import { fromNow } from "@/lib/time";
+import { fromNow, startOfTodayIstIso } from "@/lib/time";
 import { AdminSidebar, UserCard } from "@/components/admin/AdminNav";
 import { adminSignOut } from "../actions";
 
@@ -40,7 +40,8 @@ async function Shell({ children }: { children: React.ReactNode }) {
   const enquiryDesk = enquiryDeskFilter(countDesk, "p", "c");
   const mine = (col: string) => (isAdmin ? "" : ` AND ${col} = ?`);
   const me = isAdmin ? [] : [staff.userId];
-  const [submissions, requests, failed, followUps, unread, theme, visits, enquiries, site] = await Promise.all([
+  const endOfToday = new Date(new Date(startOfTodayIstIso()).getTime() + 86_400_000);
+  const [submissions, requests, failed, followUps, unread, theme, visits, enquiries, site, leadVisits] = await Promise.all([
     isAdmin
       ? db.one<{ sale: number | null; rent: number | null }>(
           "SELECT SUM(listing_type = 'sale') AS sale, SUM(listing_type = 'rent') AS rent FROM properties WHERE status IN ('pending', 'under_review')",
@@ -90,6 +91,14 @@ async function Shell({ children }: { children: React.ReactNode }) {
         )
       : 0,
     getSite(),
+    // Buyer / tenant visits: requests to confirm, plus confirmed ones due by the end of today.
+    partner
+      ? 0
+      : db.count(
+          `SELECT COUNT(*) FROM lead_visits v JOIN clients c ON c.id = v.client_id
+            WHERE (v.status = 'requested' OR (v.status = 'confirmed' AND v.scheduled_at < ?))${mine("c.assigned_to")}`,
+          [endOfToday, ...me],
+        ),
   ]);
   const color = (name: string) => {
     const v = theme.find((t) => t.name === name)?.value;
@@ -123,6 +132,7 @@ async function Shell({ children }: { children: React.ReactNode }) {
           failed,
           followUps,
           unread,
+          leadVisits,
           saleVisits: Number(visits?.sale ?? 0),
           rentVisits: Number(visits?.rent ?? 0),
           enquiries,

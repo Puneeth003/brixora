@@ -97,14 +97,14 @@ export default async function DashboardPage() {
           { label: "To review", value: pending, href: "/admin/submissions", icon: ICONS.inbox },
           { label: desk ? `${desk === "rent" ? "Rent" : "Sale"} listings live` : "Live listings", value: live, href: "/admin/listings", icon: ICONS.home },
           { label: clientsLabel, value: crm.openCount, href: "/admin/clients", icon: ICONS.users },
-          { label: "Site visits", value: crm.visitsOpen, href: "/admin/verifications", icon: ICONS.shield },
+          { label: "Site audits", value: crm.visitsOpen, href: "/admin/verifications", icon: ICONS.shield },
         ]
     : [
         { label: "Due today", value: crm.due, href: "/admin/clients?tab=due", icon: ICONS.clock },
         { label: "New leads", value: crm.fresh, href: "/admin/clients?tab=new", icon: ICONS.star },
         { label: clientsLabel, value: crm.openCount, href: "/admin/clients", icon: ICONS.users },
         ownerWork
-          ? { label: "Site visits", value: crm.visitsOpen, href: "/admin/verifications", icon: ICONS.shield }
+          ? { label: "Site audits", value: crm.visitsOpen, href: "/admin/verifications", icon: ICONS.shield }
           : { label: "Won this month", value: crm.wonMonth, href: "/admin/clients?tab=won", icon: ICONS.star },
       ];
 
@@ -288,7 +288,7 @@ export default async function DashboardPage() {
         </ActivitySection>
 
         {ownerWork && (
-          <ActivitySection title="Upcoming site visits" href="/admin/verifications" empty="No site visits booked.">
+          <ActivitySection title="Upcoming site audits" href="/admin/verifications" empty="No site audits booked.">
             {crm.visits.map((v) => (
               <DateRow
                 key={v.id}
@@ -360,7 +360,7 @@ function ListingPipeline({ p, desk }: { p: Awaited<ReturnType<typeof loadPipelin
   const all: Tile[] = [
     { label: "Book a site visit", value: p.auditNeeded, href: "/admin/submissions?tab=audit", hint: "New submissions with no visit yet", tone: "warn", side: "owner" },
     {
-      label: "Site visits booked",
+      label: "Site audits booked",
       value: p.visitsBooked,
       href: "/admin/verifications",
       hint: p.visitsOverdue ? `${p.visitsOverdue} overdue` : "Waiting for the auditor",

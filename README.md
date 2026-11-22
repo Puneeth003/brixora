@@ -28,7 +28,7 @@ src/lib/crm-constants.ts pipeline, client types/sources, activity and agent-type
 src/lib/member.ts        member-account helpers (unread replies)
 src/lib/storage.ts       uploads on disk under UPLOAD_DIR
 db/schema.sql            base tables + public views
-db/migrations/           002 → 012: apply every file in number order after schema.sql (there is no 006)
+db/migrations/           002 → 013: apply every file in number order after schema.sql (there is no 006)
 db/seed.sql              demo listings (generated)
 db/demo-workflow.sql     demo submissions, change requests, enquiries, message log
 db/demo-crm.sql          demo agents/broker, clients, conversations, a visitor member
@@ -76,6 +76,7 @@ mysql -u USER -p DBNAME < db/migrations/009_location_documents_consent.sql
 mysql -u USER -p DBNAME < db/migrations/010_broadcasts.sql
 mysql -u USER -p DBNAME < db/migrations/011_user_2fa_switch.sql
 mysql -u USER -p DBNAME < db/migrations/012_desks_partners_deals.sql
+mysql -u USER -p DBNAME < db/migrations/013_lead_site_visits.sql
 # optional demo data, in this order:
 mysql -u USER -p DBNAME < db/seed.sql            # listings
 mysql -u USER -p DBNAME < db/demo-workflow.sql   # submissions, requests, enquiries, messages

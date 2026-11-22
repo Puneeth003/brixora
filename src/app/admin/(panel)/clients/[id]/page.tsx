@@ -14,6 +14,7 @@ import { ActivityForm, ClientForm, ReplyForm, StatusForm } from "@/components/cr
 import { BestSuggestions } from "@/components/crm/BestSuggestions";
 import { ShortlistSelectionProvider } from "@/components/crm/shortlist/selection";
 import { ShortlistPanel } from "@/components/crm/shortlist/ShortlistPanel";
+import { ClientVisits } from "@/components/crm/visits/ClientVisits";
 import { ConvertToDeal } from "@/components/deals/ConvertToDeal";
 import { deleteClient, markEnquiryRead } from "../../../crm-actions";
 import type { ClientActivity, EnquiryMessage, PropertyStatus } from "@/lib/types";
@@ -277,6 +278,8 @@ export default async function ClientPage({ params }: PageProps<"/admin/clients/[
             <BestSuggestions client={c} staff={staff} onTimeline={onTimeline} now={now} />
 
             <ShortlistPanel client={c} staff={staff} />
+
+            <ClientVisits clientId={c.id} staff={staff} />
 
             <details className="card group p-6">
               <summary className="flex cursor-pointer list-none items-center justify-between text-[20px] font-extrabold">

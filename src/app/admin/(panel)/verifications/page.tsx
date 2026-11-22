@@ -9,7 +9,7 @@ import { fromNow, startOfMonthIst, startOfTodayIstIso } from "@/lib/time";
 import { Empty, PageHeader, SectionHeading, StatCard, Tabs } from "@/components/admin/ui";
 import type { SiteVerification } from "@/lib/types";
 
-export const metadata: Metadata = { title: "Site visits" };
+export const metadata: Metadata = { title: "Site audits" };
 
 const TABS = [
   { key: "upcoming", label: "Upcoming" },
@@ -116,7 +116,7 @@ export default async function VerificationsPage({ searchParams }: PageProps<"/ad
   return (
     <>
       <PageHeader
-        title="Site visits"
+        title="Site audits"
         eyebrow={desk ? deskLabel(desk) : undefined}
         description={isAdmin ? "On-site checks of submitted properties before they go live." : "Properties you've been asked to visit and verify."}
       />

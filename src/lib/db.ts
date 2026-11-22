@@ -125,6 +125,7 @@ export type Table =
   | "auth_attempts"
   | "builders"
   | "property_documents"
+  | "lead_visits"
   | "projects"
   | "properties"
   | "change_requests"

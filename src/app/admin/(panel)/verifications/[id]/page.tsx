@@ -145,7 +145,7 @@ export default async function SiteVisitPage({ params }: PageProps<"/admin/verifi
         href="/admin/verifications"
         className="inline-flex min-h-10 items-center gap-1 text-sm font-semibold text-[var(--s-muted)] hover:text-[var(--brand)]"
       >
-        ← Site visits
+        ← Site audits
       </Link>
 
       <header className="card p-5 sm:p-6">

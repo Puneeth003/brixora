@@ -89,6 +89,21 @@ export async function recordEnquiryInCrm(e: {
     await logClientActivity({ clientId: clientId!, type: "enquiry", body: e.message, propertyId: e.propertyId });
     // Desk + round-robin owner for the lead; a failure here must not unlink the enquiry.
     await assignLead(clientId!).catch((err) => console.error("[crm] assign failed", err));
+    if (e.visitAt) {
+      // The time they picked becomes a visit request for Leads → Site visits.
+      const owner = await db.one<{ assigned_to: string | null }>("SELECT assigned_to FROM clients WHERE id = ?", [clientId]);
+      await db
+        .insert("lead_visits", {
+          id: uuid(),
+          client_id: clientId,
+          property_id: e.propertyId,
+          enquiry_id: e.enquiryId,
+          scheduled_at: e.visitAt,
+          status: "requested",
+          assigned_to: owner?.assigned_to ?? null,
+        })
+        .catch((err) => console.error("[crm] visit request failed", err));
+    }
     return clientId!;
   } catch (err) {
     // The enquiry itself is already saved; the CRM link must never fail it.

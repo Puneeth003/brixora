@@ -15,6 +15,9 @@ type Counts = {
   failed: number;
   followUps: number;
   unread: number;
+  /** Buyer / tenant site visits to confirm or due today (Leads). */
+  leadVisits: number;
+  /** Open site audits (the auditor's check), per listing type. */
   saleVisits: number;
   rentVisits: number;
   enquiries: number;
@@ -73,14 +76,17 @@ function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Sec
   const tab: "sale" | "rent" = desk === "rent" ? "rent" : "sale";
   // Counts: the admin's tab; agents get their own desk's total.
   const forTab = (sale: number, rent: number) => (role !== "admin" ? sale + rent : tab === "sale" ? sale : rent);
-  const visits: Item = { href: "/admin/verifications", label: "Site visits", icon: "verify", count: forTab(counts.saleVisits, counts.rentVisits), tone: "warn" };
+  // Two kinds of visit: the auditor's check of a property (Site audits, property side) and a
+  // buyer or tenant going to see one (Site visits, Leads).
+  const audits: Item = { href: "/admin/verifications", label: "Site audits", icon: "verify", count: forTab(counts.saleVisits, counts.rentVisits), tone: "warn" };
+  const leadVisits: Item = { href: "/admin/visits", label: "Site visits", icon: "calendar", count: counts.leadVisits, tone: "warn" };
 
   if (role !== "admin") {
     // Desk agents work their own desk: their leads, then the rest.
     return [
       { items: [{ href: "/admin", label: "Dashboard", icon: "dashboard" }] },
-      { title: "Leads", items: leads },
-      { title: "More", collapsible: true, items: [visits, { href: "/admin/settings", label: "Settings", icon: "settings" }] },
+      { title: "Leads", items: [...leads, leadVisits] },
+      { title: "More", collapsible: true, items: [audits, { href: "/admin/settings", label: "Settings", icon: "settings" }] },
     ];
   }
   return [
@@ -91,6 +97,7 @@ function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Sec
       // The property side, in the order the work happens: submitted → live → changes.
       items: [
         { href: "/admin/submissions", label: "New submissions", icon: "submissions", count: forTab(counts.saleSubmissions, counts.rentSubmissions), tone: "warn" },
+        audits,
         { href: "/admin/listings", label: "Listings", icon: "listings" },
         { href: "/admin/requests", label: "Change requests", icon: "requests", count: forTab(counts.saleRequests, counts.rentRequests), tone: "warn" },
         { href: "/admin/builders", label: "Builders", icon: "builders" },
@@ -103,8 +110,7 @@ function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Sec
       items: [
         { href: "/admin/enquiries", label: "Enquiries", icon: "enquiries", count: counts.enquiries, tone: "bad" },
         ...leads,
-        // Every desk here, so both sale and rent visits count.
-        { ...visits, count: counts.saleVisits + counts.rentVisits },
+        leadVisits,
         { href: "/admin/insights/listings", label: "Hot & cold", icon: "insights" },
         { href: "/admin/deals", label: "Deals", icon: "deals" },
         { href: "/admin/partners", label: "Partners", icon: "partners" },
