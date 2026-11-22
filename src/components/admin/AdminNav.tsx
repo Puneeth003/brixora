@@ -28,8 +28,8 @@ type Item = {
 type Section = {
   title?: string;
   items: Item[];
-  /** Admin links in this section open the lists for this desk ("all" = every desk). */
-  view?: Desk | "all";
+  /** "all": links reset the admin's desk tab to All (pages that cover every desk). */
+  view?: "all";
   /** Starts folded (the "More" group); opens itself when one of its pages is open. */
   collapsible?: boolean;
 };
@@ -42,9 +42,10 @@ export type NavContext = {
   desk: Desk | null;
 };
 
-// Sidebar (admins): For sale, For rent, Leads, then everything else folded under More.
-// The For sale / For rent links go through /admin/go, which sets the desk the lists show.
-function sectionsFor({ role, isPartner }: NavContext, counts: Counts): Section[] {
+// Sidebar (admins): All / Sale / Rent tabs on top, then Listings (follows the tab), Leads,
+// and everything else folded under More. Leads and More pages cover every desk, so their
+// links go through /admin/go and set the tab back to All.
+function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Section[] {
   if (isPartner) {
     return [
       {
@@ -74,22 +75,14 @@ function sectionsFor({ role, isPartner }: NavContext, counts: Counts): Section[]
       { title: "More", collapsible: true, items: [visits, { href: "/admin/settings", label: "Settings", icon: "settings" }] },
     ];
   }
+  const submissions = desk === "sale" ? counts.saleSubmissions : desk === "rent" ? counts.rentSubmissions : counts.saleSubmissions + counts.rentSubmissions;
   return [
-    { view: "all", items: [{ href: "/admin", label: "Dashboard", icon: "dashboard" }] },
+    { items: [{ href: "/admin", label: "Dashboard", icon: "dashboard" }] },
     {
-      title: "For sale",
-      view: "sale",
+      title: desk === "sale" ? "For sale" : desk === "rent" ? "For rent" : "Listings",
       items: [
         { href: "/admin/listings", label: "Listings", icon: "listings" },
-        { href: "/admin/submissions", label: "New submissions", icon: "submissions", count: counts.saleSubmissions, tone: "warn" },
-      ],
-    },
-    {
-      title: "For rent",
-      view: "rent",
-      items: [
-        { href: "/admin/listings", label: "Listings", icon: "listings" },
-        { href: "/admin/submissions", label: "New submissions", icon: "submissions", count: counts.rentSubmissions, tone: "warn" },
+        { href: "/admin/submissions", label: "New submissions", icon: "submissions", count: submissions, tone: "warn" },
       ],
     },
     {
@@ -128,11 +121,9 @@ function isActive(pathname: string, it: Item, siblings: Item[]) {
   return !siblings.some((o) => o !== it && o.href.length > it.href.length && o.href.startsWith(it.href) && hit(o.href));
 }
 
-function NavSection({ s, desk, onNavigate }: { s: Section; desk: Desk | null; onNavigate?: () => void }) {
+function NavSection({ s, onNavigate }: { s: Section; onNavigate?: () => void }) {
   const pathname = usePathname();
-  // For sale and For rent share the same pages: only the section matching the desk lights up.
-  const onThisDesk = s.view === "sale" || s.view === "rent" || s.view === "buy" ? desk === s.view : true;
-  const activeItem = s.items.find((it) => onThisDesk && isActive(pathname, it, s.items));
+  const activeItem = s.items.find((it) => isActive(pathname, it, s.items));
   const [open, setOpen] = useState(!s.collapsible || Boolean(activeItem));
   // Opening a page inside a folded group unfolds it.
   const [lastActive, setLastActive] = useState(activeItem?.href);
@@ -189,13 +180,45 @@ function NavSection({ s, desk, onNavigate }: { s: Section; desk: Desk | null; on
   );
 }
 
-function NavList({ sections, desk, onNavigate }: { sections: Section[]; desk: Desk | null; onNavigate?: () => void }) {
+function NavList({ sections, onNavigate }: { sections: Section[]; onNavigate?: () => void }) {
   return (
     <nav className="space-y-4">
       {sections.map((s, i) => (
-        <NavSection key={s.title ?? i} s={s} desk={desk} onNavigate={onNavigate} />
+        <NavSection key={i} s={s} onNavigate={onNavigate} />
       ))}
     </nav>
+  );
+}
+
+const DESK_TABS: { value: Desk | "all"; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "sale", label: "Sale" },
+  { value: "rent", label: "Rent" },
+];
+
+/** Admin tabs: All / Sale / Rent. Reopens the current page with that desk's lists. */
+function DeskTabs({ desk, onNavigate }: { desk: Desk | null; onNavigate?: () => void }) {
+  const pathname = usePathname();
+  const current = desk === "sale" || desk === "rent" ? desk : "all";
+  return (
+    <div className="mx-3 mb-4 grid grid-cols-3 gap-0.5 rounded-xl bg-white/10 p-1" role="tablist" aria-label="Show listings for">
+      {DESK_TABS.map((t) => (
+        // Not prefetched: following /admin/go switches the desk.
+        <Link
+          key={t.value}
+          href={`/admin/go?desk=${t.value}&to=${encodeURIComponent(pathname)}`}
+          prefetch={false}
+          onClick={onNavigate}
+          role="tab"
+          aria-selected={current === t.value}
+          className={`rounded-lg py-1.5 text-center text-sm font-bold transition-colors ${
+            current === t.value ? "bg-white text-[var(--sidebar-bg,#27292f)] shadow-sm" : "text-white/60 hover:text-white"
+          }`}
+        >
+          {t.label}
+        </Link>
+      ))}
+    </div>
   );
 }
 
@@ -227,6 +250,7 @@ export function AdminSidebar({
   footer: React.ReactNode;
 }) {
   const sections = sectionsFor(nav, counts);
+  const tabs = (onNavigate?: () => void) => (nav.role === "admin" && !nav.isPartner ? <DeskTabs desk={nav.desk} onNavigate={onNavigate} /> : null);
   // The drawer closes itself on navigation (NavList onNavigate).
   const [open, setOpen] = useState(false);
 
@@ -236,8 +260,9 @@ export function AdminSidebar({
         <div className="px-4 pt-6 pb-5">
           <Brand nav={nav} brandName={brandName} />
         </div>
+        {tabs()}
         <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
-          <NavList sections={sections} desk={nav.desk} />
+          <NavList sections={sections} />
         </div>
         <div className="px-3 pt-2 pb-4">{footer}</div>
       </aside>
@@ -256,8 +281,9 @@ export function AdminSidebar({
             <div className="px-4 pt-6 pb-5">
               <Brand nav={nav} brandName={brandName} />
             </div>
+            {tabs(() => setOpen(false))}
             <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
-              <NavList sections={sections} desk={nav.desk} onNavigate={() => setOpen(false)} />
+              <NavList sections={sections} onNavigate={() => setOpen(false)} />
             </div>
             <div className="px-3 pt-2 pb-4">{footer}</div>
           </aside>
