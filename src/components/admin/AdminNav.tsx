@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useRef, useState, useTransition } from "react";
+import { setDeskView } from "@/app/admin/desk-actions";
 import { NAV_ICONS } from "./NavIcons";
 import { deskLabel, type Desk } from "@/lib/desks";
 
@@ -30,7 +31,7 @@ type Item = {
 type Section = {
   title?: string;
   items: Item[];
-  /** Admin links go through /admin/go with this desk: "sale" / "rent" for the listings
+  /** The desk an admin's links in this section show: "sale" / "rent" for the listings
    *  section (the selected tab), "all" for pages that cover every desk. */
   view?: Desk | "all";
   /** Starts folded (the "More" group); opens itself when one of its pages is open. */
@@ -47,7 +48,7 @@ export type NavContext = {
 
 // Sidebar (admins): Sale / Rent tabs on top, then that tab's listings section, Leads, and
 // everything else folded under More. Leads and More pages cover every desk, so their links
-// go through /admin/go with desk "all"; the tab stays on Sale or Rent for the listings.
+// switch the lists to every desk; the tab stays on Sale or Rent for the listings.
 function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Section[] {
   if (isPartner) {
     return [
@@ -133,7 +134,27 @@ function isActive(pathname: string, it: Item, siblings: Item[]) {
   return !siblings.some((o) => o !== it && o.href.length > it.href.length && o.href.startsWith(it.href) && hit(o.href));
 }
 
-function NavSection({ s, onNavigate }: { s: Section; onNavigate?: () => void }) {
+type DeskNav = { current: Desk | "all"; go: (view: Desk | "all", href: string) => void };
+
+/**
+ * Opens a page with a given desk view: saves the choice (cookie, server action) only when it
+ * changes, then navigates inside the app. Plain links stay plain links.
+ */
+function useDeskNav(desk: Desk | null) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const [pending, start] = useTransition();
+  const current = desk ?? "all";
+  const go = (view: Desk | "all", href: string) =>
+    start(async () => {
+      await setDeskView(view);
+      if (href === pathname) router.refresh();
+      else router.push(href);
+    });
+  return { nav: { current, go } as DeskNav, pending };
+}
+
+function NavSection({ s, desk, onNavigate }: { s: Section; desk: DeskNav | null; onNavigate?: () => void }) {
   const pathname = usePathname();
   const activeItem = s.items.find((it) => isActive(pathname, it, s.items));
   const [open, setOpen] = useState(!s.collapsible || Boolean(activeItem));
@@ -144,7 +165,8 @@ function NavSection({ s, onNavigate }: { s: Section; onNavigate?: () => void }) 
     if (activeItem) setOpen(true);
   }
   const needsAttention = s.items.some((it) => it.count);
-  const link = (href: string) => (s.view ? `/admin/go?desk=${s.view}&to=${encodeURIComponent(href)}` : href);
+  // Admin links that need another desk view switch it first (see useDeskNav).
+  const switching = desk && s.view && s.view !== desk.current ? { desk, view: s.view } : null;
 
   return (
     <div>
@@ -169,12 +191,16 @@ function NavSection({ s, onNavigate }: { s: Section; onNavigate?: () => void }) 
         s.items.map((it) => {
           const active = it === activeItem;
           return (
-            // Desk links aren't prefetched: following /admin/go switches the desk.
             <Link
               key={it.href}
-              href={link(it.href)}
-              prefetch={s.view ? false : undefined}
-              onClick={onNavigate}
+              href={it.href}
+              onClick={(e) => {
+                if (switching) {
+                  e.preventDefault();
+                  switching.desk.go(switching.view, it.href);
+                }
+                onNavigate?.();
+              }}
               className="admin-nav-item"
               aria-current={active ? "page" : undefined}
             >
@@ -192,11 +218,11 @@ function NavSection({ s, onNavigate }: { s: Section; onNavigate?: () => void }) 
   );
 }
 
-function NavList({ sections, onNavigate }: { sections: Section[]; onNavigate?: () => void }) {
+function NavList({ sections, desk, onNavigate }: { sections: Section[]; desk: DeskNav | null; onNavigate?: () => void }) {
   return (
     <nav className="space-y-4">
       {sections.map((s, i) => (
-        <NavSection key={i} s={s} onNavigate={onNavigate} />
+        <NavSection key={i} s={s} desk={desk} onNavigate={onNavigate} />
       ))}
     </nav>
   );
@@ -210,19 +236,26 @@ const DESK_TABS: { value: "sale" | "rent"; label: string }[] = [
 const DESK_PAGES = ["/admin/submissions", "/admin/verifications", "/admin/listings", "/admin/requests", "/admin/insights", "/admin/builders", "/admin/properties"];
 
 /** Admin tabs: Sale / Rent. Reopens the current listings page for that desk. */
-function DeskTabs({ desk, onNavigate }: { desk: Desk | null; onNavigate?: () => void }) {
+function DeskTabs({ desk, pending, onNavigate }: { desk: DeskNav; pending: boolean; onNavigate?: () => void }) {
   const pathname = usePathname();
-  const current = desk === "rent" ? "rent" : "sale";
+  const current = desk.current === "rent" ? "rent" : "sale";
   const to = DESK_PAGES.some((p) => pathname === p || pathname.startsWith(`${p}/`)) ? pathname : "/admin/listings";
   return (
-    <div className="mx-3 mb-4 grid grid-cols-2 gap-0.5 rounded-xl bg-white/10 p-1" role="tablist" aria-label="Show listings for">
+    <div
+      className={`mx-3 mb-4 grid grid-cols-2 gap-0.5 rounded-xl bg-white/10 p-1 transition-opacity ${pending ? "opacity-60" : ""}`}
+      role="tablist"
+      aria-label="Show listings for"
+      aria-busy={pending}
+    >
       {DESK_TABS.map((t) => (
-        // Not prefetched: following /admin/go switches the desk.
         <Link
           key={t.value}
-          href={`/admin/go?desk=${t.value}&to=${encodeURIComponent(to)}`}
-          prefetch={false}
-          onClick={onNavigate}
+          href={to}
+          onClick={(e) => {
+            e.preventDefault();
+            if (t.value !== desk.current || to !== pathname) desk.go(t.value, to);
+            onNavigate?.();
+          }}
           role="tab"
           aria-selected={current === t.value}
           className={`rounded-lg py-1.5 text-center text-sm font-bold transition-colors ${
@@ -264,7 +297,10 @@ export function AdminSidebar({
   footer: React.ReactNode;
 }) {
   const sections = sectionsFor(nav, counts);
-  const tabs = (onNavigate?: () => void) => (nav.role === "admin" && !nav.isPartner ? <DeskTabs desk={nav.desk} onNavigate={onNavigate} /> : null);
+  const isAdmin = nav.role === "admin" && !nav.isPartner;
+  const { nav: deskNav, pending } = useDeskNav(nav.desk);
+  const desk = isAdmin ? deskNav : null;
+  const tabs = (onNavigate?: () => void) => (desk ? <DeskTabs desk={desk} pending={pending} onNavigate={onNavigate} /> : null);
   // The drawer closes itself on navigation (NavList onNavigate).
   const [open, setOpen] = useState(false);
 
@@ -275,8 +311,8 @@ export function AdminSidebar({
           <Brand nav={nav} brandName={brandName} />
         </div>
         {tabs()}
-        <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
-          <NavList sections={sections} />
+        <div className={`min-h-0 flex-1 overflow-y-auto px-3 pb-3 transition-opacity ${pending ? "opacity-60" : ""}`} aria-busy={pending}>
+          <NavList sections={sections} desk={desk} />
         </div>
         <div className="px-3 pt-2 pb-4">{footer}</div>
       </aside>
@@ -297,7 +333,7 @@ export function AdminSidebar({
             </div>
             {tabs(() => setOpen(false))}
             <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
-              <NavList sections={sections} onNavigate={() => setOpen(false)} />
+              <NavList sections={sections} desk={desk} onNavigate={() => setOpen(false)} />
             </div>
             <div className="px-3 pt-2 pb-4">{footer}</div>
           </aside>
