@@ -6,12 +6,16 @@ import { activeDesk } from "@/lib/desks-server";
 import { db } from "@/lib/db";
 import { displayPhone, formatDateTime } from "@/lib/format";
 import { Empty, PageHeader, Pagination, Table, Tabs, pageFrom } from "@/components/admin/ui";
-import type { Enquiry } from "@/lib/types";
+import { CLIENT_SOURCES, label } from "@/lib/crm-constants";
+import type { ClientSource, Enquiry } from "@/lib/types";
 import { retryEnquiryForward } from "../../actions";
 
 export const metadata: Metadata = { title: "Enquiries" };
 
 type Row = Enquiry & {
+  shortlist_id: string | null;
+  c_source: string | null;
+  c_broker: string | null;
   p_id: string | null;
   p_reference_no: string | null;
   p_title: string | null;
@@ -49,7 +53,7 @@ export default async function EnquiriesPage({ searchParams }: PageProps<"/admin/
     ),
     db.all<Row>(
       `SELECT e.*, p.id AS p_id, p.reference_no AS p_reference_no, p.title AS p_title,
-              c.id AS c_id, c.status AS c_status, a.name AS agent_name
+              c.id AS c_id, c.status AS c_status, c.source AS c_source, c.broker_id AS c_broker, a.name AS agent_name
          ${FROM} WHERE ${TAB_WHERE[tab]} AND ${onDesk.sql}
         ORDER BY e.created_at DESC LIMIT ? OFFSET ?`,
       [...onDesk.values, PER_PAGE, (page - 1) * PER_PAGE],
@@ -64,6 +68,8 @@ export default async function EnquiriesPage({ searchParams }: PageProps<"/admin/
         eyebrow={desk ? deskLabel(desk) : undefined}
         description="Every enquiry comes to the brokerage. New ones haven't been contacted yet: open the client to call back and log it."
         actions={
+          // A file download (route handler), not a page: a plain link on purpose.
+          // eslint-disable-next-line @next/next/no-html-link-for-pages
           <a href="/admin/enquiries/export" className="btn-secondary" title={desk ? `Only the ${deskLabel(desk).toLowerCase()}'s enquiries` : undefined}>
             Export CSV
           </a>
@@ -83,7 +89,8 @@ export default async function EnquiriesPage({ searchParams }: PageProps<"/admin/
             <tr>
               <th>When</th>
               <th>Listing</th>
-              <th>Name</th>
+              <th>Lead</th>
+              <th>Source</th>
               <th>Phone</th>
               <th>Message</th>
               <th>Client</th>
@@ -107,13 +114,27 @@ export default async function EnquiriesPage({ searchParams }: PageProps<"/admin/
                     "—"
                   )}
                 </td>
-                <td className="font-semibold">{e.name}</td>
+                <td>
+                  <Link href={`/admin/enquiries/${e.id}`} className="font-semibold hover:text-[var(--brand)]">
+                    {e.name}
+                  </Link>
+                  <Link href={`/admin/enquiries/${e.id}`} className="block text-xs font-bold text-[var(--brand)] hover:underline">
+                    Open lead & suggestions →
+                  </Link>
+                </td>
+                <td className="whitespace-nowrap text-xs">
+                  <span className="badge bg-[var(--s-seg)] text-[var(--s-text-2)]">
+                    {e.shortlist_id ? "Shortlist" : e.c_broker ? "Partner" : e.c_source ? label(CLIENT_SOURCES, e.c_source as ClientSource) : "Website"}
+                  </span>
+                </td>
                 <td className="whitespace-nowrap">
                   <a href={`tel:+${e.phone}`} className="tabular-nums hover:text-[var(--brand)]">
                     {displayPhone(e.phone)}
                   </a>
                 </td>
-                <td className="max-w-sm text-[var(--s-text-2)]">{e.message ?? "—"}</td>
+                <td className="max-w-sm text-[var(--s-text-2)]">
+                  <span className="line-clamp-2">{e.message ?? "—"}</span>
+                </td>
                 <td className="whitespace-nowrap">
                   {e.c_id ? (
                     <Link href={`/admin/clients/${e.c_id}`} className="font-semibold text-[var(--brand)] hover:underline">

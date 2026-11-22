@@ -17,7 +17,7 @@ export async function ClientVisits({ clientId }: { clientId: string; staff: Staf
   // Default: tomorrow at 11:00 India time.
   const defaultWhen = `${istInputValue(fromNow(86_400_000).toISOString()).slice(0, 10)}T11:00`;
   return (
-    <section className="card space-y-4 p-6 text-sm">
+    <section id="visits" className="card scroll-mt-24 space-y-4 p-6 text-sm">
       <h2 className="flex items-center gap-2 text-[20px] font-extrabold tracking-tight">
         Site visits
         {visits.length > 0 && <span className="rounded-lg bg-[var(--s-seg)] px-2 py-0.5 text-xs font-bold">{visits.length}</span>}

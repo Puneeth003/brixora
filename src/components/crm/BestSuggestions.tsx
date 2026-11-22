@@ -3,7 +3,7 @@ import Link from "next/link";
 import type { Staff } from "@/lib/auth";
 import { formatPrice } from "@/lib/format";
 import { isLooking, isNewListing } from "@/lib/match";
-import { bestSuggestions, MATCH_TIERS, type MatchTier, type ScoredListing } from "@/lib/match-score";
+import { bestSuggestions, requirementsFor, MATCH_TIERS, type MatchTier, type ScoredListing } from "@/lib/match-score";
 import { publicImageUrl } from "@/lib/site";
 import { ShareListingActions } from "@/components/crm/MatchActions";
 import { ShortlistCheckbox } from "@/components/crm/shortlist/selection";
@@ -29,7 +29,7 @@ export const TIER_BADGE: Record<MatchTier, string> = {
 export async function BestSuggestions({ client: c, staff, onTimeline, now }: { client: Client; staff: Staff; onTimeline: string[]; now: number }) {
   void staff; // the page has already checked this staff member may see the client
   if (!isLooking(c)) return null;
-  const suggestions = await bestSuggestions(c, { limit: 15, now });
+  const [suggestions, { basis }] = await Promise.all([bestSuggestions(c, { limit: 15, now }), requirementsFor(c)]);
   const shared = new Set(onTimeline);
 
   return (
@@ -38,6 +38,12 @@ export async function BestSuggestions({ client: c, staff, onTimeline, now }: { c
         Best suggestions
         {suggestions.length > 0 && <span className="rounded-lg bg-[var(--s-seg)] px-2 py-0.5 text-xs font-bold tabular-nums">{suggestions.length}</span>}
       </h2>
+      {basis && (
+        <p className="text-xs text-[var(--s-muted)]">
+          No requirements saved yet, so these are similar to <span className="font-mono font-semibold">{basis.reference_no}</span>, the property they
+          enquired about. Add their budget and areas under Edit details for sharper picks.
+        </p>
+      )}
 
       {suggestions.length ? (
         MATCH_TIERS.map((t) => {

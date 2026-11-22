@@ -194,9 +194,39 @@ function hasRequirements(c: Client) {
   return Boolean(c.property_types?.length || c.budget_min || c.budget_max || c.bedrooms || preferredLocalities(c).length);
 }
 
+export type SuggestionBasis = { id: string; reference_no: string; title: string };
+
+/**
+ * What to match a lead on. Website leads rarely state requirements, so when they haven't,
+ * the property they enquired about stands in: same sale / rent, kind, bedrooms and area,
+ * and a price within ±25%. `basis` is that property (left out of the suggestions).
+ */
+export async function requirementsFor(client: Client): Promise<{ client: Client; basis: SuggestionBasis | null }> {
+  if (hasRequirements(client) || !client.property_id) return { client, basis: null };
+  const p = await db.one<{ id: string; reference_no: string; title: string; listing_type: Client["listing_type"]; property_type: string; bedrooms: number | null; price: number; locality: string }>(
+    "SELECT id, reference_no, title, listing_type, property_type, bedrooms, price, locality FROM properties WHERE id = ?",
+    [client.property_id],
+  );
+  if (!p) return { client, basis: null };
+  return {
+    client: {
+      ...client,
+      listing_type: client.listing_type ?? p.listing_type,
+      property_types: [p.property_type] as Client["property_types"],
+      bedrooms: p.bedrooms,
+      budget_min: Math.round(p.price * 0.75),
+      budget_max: Math.round(p.price * 1.25),
+      localities: p.locality,
+    },
+    basis: { id: p.id, reference_no: p.reference_no, title: p.title },
+  };
+}
+
 /** Live listings for a client, best first, scored and tiered. Empty for sellers / landlords and clients no longer looking. */
-export async function bestSuggestions(client: Client, opts: { limit?: number; now?: number } = {}): Promise<ScoredListing[]> {
-  if (!isLooking(client) || !hasRequirements(client)) return [];
+export async function bestSuggestions(lead: Client, opts: { limit?: number; now?: number } = {}): Promise<ScoredListing[]> {
+  if (!isLooking(lead)) return [];
+  const { client, basis } = await requirementsFor(lead);
+  if (!hasRequirements(client)) return [];
   const limit = Math.max(1, Math.min(opts.limit ?? 12, 50));
   const now = opts.now ?? Date.now();
 
@@ -230,6 +260,7 @@ export async function bestSuggestions(client: Client, opts: { limit?: number; no
   const featured = new Set(rows.filter((r) => r.featured).map((r) => r.id));
   const scored: ScoredListing[] = [];
   for (const r of rows) {
+    if (r.id === basis?.id) continue; // the one they asked about isn't a suggestion
     const s = scoreListing(client, r, stats, now);
     if (s) scored.push(s);
   }
