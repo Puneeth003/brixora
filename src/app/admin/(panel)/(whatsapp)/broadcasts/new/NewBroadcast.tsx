@@ -9,6 +9,7 @@ import type { AudienceSpec, BroadcastInput, Contact, VariableSource } from "@/li
 import { displayPhone, formatNumber, normalizeIndianPhone } from "@/lib/format";
 import type { ActionState } from "@/lib/types";
 import type { MetaTemplate } from "@/lib/whatsapp";
+import { DatePicker } from "@/components/DatePicker";
 
 // Admin → Broadcasts → New: a four-step wizard (template, audience, personalise, review).
 // The audience is counted on the server as it changes; the work in progress is kept in
@@ -1349,7 +1350,7 @@ export function NewBroadcast({
                     <label htmlFor="bc-at" className="label">
                       Date and time
                     </label>
-                    <input id="bc-at" type="datetime-local" value={d.at} min={minAt} onChange={(e) => update({ at: e.target.value })} className="input" />
+                    <DatePicker id="bc-at" withTime value={d.at} min={minAt} onChange={(v) => update({ at: v })} />
                     <p className="mt-1 text-xs text-[var(--s-muted)]">Your local time. You can still pause, cancel or send it early from the broadcast page.</p>
                   </div>
                 ) : (

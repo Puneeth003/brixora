@@ -38,6 +38,7 @@ import {
   type Entry,
   type FeedOpts,
 } from "./feed";
+import { DatePicker } from "@/components/DatePicker";
 
 export const metadata: Metadata = { title: "Activity" };
 
@@ -179,11 +180,11 @@ export default async function ActivityPage({ searchParams }: PageProps<"/admin/a
         </div>
         <label>
           <span className="label">From</span>
-          <input name="from" type="date" defaultValue={filters.from} max={todayKey} className="input" />
+          <DatePicker name="from" defaultValue={filters.from} max={todayKey} />
         </label>
         <label>
           <span className="label">To</span>
-          <input name="to" type="date" defaultValue={filters.to} max={todayKey} className="input" />
+          <DatePicker name="to" defaultValue={filters.to} max={todayKey} />
         </label>
         {filters.period !== "month" && <input type="hidden" name="period" value={filters.period} />}
         <div className="flex items-center gap-2">

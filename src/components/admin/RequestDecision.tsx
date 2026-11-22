@@ -5,6 +5,7 @@ import { useActionState } from "react";
 import { approveChangeRequest, rejectChangeRequest } from "@/app/admin/actions";
 import { formatPrice } from "@/lib/format";
 import type { ChangeType, ListingType, ProposedChange } from "@/lib/types";
+import { DatePicker } from "@/components/DatePicker";
 
 type Img = { id: string; url: string };
 
@@ -90,11 +91,9 @@ export function RequestDecision({
                 <label className="label" htmlFor="available_from">
                   Proposed
                 </label>
-                <input
+                <DatePicker
                   id="available_from"
                   name="available_from"
-                  type="date"
-                  className="input"
                   defaultValue={proposed.available_from !== undefined ? (proposed.available_from ?? "") : (current.available_from ?? "")}
                 />
               </div>

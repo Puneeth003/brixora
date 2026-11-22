@@ -6,6 +6,7 @@ import { useActionState, useState } from "react";
 import { requestPriceChange, requestSold, startDetailsRequest, submitDetailsRequest, uploadChangePhoto } from "@/app/(site)/(owner)/manage/actions";
 import { compressImage } from "@/lib/compress";
 import { PHOTO_LIMITS } from "@/lib/constants";
+import { DatePicker } from "@/components/DatePicker";
 
 type Tab = "price" | "details" | "sold";
 
@@ -158,7 +159,7 @@ function DetailsForm({
         <label className="label" htmlFor="d-avail">
           Available from
         </label>
-        <input id="d-avail" type="date" className="input sm:w-56" value={availableFrom} onChange={(e) => setAvailableFrom(e.target.value)} />
+        <DatePicker id="d-avail" className="sm:w-56" value={availableFrom} onChange={setAvailableFrom} />
       </div>
       {images.length > 0 && (
         <div>

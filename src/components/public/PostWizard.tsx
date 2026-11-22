@@ -11,6 +11,7 @@ import { LocationPicker, type Pin } from "@/components/public/LocationPicker";
 import { createDraft, finalizeSubmission, uploadDraftDocument, uploadDraftPhoto } from "@/app/(site)/post/actions";
 import { clearDraft, loadDraft, loadPhotos, saveDraft, savePhotos } from "@/lib/post-draft";
 import type { DocumentType } from "@/lib/types";
+import { DatePicker } from "@/components/DatePicker";
 
 // The owner's name is asked once, at WhatsApp sign-in (PhoneOtp), not here.
 const STEPS = ["Type", "Location", "Details", "Photos", "Documents", "Verify", "Confirm"] as const;
@@ -604,12 +605,7 @@ export function PostWizard({
                 </>
               )}
               <Field label="Available from">
-                <input
-                  type="date"
-                  className="input"
-                  value={form.available_from}
-                  onChange={(e) => set("available_from", e.target.value)}
-                />
+                <DatePicker value={form.available_from} onChange={(v) => set("available_from", v)} />
               </Field>
             </div>
             <Field

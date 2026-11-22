@@ -7,6 +7,7 @@ import { addClientActivity, changeClientStatus, changeOwnPassword, replyToEnquir
 import { ACTIVITY_TYPES, AGENT_TYPES, CLIENT_SOURCES, CLIENT_STATUSES, CLIENT_TYPES } from "@/lib/crm-constants";
 import { PROPERTY_TYPES } from "@/lib/constants";
 import type { ActionState, Agent, Client } from "@/lib/types";
+import { DatePicker } from "@/components/DatePicker";
 
 export type StaffOption = { id: string; name: string | null; email: string | null; role: string; agent_type: string | null };
 
@@ -125,7 +126,7 @@ export function ClientForm({
         />
       </Field>
       <Field label="Next follow-up">
-        <input name="next_follow_up" type="datetime-local" defaultValue={followUpValue ?? ""} className="input" />
+        <DatePicker name="next_follow_up" withTime defaultValue={followUpValue ?? ""} />
       </Field>
       <Caption>Notes</Caption>
       <Field label="Notes" className="sm:col-span-2">
@@ -252,7 +253,7 @@ export function ActivityForm({ clientId, properties }: { clientId: string; prope
       <div className="flex flex-wrap items-end gap-3">
         <label className="block">
           <span className="label">Next follow-up</span>
-          <input name="next_follow_up" type="datetime-local" className="input w-auto" />
+          <DatePicker name="next_follow_up" withTime className="w-64" />
         </label>
         <label className="flex cursor-pointer items-center gap-1.5 pb-3 text-xs font-semibold text-[var(--s-muted)]">
           <input type="checkbox" name="clear_follow_up" /> Clear follow-up

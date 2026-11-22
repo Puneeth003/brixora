@@ -5,6 +5,7 @@ import { useActionState } from "react";
 import { cancelVerification, scheduleVerification } from "@/app/admin/verification-actions";
 import { Dropdown } from "@/components/Dropdown";
 import { istInputValue } from "@/lib/time";
+import { DatePicker } from "@/components/DatePicker";
 
 type OpenVisit = { id: string; scheduled_at: string | null; assigned_to: string | null; assignee_name: string | null };
 type PastVisit = {
@@ -64,7 +65,7 @@ export function VerificationPanel({
         <label className="label" htmlFor="visit_when">
           When
         </label>
-        <input id="visit_when" name="scheduled_at" type="datetime-local" required defaultValue={when} className="input" />
+        <DatePicker id="visit_when" name="scheduled_at" withTime required defaultValue={when} />
       </div>
       <div>
         <label className="label" htmlFor="visit_who">

@@ -5,6 +5,7 @@ import { savePropertyEdits } from "@/app/admin/actions";
 import { Dropdown } from "@/components/Dropdown";
 import { AMENITIES, FURNISHING, PROPERTY_TYPES } from "@/lib/constants";
 import type { Builder, Project, Property } from "@/lib/types";
+import { DatePicker } from "@/components/DatePicker";
 
 export function PropertyForm({ p, builders, projects }: { p: Property; builders: Builder[]; projects: Project[] }) {
   const [state, action, pending] = useActionState(savePropertyEdits, null);
@@ -75,7 +76,7 @@ export function PropertyForm({ p, builders, projects }: { p: Property; builders:
               Negotiable
             </label>
             <F label="Available from">
-              <input type="date" name="available_from" defaultValue={p.available_from ?? ""} className="input" />
+              <DatePicker name="available_from" defaultValue={p.available_from ?? ""} />
             </F>
           </div>
         </Group>

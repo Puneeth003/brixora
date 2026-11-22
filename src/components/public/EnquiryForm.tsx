@@ -4,6 +4,7 @@ import { useActionState, useState } from "react";
 import { Dropdown } from "@/components/Dropdown";
 import { submitEnquiry } from "@/app/(site)/properties/[ref]/actions";
 import { VISIT_SLOTS } from "@/lib/visit-request";
+import { DatePicker } from "@/components/DatePicker";
 
 /** `visitDates`: the first and last day a visit can be asked for, worked out on the server. */
 export function EnquiryForm({ refNo, visitDates }: { refNo: string; visitDates: { min: string; max: string } }) {
@@ -61,7 +62,7 @@ export function EnquiryForm({ refNo, visitDates }: { refNo: string; visitDates: 
               <label className="label" htmlFor="eq-visit-date">
                 Preferred date
               </label>
-              <input id="eq-visit-date" name="visit_date" type="date" required min={visitDates.min} max={visitDates.max} className="input" />
+              <DatePicker id="eq-visit-date" name="visit_date" required min={visitDates.min} max={visitDates.max} />
             </div>
             <div>
               <label className="label" htmlFor="eq-visit-time">
