@@ -168,7 +168,8 @@ export function normalizeLeadPhone(raw: string | null, countryCode?: string | nu
   if (!raw) return null;
   let digits = raw.replace(/\D/g, "");
   if (digits.startsWith("00")) digits = digits.slice(2);
-  const cc = (countryCode ?? "").replace(/\D/g, "");
+  // "+91", "91", "091" and "0091" are all India.
+  const cc = (countryCode ?? "").replace(/\D/g, "").replace(/^0+/, "");
   if (cc && cc !== "91" && digits.length === 10) return null; // another country's number
   return normalizeIndianPhone(digits);
 }
@@ -187,14 +188,22 @@ const UNIT: [RegExp, number][] = [
 export function parseBudget(text: string | null): { min: number | null; max: number | null } {
   if (!text) return { min: null, max: null };
   const s = text.toLowerCase().replace(/₹|rs\.?|inr|rupees?/g, " ").replace(/(\d),(?=\d)/g, "$1");
-  const parts = [...s.matchAll(/(\d+(?:\.\d+)?)\s*([a-z]+)?/g)].slice(0, 2);
-  const units = parts.map((m) => UNIT.find(([re]) => re.test(m[2] ?? ""))?.[1] ?? null);
-  // "40-50 lakh": the first number takes the second one's unit.
+  const unitOf = (word: string | undefined) => UNIT.find(([re]) => re.test(word ?? ""))?.[1] ?? null;
+  // A number followed by some other word ("2 BHK", "1200 sqft") is not an amount; "to" / "and"
+  // only join a range ("1 to 1.5 crore").
+  const parts = [...s.matchAll(/(\d+(?:\.\d+)?)\s*([a-z]+)?/g)]
+    .filter((m) => !m[2] || unitOf(m[2]) !== null || /^(to|and)$/.test(m[2]))
+    .slice(0, 2);
+  const units = parts.map((m) => unitOf(m[2]));
+  // "40-50 lakh": the first number takes the second one's unit, but only when the two are
+  // written as a range, right next to each other.
   const lastUnit = units[units.length - 1] ?? null;
+  const ranged =
+    parts.length === 2 && /^[\s\-–—~/]*$/.test(s.slice((parts[0].index ?? 0) + parts[0][0].length, parts[1].index ?? 0));
   const values = parts
     .map((m, i) => {
       const n = Number(m[1]);
-      const unit = units[i] ?? (i < parts.length - 1 ? lastUnit : null);
+      const unit = units[i] ?? (i < parts.length - 1 && ranged ? lastUnit : null);
       if (unit) return Math.round(n * unit);
       return n >= 1000 ? Math.round(n) : null;
     })

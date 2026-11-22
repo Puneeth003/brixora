@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import { db } from "@/lib/db";
 import { safeEqual } from "@/lib/crypto";
+import { readBodyLimited } from "@/lib/read-body";
 import { env } from "@/lib/env";
 import { optIn, optOut, recordBroadcastReply, recordBroadcastStatus } from "@/lib/broadcast";
 import { normalizePhone } from "@/lib/whatsapp";
@@ -36,19 +37,31 @@ export async function GET(request: Request) {
   const ok =
     Boolean(token) &&
     url.searchParams.get("hub.mode") === "subscribe" &&
-    url.searchParams.get("hub.verify_token") === token;
+    safeEqual(url.searchParams.get("hub.verify_token") ?? "", token ?? "");
   return ok ? new Response(url.searchParams.get("hub.challenge") ?? "") : new Response("Forbidden", { status: 403 });
 }
 
+/** Meta's event batches are a few KB; anything far larger is not from Meta. */
+const MAX_BODY_BYTES = 512 * 1024;
+/** Rejected posts update "last rejected" at most this often, so junk traffic can't hammer the DB. */
+const REJECT_NOTE_EVERY_MS = 60_000;
+let lastRejectNote = 0;
+
 export async function POST(request: Request) {
-  const body = await request.text();
+  const body = await readBodyLimited(request, MAX_BODY_BYTES);
+  if (body === null) return Response.json({ error: "Too large" }, { status: 413 });
   if (!(await validSignature(body, request.headers.get("x-hub-signature-256")))) {
     // Remembered for Settings → WhatsApp → Check connection: Meta reached us, but the
-    // signature didn't match (wrong or missing WHATSAPP_APP_SECRET).
-    const reason = (await env("WHATSAPP_APP_SECRET")) ? "signature" : "no_secret";
-    await db
-      .run("INSERT INTO app_config (name, value) VALUES ('webhook_last_rejected', ?) ON DUPLICATE KEY UPDATE value = VALUES(value)", [`${Date.now()}:${reason}`])
-      .catch(() => {});
+    // signature didn't match (wrong or missing WHATSAPP_APP_SECRET). Unsigned posts can come
+    // from anyone, so this write is throttled (once a minute per server process).
+    const now = Date.now();
+    if (now - lastRejectNote >= REJECT_NOTE_EVERY_MS) {
+      lastRejectNote = now;
+      const reason = (await env("WHATSAPP_APP_SECRET")) ? "signature" : "no_secret";
+      await db
+        .run("INSERT INTO app_config (name, value) VALUES ('webhook_last_rejected', ?) ON DUPLICATE KEY UPDATE value = VALUES(value)", [`${now}:${reason}`])
+        .catch(() => {});
+    }
     return Response.json({ error: "Invalid signature" }, { status: 401 });
   }
 

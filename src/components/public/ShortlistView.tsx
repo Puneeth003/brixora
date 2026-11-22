@@ -57,10 +57,15 @@ export function ShortlistView() {
     return (
       <div className="card p-8 text-center">
         <p className="font-medium">{refs.length ? "The properties you saved are no longer listed." : "Nothing saved yet."}</p>
-        <p className="mt-1 text-sm text-zinc-500">Tap “Save to shortlist” on any property to keep it here.</p>
-        <div className="mt-5 flex justify-center gap-3">
+        <p className="mt-1 text-sm text-zinc-500">
+          To keep properties side by side, tap “+ Add to compare” on any listing and open them from the Compare bar.
+        </p>
+        <div className="mt-5 flex flex-wrap justify-center gap-3">
           <Link href="/properties" className="btn-primary">
             Browse properties
+          </Link>
+          <Link href="/compare" className="btn-secondary">
+            Compare
           </Link>
           {refs.length > 0 && (
             <button type="button" onClick={clearShortlist} className="btn-secondary">

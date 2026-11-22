@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 import { dbConfigured } from "@/lib/db";
 import { recordView } from "@/lib/listing-stats";
+import { ipFromHeaders } from "@/lib/client-ip";
 
 // Counts a view of a public listing (feature owner_perf). Called once per visitor per day
 // by ViewTracker on /properties/[ref]. Only live listings count (checked against
@@ -38,18 +39,6 @@ function allowed(ip: string, propertyId: string, now: number) {
   return true;
 }
 
-/**
- * The caller's address as the host's proxy saw it. The client can send any X-Forwarded-For
- * (and CF-Connecting-IP; the site is not behind Cloudflare), so only the proxy's own values
- * count: X-Real-IP, else the last X-Forwarded-For entry, which the proxy appends.
- */
-function clientIp(h: Headers) {
-  const real = h.get("x-real-ip")?.trim();
-  if (real) return real;
-  const last = h.get("x-forwarded-for")?.split(",").pop()?.trim();
-  return last || "unknown";
-}
-
 const done = () => new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
 
 export async function POST(request: Request) {
@@ -82,7 +71,7 @@ export async function POST(request: Request) {
   }
   if (!ID_RE.test(id) || !dbConfigured) return done();
 
-  const ip = clientIp(h);
+  const ip = ipFromHeaders(h) ?? "unknown";
   const now = Date.now();
   if (!allowed(ip, id.toLowerCase(), now)) return done();
 

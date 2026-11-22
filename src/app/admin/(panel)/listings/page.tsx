@@ -37,12 +37,19 @@ export default async function ListingsPage({ searchParams }: PageProps<"/admin/l
 
   const where: string[] = [onDesk.sql];
   const values: unknown[] = [...onDesk.values];
+  // Past expires_at is off the website already, even before the expiry job flips the status:
+  // such listings count as Expired, not Live.
+  const notPastExpiry = "(p.expires_at IS NULL OR p.expires_at > UTC_TIMESTAMP(3))";
   if (active === "expiring") {
-    where.push("p.status = 'approved'", "p.expires_at <= ?");
+    where.push("p.status = 'approved'", notPastExpiry, "p.expires_at <= ?");
     values.push(daysFromNowIso(7));
   } else if (active === "reaudit") {
-    // Changed since the site visit (big edit, new photos, price jump): the Verified badge is off.
-    where.push("p.status = 'approved'", "p.verified_at IS NULL");
+    // Changed since the site audit (big edit, new photos, price jump): the Verified badge is off.
+    where.push("p.status = 'approved'", notPastExpiry, "p.verified_at IS NULL");
+  } else if (active === "approved") {
+    where.push("p.status = 'approved'", notPastExpiry);
+  } else if (active === "expired") {
+    where.push("(p.status = 'expired' OR (p.status = 'approved' AND p.expires_at <= UTC_TIMESTAMP(3)))");
   } else {
     where.push("p.status = ?");
     values.push(active);
@@ -99,7 +106,7 @@ export default async function ListingsPage({ searchParams }: PageProps<"/admin/l
             {q ? `Results for “${q}”` : TABS.find((t) => t.key === active)!.label}
             <span className="rounded-lg bg-[var(--s-seg)] px-2 py-0.5 text-xs font-bold">{total}</span>
           </h2>
-          <PropertyTable rows={rows} actions dateField={active === "approved" || active === "expiring" ? "expires_at" : "approved_at"} />
+          <PropertyTable rows={rows} actions dateField={active === "approved" || active === "expiring" || active === "expired" ? "expires_at" : "approved_at"} />
         </>
       ) : (
         <Empty>No listings.</Empty>

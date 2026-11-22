@@ -93,7 +93,7 @@ export function VerificationPanel({
   return (
     <section className="card space-y-5 p-6 text-sm">
       <div>
-        <h2 className="text-xl font-extrabold tracking-tight">On-site verification</h2>
+        <h2 className="text-xl font-extrabold tracking-tight">Site audit</h2>
         {verifiedAt ? (
           <p className="mt-2 flex items-start gap-2 rounded-2xl bg-emerald-50 px-3 py-2.5 font-semibold text-emerald-800">
             <span aria-hidden>✓</span>
@@ -113,15 +113,15 @@ export function VerificationPanel({
       {openVisit ? (
         <div className="space-y-4">
           <div className="rounded-2xl border border-[var(--s-border)] p-4">
-            <p className="text-[11px] font-bold tracking-wider text-[var(--s-muted)] uppercase">Visit scheduled</p>
+            <p className="text-[11px] font-bold tracking-wider text-[var(--s-muted)] uppercase">Audit scheduled</p>
             <p className="mt-1 font-bold">{fmt(openVisit.scheduled_at)}</p>
             <p className="text-[var(--s-text-2)]">{openVisit.assignee_name ?? "Unassigned"}</p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <Link href={`/admin/verifications/${openVisit.id}`} className="btn-primary">
-                Open visit →
+                Open audit →
               </Link>
               <form action={cancelVerification.bind(null, openVisit.id)}>
-                <button className="btn-secondary">Cancel visit</button>
+                <button className="btn-secondary">Cancel audit</button>
               </form>
             </div>
           </div>
@@ -141,15 +141,15 @@ export function VerificationPanel({
           {fields(defaultWhen, "")}
           {message}
           <button className="btn-primary w-full" disabled={scheduling}>
-            {scheduling ? "Scheduling…" : "Schedule visit"}
+            {scheduling ? "Scheduling…" : "Schedule audit"}
           </button>
-          <p className="text-xs text-[var(--s-muted)]">The owner is told the visit time on WhatsApp.</p>
+          <p className="text-xs text-[var(--s-muted)]">The owner is told the audit time on WhatsApp.</p>
         </form>
       )}
 
       {history.length > 0 && (
         <div className="border-t border-[var(--s-border)] pt-4">
-          <h3 className="mb-2 text-xs font-bold tracking-wider text-[var(--s-muted)] uppercase">Past visits</h3>
+          <h3 className="mb-2 text-xs font-bold tracking-wider text-[var(--s-muted)] uppercase">Past audits</h3>
           <ul className="space-y-1">
             {history.map((v) => (
               <li key={v.id}>

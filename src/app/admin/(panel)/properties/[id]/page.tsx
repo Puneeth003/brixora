@@ -19,6 +19,7 @@ import { PhotoUpload } from "@/components/admin/PhotoUpload";
 import { DeleteListingForm } from "@/components/admin/ListingRemoveMenu";
 import { ActivityList } from "@/components/admin/ActivityList";
 import { VerificationPanel } from "@/components/admin/VerificationPanel";
+import { MarkSoldButton } from "@/components/admin/MarkSoldButton";
 import { DOCUMENT_ROW_SELECT, PropertyDocuments, type DocumentRow } from "@/components/admin/PropertyDocuments";
 import { mapsLink } from "@/lib/geo";
 import { ListingPerformance } from "@/components/perf/ListingPerformance";
@@ -103,7 +104,7 @@ export default async function PropertyAdminPage({ params, searchParams }: PagePr
   ]);
   const openVisit = visits.find((v) => v.status === "scheduled") ?? null;
   const pastVisits = visits.filter((v) => v.status !== "scheduled");
-  // Field auditors first: they do the site visits.
+  // Field auditors first: they do the site audits.
   const visitStaff = staff
     .filter((s) => s.agent_type !== "broker")
     .sort((a, b) => Number(b.agent_type === "auditor") - Number(a.agent_type === "auditor"))
@@ -368,7 +369,7 @@ export default async function PropertyAdminPage({ params, searchParams }: PagePr
             <section className="card space-y-3 p-6 text-sm">
               <h2 className="text-xl font-extrabold tracking-tight">Rejected</h2>
               {p.rejected_reason && <p className="rounded-2xl bg-red-50 px-3 py-2.5 text-red-900">{p.rejected_reason}</p>}
-              <p className="text-[var(--s-text-2)]">If the owner has fixed the problem, send it back to review. It still needs a verified site visit before approval.</p>
+              <p className="text-[var(--s-text-2)]">If the owner has fixed the problem, send it back to review. It still needs a verified site audit before approval.</p>
               <form action={reopenReview.bind(null, p.id)}>
                 <button className="btn-secondary w-full">Reopen review</button>
               </form>
@@ -423,9 +424,7 @@ export default async function PropertyAdminPage({ params, searchParams }: PagePr
                   </form>
                 )}
                 {["approved", "sold_pending", "expired"].includes(p.status) && (
-                  <form action={markSoldByAdmin.bind(null, p.id)}>
-                    <button className="btn-secondary">Mark sold</button>
-                  </form>
+                  <MarkSoldButton action={markSoldByAdmin.bind(null, p.id)} reference={p.reference_no} />
                 )}
                 {["approved", "expired", "sold_pending"].includes(p.status) && (
                   <form action={archiveProperty.bind(null, p.id)}>
@@ -440,7 +439,7 @@ export default async function PropertyAdminPage({ params, searchParams }: PagePr
                 {(p.status === "expired" ||
                   (p.status === "archived" && !["sold_pending", "pending", "under_review"].includes(p.archived_from ?? ""))) && (
                   <form action={restoreProperty.bind(null, p.id)}>
-                    <button className="btn-primary" disabled={!p.verified_at} title={p.verified_at ? undefined : "Needs a new site verification first"}>
+                    <button className="btn-primary" disabled={!p.verified_at} title={p.verified_at ? undefined : "Needs a new site audit first"}>
                       Restore to live
                     </button>
                   </form>
@@ -465,7 +464,7 @@ export default async function PropertyAdminPage({ params, searchParams }: PagePr
               {(p.status === "expired" || (p.status === "archived" && !["sold_pending", "pending", "under_review"].includes(p.archived_from ?? ""))) &&
                 !p.verified_at && (
                 <p className="rounded-2xl bg-amber-50 p-4 text-amber-900">
-                  The site verification is out of date. Schedule a new visit (Site verification above) before this listing can go live again.
+                  The site audit is out of date. Schedule a new one (Site audit above) before this listing can go live again.
                 </p>
               )}
               {p.status === "sold_pending" && (

@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requireStaff, type Staff } from "@/lib/auth";
 import { db, uuid } from "@/lib/db";
-import { clientScope, loadClientFor, logClientActivity } from "@/lib/crm";
+import { advanceStage, clientScope, loadClientFor, logClientActivity } from "@/lib/crm";
 import { parseIstInput } from "@/lib/time";
 import { VISIT_OUTCOMES } from "@/lib/lead-visit-constants";
 import type { ActionState } from "@/lib/types";
@@ -95,7 +95,9 @@ export async function completeVisit(id: string, formData: FormData) {
   if (!VISIT_OUTCOMES.some((o) => o.value === outcome)) return;
   const notes = String(formData.get("notes") ?? "").trim().slice(0, 2000) || null;
   if (!(await db.update("lead_visits", { status: "done", outcome, notes }, "id = ? AND status IN ('requested', 'confirmed')", [v.id]))) return;
-  await db.update("clients", { status: "site_visit", last_contact_at: new Date() }, "id = ? AND status IN ('new', 'contacted')", [v.client_id]);
+  await db.update("clients", { last_contact_at: new Date() }, "id = ?", [v.client_id]);
+  // Race-safe, only if the desk has the stage, logs "From → To" and who moved it.
+  await advanceStage(v.client_id, ["new", "contacted"], "site_visit", staff.userId);
   const label = VISIT_OUTCOMES.find((o) => o.value === outcome)!.label;
   await logClientActivity({
     clientId: v.client_id,

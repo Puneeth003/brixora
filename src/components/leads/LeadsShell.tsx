@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { IconX } from "./icons";
+import { useFocusTrap } from "./useFocusTrap";
 
 // The Leads page's client frame (the Luca CRM layout): opens a lead in the right drawer
 // by putting ?lead=<id> in the URL (shareable, survives a refresh), shows the drawer shell
@@ -12,7 +13,7 @@ import { IconX } from "./icons";
 export type DrawerTab = "overview" | "activity" | "notes" | "reminders" | "files" | "suggestions" | "visits";
 
 type Ctx = {
-  open: (id: string, opts?: { name?: string; tab?: DrawerTab }) => void;
+  open: (id: string, opts?: { name?: string; tab?: DrawerTab; trigger?: HTMLElement | null }) => void;
   close: () => void;
   hrefFor: (id: string, tab?: DrawerTab) => string;
   closeHref: string;
@@ -21,6 +22,8 @@ type Ctx = {
   toast: (message: string, danger?: boolean) => void;
   /** The lead open in the drawer now (?lead), or null. */
   openId: string | null;
+  /** The control that opened the drawer: focus goes back to it when the drawer closes. */
+  returnFocus: () => HTMLElement | null;
 };
 
 const LeadsContext = createContext<Ctx | null>(null);
@@ -35,6 +38,9 @@ export function LeadsShell({ search, openId, children }: { search: string; openI
   const [toastMsg, setToastMsg] = useState<{ text: string; danger: boolean; key: number } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastSeq = useRef(0);
+  // What opened the drawer (kept while moving between leads inside it).
+  const trigger = useRef<HTMLElement | null>(null);
+  const returnFocus = useCallback(() => trigger.current, []);
 
   const closeHref = `/admin/clients${search ? `?${search}` : ""}`;
   const hrefFor = useCallback(
@@ -47,7 +53,11 @@ export function LeadsShell({ search, openId, children }: { search: string; openI
     [search],
   );
   const open = useCallback(
-    (id: string, opts?: { name?: string; tab?: DrawerTab }) => {
+    (id: string, opts?: { name?: string; tab?: DrawerTab; trigger?: HTMLElement | null }) => {
+      if (!openId) {
+        const active = document.activeElement;
+        trigger.current = opts?.trigger ?? (active instanceof HTMLElement && active !== document.body ? active : null);
+      }
       if (id !== openId) setPending({ id, name: opts?.name });
       router.push(hrefFor(id, opts?.tab), { scroll: false });
     },
@@ -71,12 +81,15 @@ export function LeadsShell({ search, openId, children }: { search: string; openI
   // A pending shell for a lead that is already open (or the drawer went away) is stale.
   const showPending = pending && pending.id !== openId;
 
-  const value = useMemo(() => ({ open, close, hrefFor, closeHref, settle, toast, openId }), [open, close, hrefFor, closeHref, settle, toast, openId]);
+  const value = useMemo(
+    () => ({ open, close, hrefFor, closeHref, settle, toast, openId, returnFocus }),
+    [open, close, hrefFor, closeHref, settle, toast, openId, returnFocus],
+  );
 
   return (
     <LeadsContext.Provider value={value}>
       {children}
-      {showPending && <PendingDrawer name={pending.name} onClose={() => setPending(null)} />}
+      {showPending && <PendingDrawer name={pending.name} onClose={() => setPending(null)} returnFocus={returnFocus} />}
       {toastMsg && (
         <div key={toastMsg.key} role="status" className={`crm-toast${toastMsg.danger ? " danger" : ""}`}>
           {toastMsg.text}
@@ -87,7 +100,9 @@ export function LeadsShell({ search, openId, children }: { search: string; openI
 }
 
 /** The drawer's shape while the lead loads. */
-function PendingDrawer({ name, onClose }: { name?: string; onClose: () => void }) {
+function PendingDrawer({ name, onClose, returnFocus }: { name?: string; onClose: () => void; returnFocus?: () => HTMLElement | null }) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(panelRef, { returnTo: returnFocus });
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     document.addEventListener("keydown", esc);
@@ -102,7 +117,7 @@ function PendingDrawer({ name, onClose }: { name?: string; onClose: () => void }
       .join("") || "·";
   return (
     <div className="crm-drawer-ov" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="crm-drawer" role="dialog" aria-modal="true" aria-busy="true" aria-label={name ? `Loading ${name}` : "Loading lead"}>
+      <div ref={panelRef} className="crm-drawer" role="dialog" aria-modal="true" aria-busy="true" aria-label={name ? `Loading ${name}` : "Loading lead"}>
         <div className="dw-hd">
           <div className="dw-avt">{initials}</div>
           <div className="dw-title">
@@ -131,5 +146,5 @@ export function DrawerLoading({ id }: { id: string }) {
   useEffect(() => {
     settle?.(id);
   }, [id, settle]);
-  return <PendingDrawer onClose={() => ctx?.close()} />;
+  return <PendingDrawer onClose={() => ctx?.close()} returnFocus={ctx?.returnFocus} />;
 }

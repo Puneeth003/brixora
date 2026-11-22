@@ -2,15 +2,18 @@ import "server-only";
 import type { Staff } from "./auth";
 import { clientScope } from "./crm";
 import { db } from "./db";
-import { clientDeskExpr, clientDeskFilter, dealDeskFilter, type Desk, type SqlFilter } from "./desks";
+import { clientDeskExpr, clientDeskFilter, dealDeskFilter, stageChangeDeskFilter, type Desk, type SqlFilter } from "./desks";
 import { allSources, sourceLabel } from "./lead-sources";
-import { findStage, openStages, slaOverHours, stageMap, stagesForView, type LeadStage } from "./lead-stages";
+import { findStage, openStages, slaOverHours, stageMap, stagesForLeadView, type LeadStage } from "./lead-stages";
+import { CHANGE_AGENT, CHANGED_LEAD, STAGE_CHANGES_FROM } from "./lead-wins";
 import { teamScopeSql } from "./team-scope";
 
 // Leads → Sales dashboard (feature: sales dashboard). Every number is limited to what
 // the viewer may see: admins everything, team managers / TLs their team, agents their
-// own leads (clientScope), and to the desk being viewed (clientDeskFilter). Leads in
-// Trash never count. Periods are India-time days; "to" is exclusive.
+// own leads (clientScope), and to the desk being viewed (clientDeskFilter; the Sale view
+// is the whole sale side, sale + buy desks, for leads, wins and deals alike). Leads in
+// Trash never count; a lead deleted forever keeps its wins (stage history, lead-wins.ts)
+// in the admin view. Periods are India-time days; "to" is exclusive.
 //
 // Sources: clients.created_at (new leads), clients.first_contact_at (contacted, time to
 // first contact), client_stage_changes (funnel, won / lost), lead_visits (site visits
@@ -213,9 +216,9 @@ async function periodNumbers(f: Filters, from: Date, to: Date): Promise<PeriodNu
       [...lead.values, from, to],
     ),
     db.one<{ won: number; lost: number }>(
-      `SELECT COUNT(DISTINCT CASE WHEN sc.to_stage = 'won' THEN sc.client_id END) AS won,
-              COUNT(DISTINCT CASE WHEN sc.to_stage = 'lost' THEN sc.client_id END) AS lost
-         FROM client_stage_changes sc JOIN clients c ON c.id = sc.client_id
+      `SELECT COUNT(DISTINCT CASE WHEN sc.to_stage = 'won' THEN ${CHANGED_LEAD} END) AS won,
+              COUNT(DISTINCT CASE WHEN sc.to_stage = 'lost' THEN ${CHANGED_LEAD} END) AS lost
+         FROM ${STAGE_CHANGES_FROM}
         WHERE ${scope.sql} AND ${stageDesk.sql} AND sc.to_stage IN ('won', 'lost') AND sc.changed_at >= ? AND sc.changed_at < ?`,
       [...scope.values, ...stageDesk.values, from, to],
     ),
@@ -328,8 +331,8 @@ export async function loadSalesDashboard(staff: Staff, desk: Desk | null, period
   const dealDesk = dealDeskFilter(desk, "d");
   const dealWho = inList("d.agent_id", users);
   const deal: SqlFilter = { sql: `${dealDesk.sql} AND ${dealWho.sql}`, values: [...dealDesk.values, ...dealWho.values] };
-  // Stage changes count on the desk they happened on (sc.desk), with the viewer's scope.
-  const stageDesk: SqlFilter = desk ? { sql: "sc.desk = ?", values: [desk] } : { sql: "1 = 1", values: [] };
+  // Stage changes count on the desk they happened on (sc.desk; Sale = sale + buy), with the viewer's scope.
+  const stageDesk = stageChangeDeskFilter(desk);
   const f: Filters = { lead, scope, deal, stageDesk };
 
   const from = new Date(period.from);
@@ -380,7 +383,7 @@ async function loadPipeline(lead: SqlFilter, deal: SqlFilter, now: Date) {
  * all. A lead that was lost counts up to where it got before.
  */
 async function loadFunnel(lead: SqlFilter, desk: Desk | null, from: Date, to: Date) {
-  const stages = await stagesForView(desk);
+  const stages = await stagesForLeadView(desk);
   const open = openStages(stages);
   const won = stages.find((s) => s.kind === "won");
   const index = new Map(open.map((s, i) => [s.key, i]));
@@ -486,10 +489,10 @@ async function loadAgents(
       [...lead.values, from, to],
     ),
     db.all<Row>(
-      `SELECT c.assigned_to AS k, COUNT(DISTINCT sc.client_id) AS n
-         FROM client_stage_changes sc JOIN clients c ON c.id = sc.client_id
+      `SELECT ${CHANGE_AGENT} AS k, COUNT(DISTINCT ${CHANGED_LEAD}) AS n
+         FROM ${STAGE_CHANGES_FROM}
         WHERE ${scope.sql} AND ${stageDesk.sql} AND sc.to_stage = 'won' AND sc.changed_at >= ? AND sc.changed_at < ?
-        GROUP BY c.assigned_to`,
+        GROUP BY k`,
       [...scope.values, ...stageDesk.values, from, to],
     ),
     db.all<Row>(
@@ -655,8 +658,8 @@ async function loadTrend(f: Filters, period: SalesPeriod): Promise<TrendPoint[]>
       [...lead.values, from, to],
     ),
     db.all<{ d: string; n: number }>(
-      `SELECT ${istDay("sc.changed_at")} AS d, COUNT(DISTINCT sc.client_id) AS n
-         FROM client_stage_changes sc JOIN clients c ON c.id = sc.client_id
+      `SELECT ${istDay("sc.changed_at")} AS d, COUNT(DISTINCT ${CHANGED_LEAD}) AS n
+         FROM ${STAGE_CHANGES_FROM}
         WHERE ${scope.sql} AND ${stageDesk.sql} AND sc.to_stage = 'won' AND sc.changed_at >= ? AND sc.changed_at < ? GROUP BY d`,
       [...scope.values, ...stageDesk.values, from, to],
     ),
@@ -698,7 +701,7 @@ async function loadTrend(f: Filters, period: SalesPeriod): Promise<TrendPoint[]>
 /** Open leads now, by current stage, in the desk's stage order (unknown keys last). */
 async function loadStageBars(lead: SqlFilter, desk: Desk | null): Promise<StageBar[]> {
   const [stages, rows] = await Promise.all([
-    stagesForView(desk),
+    stagesForLeadView(desk),
     db.all<{ status: string; n: number }>(
       `SELECT c.status, COUNT(*) AS n FROM clients c WHERE ${lead.sql} AND c.status NOT IN ('won', 'lost') GROUP BY c.status`,
       lead.values,

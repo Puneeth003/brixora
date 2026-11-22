@@ -9,6 +9,7 @@ import { putFile, removeFile } from "@/lib/storage";
 import { parseIstInput } from "@/lib/time";
 import { notify } from "@/lib/whatsapp";
 import { VERIFICATION_CHECKLIST } from "@/lib/verification-constants";
+import { PIN_MISMATCH_M, distanceMetres } from "@/lib/geo";
 import { PHOTO_LIMITS } from "@/lib/constants";
 import type { ActionState, SiteVerification } from "@/lib/types";
 
@@ -29,8 +30,8 @@ function refresh(propertyId?: string) {
 /** The visit, if this staff member may see it (admin: any; others: assigned to them). */
 async function visitFor(staff: Staff, id: string) {
   if (!isUuid(id)) return null;
-  const v = await db.one<SiteVerification & { reference_no: string; owner_id: string; property_status: string }>(
-    `SELECT v.*, p.reference_no, p.owner_id, p.status AS property_status
+  const v = await db.one<SiteVerification & { reference_no: string; owner_id: string; property_status: string; pin_lat: number | null; pin_lng: number | null }>(
+    `SELECT v.*, p.reference_no, p.owner_id, p.status AS property_status, p.latitude AS pin_lat, p.longitude AS pin_lng
        FROM site_verifications v JOIN properties p ON p.id = v.property_id WHERE v.id = ?`,
     [id],
   );
@@ -63,7 +64,7 @@ export async function scheduleVerification(_prev: ActionState, formData: FormDat
   if (!property || property.status === "draft") return { ok: false, error: "Property not found." };
   // Archived listings can be re-verified too, so they can go live again.
   if (!["pending", "under_review", "approved", "expired", "archived"].includes(property.status)) {
-    return { ok: false, error: `This listing is ${property.status}, so it doesn't need a site visit.` };
+    return { ok: false, error: `This listing is ${property.status}, so it doesn't need a site audit.` };
   }
   if (!staffRow) return { ok: false, error: "Choose who will visit." };
 
@@ -88,7 +89,7 @@ export async function scheduleVerification(_prev: ActionState, formData: FormDat
   await notify(owner?.phone, "site_visit_scheduled", [property.reference_no, whenText]);
 
   refresh(propertyId);
-  return { ok: true, message: open ? "Visit rescheduled. Owner notified." : "Visit scheduled. Owner notified." };
+  return { ok: true, message: open ? "Site audit rescheduled. Owner notified." : "Site audit scheduled. Owner notified." };
 }
 
 export async function cancelVerification(id: string) {
@@ -135,6 +136,16 @@ export async function completeVerification(_prev: ActionState, formData: FormDat
       return { ok: false, error: `Your location is only accurate to about ${accuracy ?? "?"} m. Step outside and capture it again (needs ${MAX_GPS_ACCURACY_M} m or better).` };
     }
   }
+  // Compare with the owner's map pin. Too far away can't be "verified"; issues can still be saved.
+  const pin = v.pin_lat !== null && v.pin_lng !== null ? { lat: Number(v.pin_lat), lng: Number(v.pin_lng) } : null;
+  const fromPin = pin && lat !== null && lng !== null ? distanceMetres(pin, { lat, lng }) : null;
+  if (result === "verified" && fromPin !== null && fromPin > PIN_MISMATCH_M) {
+    return {
+      ok: false,
+      error: `You're ${fromPin.toLocaleString("en-IN")} m from the owner's map pin (must be within ${PIN_MISMATCH_M} m to mark verified). Capture your location again at the property, or choose Issues found and note that the pin is wrong.`,
+    };
+  }
+  const pinCheck = fromPin !== null ? (fromPin > PIN_MISMATCH_M ? "far_from_pin" : "near_pin") : !pin ? "no_pin" : "no_location";
 
   const photos = await db.count("SELECT COUNT(*) FROM site_verification_photos WHERE verification_id = ?", [v.id]);
   if (result === "verified" && photos === 0) return { ok: false, error: "Add at least one photo taken at the property." };
@@ -164,7 +175,7 @@ export async function completeVerification(_prev: ActionState, formData: FormDat
     action: result === "verified" ? "verified_on_site" : "verification_issues",
     actorType: "admin", // "admin" covers all staff; the actor's own role comes from actorId
     actorId: staff.userId,
-    diff: { visit_id: v.id, notes, location: lat !== null ? `${lat},${lng}` : null },
+    diff: { visit_id: v.id, notes, location: lat !== null ? `${lat},${lng}` : null, distance_from_pin_m: fromPin, pin_check: pinCheck },
   });
   if (v.property_status === "approved") {
     updateTag("listings");

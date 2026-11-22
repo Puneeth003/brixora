@@ -183,6 +183,7 @@ export function DatePicker({
                   onClick={() => pickDay(d)}
                   disabled={(minDate !== undefined && d < minDate) || (maxDate !== undefined && d > maxDate)}
                   aria-pressed={d === date}
+                  aria-label={`${dayLabel(d)}${d === todayKey() ? ", today" : ""}`}
                   className={`grid h-9 place-items-center rounded-lg text-sm tabular-nums transition-colors disabled:cursor-not-allowed disabled:text-zinc-300 ${
                     d === date
                       ? "bg-brand-600 font-semibold text-white"

@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
 import { MAX_RECIPIENTS } from "@/lib/broadcast";
-import { CLIENT_SOURCES, CLIENT_STATUSES, CLIENT_TYPES } from "@/lib/crm-constants";
+import { CLIENT_TYPES } from "@/lib/crm-constants";
+import { allSources } from "@/lib/lead-sources";
+import { stagesForView } from "@/lib/lead-stages";
 import { metaTemplates, whatsappConnection } from "@/lib/whatsapp";
 import { PageHeader } from "@/components/admin/ui";
 import { NewBroadcast } from "./NewBroadcast";
@@ -11,7 +13,8 @@ export const metadata: Metadata = { title: "New broadcast" };
 
 export default async function NewBroadcastPage() {
   await requireAdmin();
-  const [conn, meta] = await Promise.all([whatsappConnection(), metaTemplates()]);
+  // Stages (every desk's, merged by key) and sources come from Settings, custom ones included.
+  const [conn, meta, stages, sources] = await Promise.all([whatsappConnection(), metaTemplates(), stagesForView(null), allSources()]);
 
   // Broadcasts can only use approved templates; login codes (AUTHENTICATION) can't be
   // broadcast, and a LOCATION header needs coordinates the wizard doesn't collect.
@@ -54,8 +57,8 @@ export default async function NewBroadcastPage() {
         disabled={Boolean(problem)}
         maxRecipients={MAX_RECIPIENTS}
         clientTypes={CLIENT_TYPES.map(({ value, label }) => ({ value, label }))}
-        clientStatuses={CLIENT_STATUSES.map(({ value, label }) => ({ value, label }))}
-        clientSources={CLIENT_SOURCES.map(({ value, label }) => ({ value, label }))}
+        clientStatuses={stages.map(({ key, label }) => ({ value: key, label }))}
+        clientSources={sources.map(({ key, label }) => ({ value: key, label }))}
       />
     </div>
   );

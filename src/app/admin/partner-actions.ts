@@ -6,6 +6,7 @@ import { requirePartner } from "@/lib/auth";
 import { db, uuid } from "@/lib/db";
 import { assignLead } from "@/lib/assign";
 import { logClientActivity } from "@/lib/crm";
+import { restoreFromTrash } from "@/lib/lead-trash";
 import { deskForClientType } from "@/lib/desks";
 import { formatPrice, normalizeIndianPhone } from "@/lib/format";
 import { propertyTypeLabel } from "@/lib/constants";
@@ -113,7 +114,7 @@ export async function submitPartnerLead(_prev: ActionState, formData: FormData):
     .filter(Boolean)
     .join(" · ");
 
-  const existing = await db.one<{ id: string }>("SELECT id FROM clients WHERE phone = ?", [phone]);
+  const existing = await db.one<{ id: string; deleted_at: string | null }>("SELECT id, deleted_at FROM clients WHERE phone = ?", [phone]);
   let clientId = existing?.id ?? null;
   if (!clientId) {
     const newId = uuid();
@@ -138,11 +139,14 @@ export async function submitPartnerLead(_prev: ActionState, formData: FormData):
 
   // Already on file: leave the client as it is and tell staff on its timeline. The partner
   // gets the same reply as for a new lead and the client does not appear in their list.
+  // A lead in Trash comes back out, so the referral is seen (restoreFromTrash logs it).
+  const restored = existing?.deleted_at ? (await restoreFromTrash([clientId!], partner.userId)).length > 0 : false;
   await logClientActivity({
     clientId: clientId!,
     type: "note",
-    body: `Referred by partner ${partnerName} (number already on file, not linked to them): ${summary}${d.notes ? `. Notes: ${d.notes.slice(0, 500)}` : ""}`,
+    body: `Referred by partner ${partnerName} (number already on file${restored ? ", back from Trash" : ""}, not linked to them): ${summary}${d.notes ? `. Notes: ${d.notes.slice(0, 500)}` : ""}`,
     actorId: partner.userId,
   });
+  if (restored) revalidatePath("/admin", "layout");
   return ACCEPTED;
 }

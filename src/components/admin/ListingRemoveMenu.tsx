@@ -8,7 +8,7 @@ export function DeleteListingForm({ id, refNo, compact = false }: { id: string; 
   return (
     <form action={deletePropertyPermanently.bind(null, id)} className="space-y-2">
       <p className={`text-[var(--s-text-2)] ${compact ? "text-xs" : "text-sm"}`}>
-        Deletes the listing, its photos, change requests and site visits for good. Enquiries and clients stay in the CRM.
+        Deletes the listing, its photos, change requests and site audits for good. Enquiries and clients stay in the CRM.
       </p>
       <label className="block">
         <span className="mb-1 block text-xs font-bold text-[var(--s-muted)]">

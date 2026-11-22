@@ -9,6 +9,9 @@ import { deleteBuilder, deleteProject } from "../../actions";
 
 export const metadata: Metadata = { title: "Builders & projects" };
 
+/** "1 listing", "3 listings". */
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
 const PROJECT_STATUS = { upcoming: "Upcoming", under_construction: "Under construction", ready: "Ready to move" };
 
 export default async function BuildersPage({ searchParams }: PageProps<"/admin/builders">) {
@@ -90,7 +93,11 @@ export default async function BuildersPage({ searchParams }: PageProps<"/admin/b
                 <form action={deleteBuilder.bind(null, builder.id)} className="space-y-2 border-t border-[var(--s-border)] pt-4">
                   <label className="flex items-center gap-2 text-sm text-[var(--s-text-2)]">
                     <input type="checkbox" name="confirm" required />
-                    Delete {builder.name} and its {projects.filter((x) => x.builder_id === builder.id).length} projects
+                    Delete {builder.name}
+                    {(() => {
+                      const n = projects.filter((x) => x.builder_id === builder.id).length;
+                      return n ? ` and its ${plural(n, "project")}` : "";
+                    })()}
                   </label>
                   <button className="text-sm font-semibold text-[var(--s-late)] hover:underline">Delete builder</button>
                 </form>
@@ -126,7 +133,7 @@ export default async function BuildersPage({ searchParams }: PageProps<"/admin/b
                       <span className={`badge ${statusTone[project.status]}`}>{PROJECT_STATUS[project.status]}</span>
                     </span>
                     <span className="block truncate text-xs text-[var(--s-muted)]">
-                      {builders.find((x) => x.id === project.builder_id)?.name} · {project.locality ?? "—"} · {listingCount.get(project.id) ?? 0} listings
+                      {builders.find((x) => x.id === project.builder_id)?.name} · {project.locality ?? "—"} · {plural(Number(listingCount.get(project.id) ?? 0), "listing")}
                     </span>
                   </span>
                 </span>

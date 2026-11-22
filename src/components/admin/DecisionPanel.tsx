@@ -37,7 +37,7 @@ export function DecisionPanel({ id, needsVerification, verifiedBySelf }: { id: s
         )}
         {needsVerification ? (
           <p className="rounded-2xl bg-amber-50 px-3 py-2.5 text-sm font-semibold text-amber-900">
-            Waiting for the site audit. Schedule a visit in On-site verification above.
+            Waiting for the site audit. Schedule one in Site audit above.
           </p>
         ) : verifiedBySelf ? (
           <p className="rounded-2xl bg-amber-50 px-3 py-2.5 text-sm font-semibold text-amber-900">

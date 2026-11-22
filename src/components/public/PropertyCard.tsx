@@ -30,7 +30,7 @@ export function PropertyCard({ p }: { p: ListingCard }) {
           <div className="grid h-full place-items-center text-sm text-zinc-400">No photo</div>
         )}
         <div className="absolute top-3 left-3 flex items-center gap-1.5">
-          <span className={`rounded-md px-2.5 py-1 text-xs font-semibold text-white shadow ${rent ? "bg-emerald-500" : "bg-brand-600"}`}>
+          <span className={`rounded-md px-2.5 py-1 text-xs font-semibold text-white shadow ${rent ? "bg-emerald-700" : "bg-brand-600"}`}>
             {rent ? "For Rent" : "For Sale"}
           </span>
           {p.is_new && <span className="rounded-md bg-gold-400 px-2 py-1 text-xs font-semibold text-ink shadow">New</span>}
@@ -51,7 +51,7 @@ export function PropertyCard({ p }: { p: ListingCard }) {
         <div className="flex items-baseline justify-between gap-3">
           <p className="text-lg font-bold text-brand-700">
             {formatPrice(p.price, p.listing_type)}
-            {p.price_negotiable && <span className="ml-2 text-xs font-normal text-zinc-400">Negotiable</span>}
+            {p.price_negotiable && <span className="ml-2 text-xs font-normal text-zinc-500">Negotiable</span>}
           </p>
           {perSqft && <p className="shrink-0 text-xs font-medium whitespace-nowrap text-zinc-500">₹{formatNumber(perSqft)}/sq.ft</p>}
         </div>

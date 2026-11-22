@@ -88,7 +88,7 @@ export default async function TermsPage() {
       <h2>Changes and governing law</h2>
       <p>
         We may update these terms; the date above shows the latest version. These terms are governed by the laws of
-        India, and the courts of Mangaluru, Karnataka have jurisdiction.
+        India, and the courts of Mangalore, Karnataka have jurisdiction.
       </p>
 
       <h2>Contact us</h2>

@@ -54,7 +54,7 @@ export default async function VerificationsPage({ searchParams }: PageProps<"/ad
   const active: TabKey = TABS.find((t) => t.key === tab)?.key ?? "upcoming";
 
   // Agents only see visits assigned to them; everyone sees only the active desk's listings
-  // (sale desk: sale, rent desk: rent; the buy desk has no site visits).
+  // (sale desk: sale, rent desk: rent; the buy desk has no site audits).
   const desk = await activeDesk(staff);
   const onDesk = ownerSideDeskFilter(desk, "p");
   const scope = `${isAdmin ? "1 = 1" : "v.assigned_to = ?"} AND ${onDesk.sql}`;
@@ -178,7 +178,7 @@ export default async function VerificationsPage({ searchParams }: PageProps<"/ad
                     </Link>
                   )}
                   <Link href={`/admin/verifications/${r.id}`} className={r.status === "scheduled" ? "btn-primary" : "btn-secondary"}>
-                    {r.status === "scheduled" ? "Start visit" : "View"}
+                    {r.status === "scheduled" ? "Start audit" : "View"}
                   </Link>
                 </div>
               </li>
@@ -188,10 +188,10 @@ export default async function VerificationsPage({ searchParams }: PageProps<"/ad
       ) : (
         <Empty>
           {desk === "buy"
-            ? "The buy desk has no site visits: they are part of listing a property on the sale and rent desks."
+            ? "The buy desk has no site audits: they are part of listing a property on the sale and rent desks."
             : active === "upcoming"
-              ? "No visits scheduled."
-              : "No visits here yet."}
+              ? "No audits scheduled."
+              : "No audits here yet."}
         </Empty>
       )}
 
@@ -221,7 +221,7 @@ export default async function VerificationsPage({ searchParams }: PageProps<"/ad
               ))}
             </ul>
           ) : (
-            <Empty>Every submission is verified or has a visit scheduled.</Empty>
+            <Empty>Every submission is verified or has an audit scheduled.</Empty>
           )}
         </section>
       )}

@@ -3,7 +3,8 @@
 import { getOwner } from "@/lib/auth";
 import { db, nextReferenceNo, uuid } from "@/lib/db";
 import { firstError, firstErrorField, ownerPropertySchema, pinSchema } from "@/lib/validation";
-import { ImageError, processAndStore } from "@/lib/images";
+import { ImageError, processAndStore, removeStoredImage } from "@/lib/images";
+import { removeFile } from "@/lib/storage";
 import { DocumentError, storeDocument } from "@/lib/documents";
 import { notify } from "@/lib/whatsapp";
 import { logActivity } from "@/lib/activity";
@@ -18,8 +19,10 @@ const MAX_DRAFTS_PER_DAY = 5;
 /**
  * Step 1 of submit: create the draft (status forced to "draft", owner forced to self).
  * The owner's name comes from their account (asked at WhatsApp sign-in), not the form.
+ * `draftId`: the draft an earlier, failed attempt (or the same browser before a reload)
+ * created. It is updated with the current values instead of starting another one.
  */
-export async function createDraft(input: unknown): Promise<Result<{ id: string; ref: string }>> {
+export async function createDraft(input: unknown, draftId?: string | null): Promise<Result<{ id: string; ref: string }>> {
   const owner = await getOwner();
   if (!owner) return { ok: false, error: "Please verify your phone number first." };
 
@@ -28,6 +31,22 @@ export async function createDraft(input: unknown): Promise<Result<{ id: string; 
   if (!parsed.success) return { ok: false, error: firstError(parsed.error), field: firstErrorField(parsed.error) };
   const pin = pinSchema.safeParse(input);
   if (!pin.success) return { ok: false, error: firstError(pin.error), field: "latitude" };
+
+  if (typeof draftId === "string" && draftId) {
+    const existing = await db.one<{ id: string; reference_no: string; owner_id: string; status: string }>(
+      "SELECT id, reference_no, owner_id, status FROM properties WHERE id = ?",
+      [draftId],
+    );
+    if (existing && existing.owner_id === owner.id && existing.status === "draft") {
+      try {
+        await db.update("properties", { ...parsed.data, ...pin.data }, "id = ? AND status = 'draft'", [existing.id]);
+        return { ok: true, id: existing.id, ref: existing.reference_no };
+      } catch (error) {
+        console.error("[post] draft update failed", error);
+        return { ok: false, error: "Could not save your property. Please try again." };
+      }
+    }
+  }
 
   const recentDrafts = await db.count(
     "SELECT COUNT(*) FROM properties WHERE owner_id = ? AND status = 'draft' AND created_at > ?",
@@ -46,6 +65,32 @@ export async function createDraft(input: unknown): Promise<Result<{ id: string; 
     console.error("[post] draft insert failed", error);
     return { ok: false, error: "Could not save your property. Please try again." };
   }
+}
+
+/**
+ * Before a retry: drop the photos or documents an earlier attempt uploaded, when the
+ * owner has since removed or reordered them, so the upload starts again in the current order.
+ */
+export async function resetDraftMedia(propertyId: string, kind: "photos" | "documents"): Promise<Result> {
+  const owner = await getOwner();
+  if (!owner) return { ok: false, error: "Your session expired. Please verify again." };
+  const property = await db.one<{ status: string; owner_id: string }>("SELECT status, owner_id FROM properties WHERE id = ?", [propertyId]);
+  if (!property || property.owner_id !== owner.id || property.status !== "draft") {
+    return { ok: false, error: "This submission can no longer be changed." };
+  }
+  if (kind === "photos") {
+    const rows = await db.all<{ storage_path: string; watermarked_path: string }>(
+      "SELECT storage_path, watermarked_path FROM property_images WHERE property_id = ?",
+      [propertyId],
+    );
+    await db.run("DELETE FROM property_images WHERE property_id = ?", [propertyId]);
+    await Promise.all(rows.map((r) => removeStoredImage(r.storage_path, r.watermarked_path).catch(() => {})));
+  } else {
+    const rows = await db.all<{ storage_path: string }>("SELECT storage_path FROM property_documents WHERE property_id = ?", [propertyId]);
+    await db.run("DELETE FROM property_documents WHERE property_id = ?", [propertyId]);
+    await Promise.all(rows.map((r) => removeFile("documents", r.storage_path).catch(() => {})));
+  }
+  return { ok: true };
 }
 
 /** Step 2: one photo per call (keeps request bodies small). */

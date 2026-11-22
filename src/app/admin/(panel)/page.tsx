@@ -5,11 +5,13 @@ import { clientScope, newMatchesFor } from "@/lib/crm";
 import { NEW_MATCH_DAYS } from "@/lib/match";
 import { requirementSummary } from "@/components/crm/ClientBadges";
 import { ShareListingActions } from "@/components/crm/MatchActions";
-import { ACTIVITY_TYPES, CLIENT_STATUSES, label } from "@/lib/crm-constants";
+import { ACTIVITY_TYPES, label } from "@/lib/crm-constants";
 import type { Client, ClientActivityType, Property } from "@/lib/types";
+import { openStages, stageLabel, stagesForLeadView, type LeadStage } from "@/lib/lead-stages";
+import { countWon } from "@/lib/lead-wins";
 import { db } from "@/lib/db";
 import { formatDateTime, formatPrice } from "@/lib/format";
-import { istHour, nowMs, startOfMonthIst, startOfTodayIstIso } from "@/lib/time";
+import { endOfTodayIst, istHour, nowMs, startOfMonthIst } from "@/lib/time";
 import { Empty } from "@/components/admin/ui";
 import { PropertyStatusBadge } from "@/components/StatusBadge";
 import { activeDesk } from "@/lib/desks-server";
@@ -23,14 +25,6 @@ import { HotColdCard } from "@/components/perf/HotColdCard";
 // follows the active desk (an agent's own desk, or the admin desk switcher).
 
 const IST = "Asia/Kolkata";
-const STATUS_HEX: Record<Client["status"], string> = {
-  new: "#3b82f6",
-  contacted: "#6366f1",
-  site_visit: "#8b5cf6",
-  negotiation: "#f59e0b",
-  won: "#10b981",
-  lost: "#a1a1aa",
-};
 
 function greeting() {
   const h = istHour();
@@ -84,7 +78,8 @@ export default async function DashboardPage() {
       ])
     : [0, 0, [] as QueueRow[], null, [] as EnquiryRow[]];
 
-  const clientsLabel = desk === "sale" ? "Open sellers" : desk === "buy" ? "Open buyers" : "Open clients";
+  // Admins' counts follow the desk (the Sale view is sellers and buyers); agents' cover all their own leads.
+  const clientsLabel = !isAdmin ? "Open clients" : desk === "sale" ? "Open sellers & buyers" : desk === "buy" ? "Open buyers" : "Open clients";
   const stats = isAdmin
     ? desk === "buy"
       ? [
@@ -105,7 +100,7 @@ export default async function DashboardPage() {
         { label: clientsLabel, value: crm.openCount, href: "/admin/clients", icon: ICONS.users },
         ownerWork
           ? { label: "Site audits", value: crm.visitsOpen, href: "/admin/verifications", icon: ICONS.shield }
-          : { label: "Won this month", value: crm.wonMonth, href: "/admin/clients?tab=won", icon: ICONS.star },
+          : { label: "Won this month", value: crm.wonMonth, href: "/admin/sales?period=month", icon: ICONS.star },
       ];
 
   return (
@@ -185,7 +180,7 @@ export default async function DashboardPage() {
 
         {isAdmin && desk && seekerWork && <EnquiryQueue rows={enquiryQueue} desk={desk} />}
 
-        <PipelineCard byStatus={crm.byStatus} />
+        <PipelineCard byStatus={crm.byStatus} stages={crm.stages} />
 
         <section className="card p-6">
           <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -282,7 +277,7 @@ export default async function DashboardPage() {
               at={c.next_follow_up!}
               overdue={new Date(c.next_follow_up!).getTime() < crm.now}
               title={c.name}
-              sub={`${timeOf(c.next_follow_up!)} · ${label(CLIENT_STATUSES, c.status)}`}
+              sub={`${timeOf(c.next_follow_up!)} · ${stageLabel(crm.stages, c.status)}`}
             />
           ))}
         </ActivitySection>
@@ -346,7 +341,7 @@ async function loadPipeline(now: number, desk: Desk | null) {
     // Same as the Enquiries page's "New" tab.
     db.count(
       `SELECT COUNT(*) FROM enquiries e LEFT JOIN clients c ON c.id = e.client_id LEFT JOIN properties p ON p.id = e.property_id
-        WHERE (c.id IS NULL OR c.status = 'new') AND ${enq.sql}`,
+        WHERE (c.id IS NULL OR (c.status = 'new' AND c.deleted_at IS NULL)) AND ${enq.sql}`,
       enq.values,
     ),
     db.count(`SELECT COUNT(*) FROM properties p WHERE p.status = 'approved' AND p.expires_at <= ? AND ${own.sql}`, [new Date(now + 7 * 86_400_000), ...own.values]),
@@ -412,7 +407,7 @@ function newEnquiries(desk: Desk) {
   return db.all<EnquiryRow>(
     `SELECT e.id, e.name, e.created_at, e.message, p.reference_no, p.title, c.id AS client_id, a.name AS agent_name
        FROM enquiries e LEFT JOIN properties p ON p.id = e.property_id LEFT JOIN clients c ON c.id = e.client_id LEFT JOIN users a ON a.id = c.assigned_to
-      WHERE (c.id IS NULL OR c.status = 'new') AND ${enq.sql}
+      WHERE (c.id IS NULL OR (c.status = 'new' AND c.deleted_at IS NULL)) AND ${enq.sql}
       ORDER BY e.created_at ASC LIMIT 5`,
     enq.values,
   );
@@ -476,17 +471,20 @@ async function loadCrm(staff: Staff, desk: Desk | null) {
   const visitDesk = ownerSideDeskFilter(desk, "p");
   const enqDesk = enquiryDeskFilter(desk, "p", "c");
   const now = nowMs();
-  const endOfToday = new Date(new Date(startOfTodayIstIso()).getTime() + 86_400_000);
+  // "Due" = before midnight tonight, India time (same as the Leads "Follow-ups due" tab and Workload).
+  const endOfToday = endOfTodayIst();
   const monthStart = startOfMonthIst();
   const open = "c.status NOT IN ('won', 'lost')";
   const mineVisit = `${staff.role === "admin" ? "" : " AND v.assigned_to = ?"} AND ${visitDesk.sql}`;
   const visitArgs = [...(staff.role === "admin" ? [] : [staff.userId]), ...visitDesk.values];
 
-  const [due, fresh, openCount, wonMonth, unread, byStatus, followUps, visitsOpen, visits, recent] = await Promise.all([
+  const [stages, due, fresh, openCount, wonMonth, unread, byStatus, followUps, visitsOpen, visits, recent] = await Promise.all([
+    stagesForLeadView(staff.role === "admin" ? desk : null),
     db.count(`SELECT COUNT(*) FROM clients c WHERE ${scope.sql} AND ${open} AND c.next_follow_up < ?`, [...scope.values, endOfToday]),
     db.count(`SELECT COUNT(*) FROM clients c WHERE ${scope.sql} AND c.status = 'new'`, scope.values),
     db.count(`SELECT COUNT(*) FROM clients c WHERE ${scope.sql} AND ${open}`, scope.values),
-    db.count(`SELECT COUNT(*) FROM clients c WHERE ${scope.sql} AND c.status = 'won' AND c.updated_at >= ?`, [...scope.values, monthStart]),
+    // Wins from the stage history (lead-wins.ts), like Reports, Workload and the Sales dashboard.
+    countWon({ from: monthStart, desk: staff.role === "admin" ? desk : null, where: own }),
     db.count(
       `SELECT COUNT(*) FROM enquiry_messages m JOIN enquiries e ON e.id = m.enquiry_id LEFT JOIN clients c ON c.id = e.client_id
          LEFT JOIN properties p ON p.id = e.property_id
@@ -513,7 +511,7 @@ async function loadCrm(staff: Staff, desk: Desk | null) {
       scope.values,
     ),
   ]);
-  return { now, due, fresh, openCount, wonMonth, unread, byStatus, followUps, visitsOpen, visits, recent };
+  return { now, stages, due, fresh, openCount, wonMonth, unread, byStatus, followUps, visitsOpen, visits, recent };
 }
 
 const timeOf = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { timeZone: IST, hour: "numeric", minute: "2-digit" });
@@ -555,11 +553,23 @@ function DateRow({ href, at, title, sub, overdue }: { href: string; at: string; 
   );
 }
 
-/** Donut of clients by pipeline stage, with a bar per stage beside it. */
-function PipelineCard({ byStatus }: { byStatus: { status: Client["status"]; n: number }[] }) {
-  const total = byStatus.reduce((a, r) => a + r.n, 0);
-  const count = (s: Client["status"]) => byStatus.find((r) => r.status === s)?.n ?? 0;
-  const max = Math.max(1, ...CLIENT_STATUSES.map((s) => count(s.value)));
+/**
+ * Donut of clients by pipeline stage, with a bar per stage beside it. Stages come from
+ * Settings → Lead stages (custom ones included); keys no stage has any more show as "Other".
+ */
+function PipelineCard({ byStatus, stages }: { byStatus: { status: Client["status"]; n: number }[]; stages: LeadStage[] }) {
+  const n = (v: unknown) => Number(v) || 0;
+  const total = byStatus.reduce((a, r) => a + n(r.n), 0);
+  const known = new Set(stages.map((s) => s.key));
+  const other = byStatus.filter((r) => !known.has(r.status)).reduce((a, r) => a + n(r.n), 0);
+  // Open stages in order, then won and lost (stagesForLeadView already orders them).
+  const rows = [
+    ...openStages(stages),
+    ...stages.filter((s) => s.kind !== "open"),
+  ].map((s) => ({ value: s.key, label: s.label, color: s.color, href: `/admin/clients?tab=${encodeURIComponent(s.key)}` as string | null }));
+  if (other > 0) rows.push({ value: "__other", label: "Other", color: "#94a3b8", href: null });
+  const count = (key: string) => (key === "__other" ? other : n(byStatus.find((r) => r.status === key)?.n));
+  const max = Math.max(1, ...rows.map((s) => count(s.value)));
   const R = 52;
   const C = 2 * Math.PI * R;
   const GAP = total > 1 ? 3 : 0;
@@ -576,7 +586,7 @@ function PipelineCard({ byStatus }: { byStatus: { status: Client["status"]; n: n
           <svg viewBox="0 0 140 140" className="size-full -rotate-90" aria-label={`${total} clients by stage`}>
             <circle cx="70" cy="70" r={R} fill="none" stroke="var(--s-seg)" strokeWidth="18" />
             {total > 0 &&
-              CLIENT_STATUSES.map((s) => {
+              rows.map((s) => {
                 const n = count(s.value);
                 if (!n) return null;
                 const len = (n / total) * C;
@@ -587,7 +597,7 @@ function PipelineCard({ byStatus }: { byStatus: { status: Client["status"]; n: n
                     cy="70"
                     r={R}
                     fill="none"
-                    stroke={STATUS_HEX[s.value]}
+                    stroke={s.color}
                     strokeWidth="18"
                     strokeDasharray={`${Math.max(len - GAP, 0.5)} ${C}`}
                     strokeDashoffset={-offset}
@@ -605,22 +615,33 @@ function PipelineCard({ byStatus }: { byStatus: { status: Client["status"]; n: n
           </span>
         </div>
         <ul className="space-y-3.5">
-          {CLIENT_STATUSES.map((s) => (
-            <li key={s.value}>
-              <Link href={`/admin/clients?tab=${s.value}`} className="group block">
+          {rows.map((s) => {
+            const body = (
+              <>
                 <span className="flex items-center justify-between text-sm font-semibold">
                   <span className="flex items-center gap-2 group-hover:text-[var(--brand)]">
-                    <span className="size-2.5 rounded-full" style={{ background: STATUS_HEX[s.value] }} />
+                    <span className="size-2.5 rounded-full" style={{ background: s.color }} />
                     {s.label}
                   </span>
                   <span className="font-extrabold tabular-nums">{count(s.value)}</span>
                 </span>
                 <span className="mt-1.5 block h-1.5 rounded-full bg-[var(--s-seg)]">
-                  <span className="block h-full rounded-full" style={{ width: `${(count(s.value) / max) * 100}%`, background: STATUS_HEX[s.value] }} />
+                  <span className="block h-full rounded-full" style={{ width: `${(count(s.value) / max) * 100}%`, background: s.color }} />
                 </span>
-              </Link>
-            </li>
-          ))}
+              </>
+            );
+            return (
+              <li key={s.value}>
+                {s.href ? (
+                  <Link href={s.href} className="group block">
+                    {body}
+                  </Link>
+                ) : (
+                  <div className="group block">{body}</div>
+                )}
+              </li>
+            );
+          })}
         </ul>
       </div>
     </section>

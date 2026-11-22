@@ -126,13 +126,13 @@ export default async function UsersPage({ searchParams }: PageProps<"/admin/user
             u.is_active, (u.password_hash IS NOT NULL) AS has_password, u.totp_enabled, u.mfa_required, u.wa_opt_out, u.created_at,
             CASE WHEN u.role = 'owner' THEN u.last_login_at
                  ELSE (SELECT MAX(s.created_at) FROM sessions s WHERE s.user_id = u.id) END AS last_seen,
-            CASE WHEN u.role <> 'owner' THEN (SELECT COUNT(*) FROM clients c WHERE c.assigned_to = u.id AND c.status NOT IN ('won', 'lost')) ELSE 0 END AS open_clients,
-            CASE WHEN u.role = 'agent' THEN (SELECT COUNT(*) FROM clients c WHERE c.broker_id = u.id) ELSE 0 END AS referred,
+            CASE WHEN u.role <> 'owner' THEN (SELECT COUNT(*) FROM clients c WHERE c.assigned_to = u.id AND c.status NOT IN ('won', 'lost') AND c.deleted_at IS NULL) ELSE 0 END AS open_clients,
+            CASE WHEN u.role = 'agent' THEN (SELECT COUNT(*) FROM clients c WHERE c.broker_id = u.id AND c.deleted_at IS NULL) ELSE 0 END AS referred,
             CASE WHEN u.role = 'owner' THEN (SELECT COUNT(*) FROM properties p WHERE p.owner_id = u.id AND p.status <> 'draft') ELSE 0 END AS listings,
             CASE WHEN u.role = 'owner' THEN (SELECT COUNT(*) FROM properties p WHERE p.owner_id = u.id AND p.status = 'approved') ELSE 0 END AS live,
             CASE WHEN u.role = 'owner' THEN (SELECT COUNT(*) FROM enquiries e WHERE e.user_id = u.id OR e.phone = u.phone) ELSE 0 END AS enquiries,
             CASE WHEN u.role = 'owner' THEN (SELECT COUNT(*) FROM saved_properties s WHERE s.user_id = u.id) ELSE 0 END AS saved,
-            CASE WHEN u.role = 'owner' AND u.phone IS NOT NULL THEN (SELECT c.id FROM clients c WHERE c.phone = u.phone LIMIT 1) END AS client_id
+            CASE WHEN u.role = 'owner' AND u.phone IS NOT NULL THEN (SELECT c.id FROM clients c WHERE c.phone = u.phone AND c.deleted_at IS NULL LIMIT 1) END AS client_id
        FROM users u
       WHERE ${where.join(" AND ")}
       ORDER BY FIELD(u.role, 'admin', 'agent', 'owner'), u.is_active DESC,

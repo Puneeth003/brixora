@@ -1,5 +1,7 @@
 import { connection } from "next/server";
 import { db } from "@/lib/db";
+import { ipFromHeaders } from "@/lib/client-ip";
+import { readBodyLimited } from "@/lib/read-body";
 import {
   MAX_BODY_BYTES,
   SIGNATURE_HEADERS,
@@ -43,30 +45,10 @@ async function findIntegration(token: string) {
   );
 }
 
-function clientIp(request: Request) {
-  return request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || request.headers.get("x-real-ip") || null;
-}
+const clientIp = (request: Request) => ipFromHeaders(request.headers);
 
 /** The raw body as text, or null when it is larger than MAX_BODY_BYTES. */
-async function readBody(request: Request): Promise<string | null> {
-  const declared = Number(request.headers.get("content-length") ?? 0);
-  if (declared > MAX_BODY_BYTES) return null;
-  if (!request.body) return "";
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > MAX_BODY_BYTES) {
-      await reader.cancel().catch(() => {});
-      return null;
-    }
-    chunks.push(value);
-  }
-  return Buffer.concat(chunks).toString("utf8");
-}
+const readBody = (request: Request) => readBodyLimited(request, MAX_BODY_BYTES);
 
 function fromEntries(entries: Iterable<[string, FormDataEntryValue]>) {
   const out: Record<string, unknown> = {};

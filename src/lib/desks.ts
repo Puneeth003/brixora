@@ -110,8 +110,22 @@ export function enquiryDeskFilter(desk: Desk | null, pAlias = "p", cAlias = "c")
   return { sql: `(CASE WHEN ${cAlias}.id IS NOT NULL AND ${client} <> 'sale' THEN ${client} ELSE ${fromListing} END) = ?`, values: [desk] };
 }
 
-/** Deals on a desk (deals alias). */
+/** Deals on a desk (deals alias). Like clientDeskFilter, "sale" is the whole sale side (sale + buy desks). */
 export function dealDeskFilter(desk: Desk | null, alias = "d"): SqlFilter {
   if (!desk) return ALL;
+  if (desk === "sale") return { sql: `${alias}.desk IN ('sale', 'buy')`, values: [] };
   return { sql: `${alias}.desk = ?`, values: [desk] };
+}
+
+/**
+ * Stage-history rows (client_stage_changes alias `sc`, clients LEFT JOINed as `cAlias`) on a
+ * desk, matching clientDeskFilter: "sale" covers sale + buy. Rows without a desk (older
+ * history) follow the lead's desk; a lead deleted forever with no desk recorded only counts
+ * in the all-desks view.
+ */
+export function stageChangeDeskFilter(desk: Desk | null, scAlias = "sc", cAlias = "c"): SqlFilter {
+  if (!desk) return ALL;
+  const expr = `COALESCE(${scAlias}.desk, CASE WHEN ${cAlias}.id IS NOT NULL THEN ${clientDeskExpr(cAlias)} END)`;
+  if (desk === "sale") return { sql: `${expr} IN ('sale', 'buy')`, values: [] };
+  return { sql: `${expr} = ?`, values: [desk] };
 }

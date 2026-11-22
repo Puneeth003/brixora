@@ -8,7 +8,7 @@ import type { ClientType, ListingType } from "./types";
 // Lead auto-assignment (feature: assign). Called after a CRM client is created or updated
 // by a website enquiry / requirement (crm.ts) and by partner-submitted leads. Decides the
 // client's desk and, when nobody holds the lead and app_config auto_assign_leads = '1',
-// assigns it round-robin to active staff on that desk. Must never throw into the caller.
+// assigns it round-robin to active staff on that desk (or on no desk). Must never throw into the caller.
 
 export type AssignResult = { desk: Desk | null; assignedTo: string | null; changed: boolean };
 
@@ -46,16 +46,18 @@ function deskFor(c: LeadRow): Desk {
 
 /**
  * The next person on a desk's round-robin: active in-house agents (not channel partners or
- * auditors) on that desk, fewest open clients first, then whoever was given a lead longest ago.
+ * auditors) on that desk first; when the desk has none, agents set to "No desk"
+ * (users.desk NULL), who work every desk. Within each group: fewest open clients first,
+ * then whoever was given a lead longest ago.
  */
 export async function nextAssignee(desk: Desk) {
   return db.one<{ id: string; name: string | null; email: string | null }>(
     `SELECT u.id, u.name, u.email
        FROM users u
        LEFT JOIN clients c ON c.assigned_to = u.id AND c.status NOT IN ('won', 'lost') AND c.deleted_at IS NULL
-      WHERE u.is_active = 1 AND u.role = 'agent' AND u.desk = ? AND (u.agent_type IS NULL OR u.agent_type = 'agent')
-      GROUP BY u.id, u.name, u.email, u.last_assigned_at, u.created_at
-      ORDER BY COUNT(c.id) ASC, u.last_assigned_at IS NOT NULL, u.last_assigned_at ASC, u.created_at ASC
+      WHERE u.is_active = 1 AND u.role = 'agent' AND (u.desk = ? OR u.desk IS NULL) AND (u.agent_type IS NULL OR u.agent_type = 'agent')
+      GROUP BY u.id, u.name, u.email, u.desk, u.last_assigned_at, u.created_at
+      ORDER BY u.desk IS NULL ASC, COUNT(c.id) ASC, u.last_assigned_at IS NOT NULL, u.last_assigned_at ASC, u.created_at ASC
       LIMIT 1`,
     [desk],
   );

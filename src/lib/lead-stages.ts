@@ -44,6 +44,16 @@ export async function stagesForView(desk: Desk | null): Promise<LeadStage[]> {
   return desk ? map[desk] : mergedStages(map);
 }
 
+/**
+ * Stages for a lead list on a desk view, matching clientDeskFilter: the Sale view holds
+ * sellers and buyers, so it gets the sale and buy desks' stages merged; null = every desk.
+ */
+export async function stagesForLeadView(desk: Desk | null): Promise<LeadStage[]> {
+  if (desk !== "sale") return stagesForView(desk);
+  const map = await stageMap();
+  return mergedStages({ sale: map.sale, rent: [], buy: map.buy });
+}
+
 /** The stages of a client's desk. */
 export async function stagesForClient(c: Pick<Client, "desk" | "type" | "listing_type">) {
   return stagesFor(clientDesk(c));

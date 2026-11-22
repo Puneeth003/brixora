@@ -27,7 +27,7 @@ export const ACTION_FILTERS: { value: string; label: string; crm: string | null;
   { value: "submissions", label: "Submissions & change requests", crm: null, log: "(al.action = 'submitted' OR al.action LIKE 'change_requested:%')" },
   { value: "approvals", label: "Approvals", crm: null, log: "(al.action = 'approved' OR al.action LIKE 'change_approved:%')" },
   { value: "rejections", label: "Rejections", crm: null, log: "(al.action = 'rejected' OR al.action LIKE 'change_rejected:%')" },
-  { value: "verification", label: "Site verification", crm: null, log: "(al.action = 'verified_on_site' OR al.action LIKE 'verification_%')" },
+  { value: "verification", label: "Site audits", crm: null, log: "(al.action = 'verified_on_site' OR al.action LIKE 'verification_%')" },
   {
     value: "edits",
     label: "Edits & photos",

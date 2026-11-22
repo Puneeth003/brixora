@@ -9,7 +9,7 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-const LAST_UPDATED = "6 November 2026";
+const LAST_UPDATED = "22 November 2026";
 
 export default async function PrivacyPage() {
   const site = await getSite();
@@ -45,6 +45,10 @@ export default async function PrivacyPage() {
         <li>
           <strong>Site visits:</strong> when our team verifies a property in person, we record the visit, a checklist,
           photos and the location of the visit.
+        </li>
+        <li>
+          <strong>Enquiries and requirements sent from this website:</strong> along with what you type, we record the
+          IP address the form was sent from and the time. We use this only to stop spam and repeated submissions.
         </li>
         <li>
           <strong>Technical data:</strong> your IP address and browser details when you sign in, and standard server
@@ -88,16 +92,47 @@ export default async function PrivacyPage() {
         can follow up. We use them only to respond to you and manage your enquiry or listing.
       </p>
 
+      <h2>Shortlists</h2>
+      <p>
+        The properties you add to Compare, the ones you viewed recently and any you saved to a shortlist stay in your
+        own browser, not on our servers. Clearing your browser data removes them.
+      </p>
+      <p>
+        If our team sends you a private shortlist link, we record when the link is opened, which properties on it you
+        look at, and the buttons you tap (such as &quot;I&apos;m interested&quot; or a visit request). We store a
+        scrambled form of your IP address with each visit so repeat visits are counted once. This tells your agent what
+        to follow up on. Shortlist links stop working when they expire.
+      </p>
+
+      <h2>Leads from Facebook, Instagram and property portals</h2>
+      <p>
+        If you fill in a lead form in one of our Facebook or Instagram ads (Meta Lead Ads), Meta sends us the details you
+        entered, usually your name, phone number and what you are looking for, together with the name of the ad. If you
+        enquire about one of our listings on a property portal such as 99acres, MagicBricks, Housing.com or NoBroker, that
+        portal sends us your enquiry in the same way. We add these details to our customer records and use them only to
+        contact you about the property or requirement you asked about. The ad platform or portal&apos;s own privacy
+        policy covers what it does with your data.
+      </p>
+
+      <h2>Documents our team keeps about you</h2>
+      <p>
+        When you work with us on a purchase, sale or rental, our team may attach files to your record, such as an
+        agreement, ID copy, floor plan or payment receipt. These files are stored privately, are never shown on the
+        website, and can be opened only by our team members who handle your enquiry. We delete them with the rest of
+        your data when you ask us to.
+      </p>
+
       <h2>Cookies</h2>
       <p>
         We use only the cookies needed to keep you signed in. They hold a random sign-in token and are removed when you
-        sign out, or after 30 days at most. We do not use advertising or tracking cookies.
+        sign out, or after 30 days at most. We do not use advertising or tracking cookies. Your saved properties, the
+        listings you compare and the ones you viewed recently are kept in your browser&apos;s own storage, not in cookies.
       </p>
 
       <h2>Who we share it with</h2>
       <p>
         We use trusted service providers to run the site: Hostinger (hosting, database and photo storage), Meta
-        (WhatsApp messaging) and our email provider. They process data only to provide these services. Our own agents
+        (WhatsApp messaging, and Facebook and Instagram lead forms) and our email provider. They process data only to provide these services. Our own agents
         and partner brokers see the enquiries assigned to them. We may also share information when the law requires
         it. We do not sell your data.
       </p>

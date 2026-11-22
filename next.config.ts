@@ -1,7 +1,31 @@
 import type { NextConfig } from "next";
 
+// Content-Security-Policy, sent as Report-Only for now: browsers log what it would block in
+// the console but block nothing. Next's own inline scripts need 'unsafe-inline' (no nonces
+// here); dev mode also needs 'unsafe-eval'. Third parties: the Facebook SDK (Settings →
+// WhatsApp), OpenStreetMap tiles + search (owner's map pin) and the Google Maps embed
+// (locality pages). Once the console stays quiet on real pages, switch the key to
+// Content-Security-Policy to enforce it.
+const CSP = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === "production" ? "" : " 'unsafe-eval'"} https://connect.facebook.net`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://*.facebook.com https://*.fbcdn.net",
+  "font-src 'self' data:",
+  "connect-src 'self' https://nominatim.openstreetmap.org https://*.facebook.com https://*.facebook.net",
+  "frame-src 'self' https://maps.google.com https://www.google.com https://*.facebook.com",
+  "media-src 'self' blob:",
+  "worker-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'self'",
+].join("; ");
+
 const nextConfig: NextConfig = {
   cacheComponents: true,
+  // No "X-Powered-By: Next.js" on responses.
+  poweredByHeader: false,
   partialPrefetching: true,
   // Native / Node-only modules; keep them out of the server bundle.
   serverExternalPackages: ["sharp", "mysql2"],
@@ -30,8 +54,10 @@ const nextConfig: NextConfig = {
           { key: "X-Frame-Options", value: "SAMEORIGIN" },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-          // Location is used by the owner's map pin and the auditor's site visit.
-          { key: "Permissions-Policy", value: "geolocation=(self), microphone=(), payment=(), usb=()" },
+          // Location is used by the owner's map pin and the auditor's site visit. Photos are
+          // picked with a file input (the phone's own camera app), so no page needs the camera.
+          { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(self), payment=(), usb=()" },
+          { key: "Content-Security-Policy-Report-Only", value: CSP },
         ],
       },
     ];

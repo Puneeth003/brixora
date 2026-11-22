@@ -173,7 +173,7 @@ export function VisitForm({
                 return (
                   <p className={`mt-1 font-semibold ${m > PIN_MISMATCH_M ? "text-[var(--s-late)]" : "text-emerald-700"}`}>
                     {m > PIN_MISMATCH_M
-                      ? `${m.toLocaleString("en-IN")} m from the owner's pin. Are you at the right property? Note it if the pin is wrong.`
+                      ? `${m.toLocaleString("en-IN")} m from the owner's pin. Are you at the right property? It can't be marked verified more than ${PIN_MISMATCH_M} m away; choose Issues found if the pin is wrong.`
                       : `${m} m from the owner's pin ✓`}
                   </p>
                 );
@@ -317,7 +317,7 @@ export function VisitForm({
           disabled={pending || uploading || !result}
           className={`${result === "issues" ? "btn-danger text-white" : "btn-primary"} mt-4 flex min-h-12 w-full items-center justify-center text-base disabled:opacity-60`}
         >
-          {pending ? "Saving…" : result === "issues" ? "Submit with issues" : "Complete visit"}
+          {pending ? "Saving…" : result === "issues" ? "Submit with issues" : "Complete audit"}
         </button>
       </Step>
     </form>

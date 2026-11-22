@@ -4,6 +4,7 @@ import { propertyTypeLabel } from "@/lib/constants";
 import { PropertyStatusBadge } from "@/components/StatusBadge";
 import { Table } from "./ui";
 import { ListingRemoveMenu } from "./ListingRemoveMenu";
+import { nowMs } from "@/lib/time";
 import type { Property } from "@/lib/types";
 
 export type PropertyRow = Pick<
@@ -50,6 +51,7 @@ export function PropertyTable({
   actions?: boolean;
 }) {
   const dateLabel = { submitted_at: "Submitted", approved_at: "Approved", expires_at: "Expires" }[dateField];
+  const now = nowMs();
   return (
     <Table>
       <thead>
@@ -102,7 +104,8 @@ export function PropertyTable({
               <td className="text-[var(--s-text-2)]">{p.owner_name ?? "—"}</td>
               <td className="font-semibold whitespace-nowrap tabular-nums">{formatPrice(p.price, p.listing_type)}</td>
               <td>
-                <PropertyStatusBadge status={p.status} />
+                {/* Live but past its expiry date: already off the website, so show it as Expired. */}
+                <PropertyStatusBadge status={p.status === "approved" && p.expires_at && new Date(p.expires_at).getTime() <= now ? "expired" : p.status} />
                 {(p.status === "pending" || p.status === "under_review") && (
                   <span className={`mt-1 block text-[11px] font-bold ${p.verified_at ? "text-emerald-700" : "text-amber-700"}`}>
                     {p.verified_at ? "✓ Audit passed" : "Awaiting site audit"}

@@ -4,13 +4,14 @@ import { connection } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { formatDate } from "@/lib/format";
-import { CLIENT_STATUSES } from "@/lib/crm-constants";
-import { nowMs, startOfMonthIst, startOfTodayIstIso } from "@/lib/time";
+import { openStages, stagesForView, type LeadStage } from "@/lib/lead-stages";
+import { wonByAgent } from "@/lib/lead-wins";
+import { endOfTodayIst, nowMs, startOfMonthIst } from "@/lib/time";
 import { Empty, PageHeader, SectionHeading, StatCard } from "@/components/admin/ui";
 import { requirementSummary } from "@/components/crm/ClientBadges";
 import { Dropdown } from "@/components/Dropdown";
 import { assignClient } from "../../workload-actions";
-import type { Client, ClientStatus } from "@/lib/types";
+import type { Client } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Workload" };
 
@@ -28,13 +29,16 @@ type AgentStats = {
   dueToday: number;
   wonMonth: number;
   lastContact: string | null;
-  byStatus: Partial<Record<ClientStatus, number>>;
+  /** Open leads by stage key. */
+  byStatus: Record<string, number>;
 };
 
 type Unassigned = Pick<Client, "id" | "name" | "type" | "listing_type" | "bedrooms" | "budget_min" | "budget_max" | "localities" | "created_at" | "status">;
 
-const OPEN = "c.status NOT IN ('won', 'lost')";
-const OPEN_STATUSES = CLIENT_STATUSES.filter((s) => s.value !== "won" && s.value !== "lost");
+// Open leads not in Trash.
+const OPEN = "c.status NOT IN ('won', 'lost') AND c.deleted_at IS NULL";
+/** Bar segment for stage keys no desk has any more. */
+const OTHER_STAGE = { key: "__other", label: "Other", color: "#94a3b8" };
 
 function initials(text: string | null | undefined) {
   const parts = (text ?? "").replace(/@.*/, "").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
@@ -48,12 +52,14 @@ export default async function WorkloadPage() {
   await connection();
 
   const now = new Date(nowMs());
-  const endOfToday = new Date(new Date(startOfTodayIstIso()).getTime() + 86_400_000);
+  // "Due" = before midnight tonight, India time: overdue + due today (same as the Leads "Follow-ups due" tab).
+  const endOfToday = endOfTodayIst();
   const monthStart = startOfMonthIst();
 
-  const [staff, statusRows, followRows, wonRows, contactRows, referredRows, unassigned, unassignedCount] = await Promise.all([
+  const [stages, staff, statusRows, followRows, wonBy, contactRows, referredRows, unassigned, unassignedCount, dueTotal] = await Promise.all([
+    stagesForView(null),
     db.all<Staff>("SELECT id, name, email, role, agent_type FROM users WHERE role IN ('admin', 'agent') AND is_active = 1 ORDER BY name"),
-    db.all<{ agent: string; status: ClientStatus; n: number }>(
+    db.all<{ agent: string; status: string; n: number }>(
       `SELECT c.assigned_to AS agent, c.status, COUNT(*) AS n FROM clients c
         WHERE c.assigned_to IS NOT NULL AND ${OPEN} GROUP BY c.assigned_to, c.status`,
     ),
@@ -66,23 +72,22 @@ export default async function WorkloadPage() {
         GROUP BY c.assigned_to`,
       [now, now, endOfToday],
     ),
-    db.all<{ agent: string; n: number }>(
-      `SELECT c.assigned_to AS agent, COUNT(*) AS n FROM clients c
-        WHERE c.assigned_to IS NOT NULL AND c.status = 'won' AND c.updated_at >= ? GROUP BY c.assigned_to`,
-      [monthStart],
-    ),
+    // Wins from the stage history (lead-wins.ts), like Reports and the Sales dashboard.
+    wonByAgent({ from: monthStart }),
     db.all<{ agent: string; last: string | null }>(
-      "SELECT c.assigned_to AS agent, MAX(c.last_contact_at) AS last FROM clients c WHERE c.assigned_to IS NOT NULL GROUP BY c.assigned_to",
+      "SELECT c.assigned_to AS agent, MAX(c.last_contact_at) AS last FROM clients c WHERE c.assigned_to IS NOT NULL AND c.deleted_at IS NULL GROUP BY c.assigned_to",
     ),
     db.all<{ broker: string; total: number; open: number }>(
-      `SELECT c.broker_id AS broker, COUNT(*) AS total, SUM(${OPEN}) AS open FROM clients c
-        WHERE c.broker_id IS NOT NULL GROUP BY c.broker_id`,
+      `SELECT c.broker_id AS broker, COUNT(*) AS total, SUM(c.status NOT IN ('won', 'lost')) AS open FROM clients c
+        WHERE c.broker_id IS NOT NULL AND c.deleted_at IS NULL GROUP BY c.broker_id`,
     ),
     db.all<Unassigned>(
       `SELECT c.id, c.name, c.type, c.listing_type, c.bedrooms, c.budget_min, c.budget_max, c.localities, c.created_at, c.status
          FROM clients c WHERE c.assigned_to IS NULL AND ${OPEN} ORDER BY c.created_at DESC LIMIT 50`,
     ),
     db.count(`SELECT COUNT(*) FROM clients c WHERE c.assigned_to IS NULL AND ${OPEN}`),
+    // Everyone's, unassigned included: what the Leads "Follow-ups due" tab lists.
+    db.count(`SELECT COUNT(*) FROM clients c WHERE ${OPEN} AND c.next_follow_up < ?`, [endOfToday]),
   ]);
 
   const stats = new Map<string, AgentStats>();
@@ -104,7 +109,7 @@ export default async function WorkloadPage() {
     s.overdue = Number(r.overdue) || 0;
     s.dueToday = Number(r.due_today) || 0;
   }
-  for (const r of wonRows) get(r.agent).wonMonth = Number(r.n);
+  for (const [agent, n] of wonBy) if (agent) get(agent).wonMonth = n;
   for (const r of contactRows) get(r.agent).lastContact = r.last;
 
   const agents = staff
@@ -121,6 +126,8 @@ export default async function WorkloadPage() {
 
   const openTotal = agents.reduce((n, a) => n + a.stats.open, 0) + unassignedCount;
   const overdueTotal = followRows.reduce((n, r) => n + (Number(r.overdue) || 0), 0);
+  // Open stages of every desk (custom ones included), for the agent cards' stage bars.
+  const openStageList = openStages(stages);
 
   return (
     <>
@@ -129,7 +136,7 @@ export default async function WorkloadPage() {
       <div className="s-stats mb-8">
         <StatCard label="Open clients" value={openTotal} href="/admin/clients?tab=open" />
         <StatCard label="Unassigned" value={unassignedCount} href="/admin/clients?agent=none&tab=open" tone={unassignedCount ? "warn" : "default"} />
-        <StatCard label="Overdue follow-ups" value={overdueTotal} href="/admin/clients?tab=due" tone={overdueTotal ? "bad" : "default"} />
+        <StatCard label="Follow-ups due" value={dueTotal} href="/admin/clients?tab=due" tone={overdueTotal ? "bad" : dueTotal ? "warn" : "default"} />
         <StatCard label="Active agents" value={agents.length} href="/admin/agents" />
       </div>
 
@@ -137,7 +144,7 @@ export default async function WorkloadPage() {
       {agents.length ? (
         <div className="mb-10 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {agents.map((a) => (
-            <AgentCard key={a.id} agent={a} />
+            <AgentCard key={a.id} agent={a} stages={openStageList} />
           ))}
         </div>
       ) : (
@@ -219,8 +226,14 @@ export default async function WorkloadPage() {
   );
 }
 
-function AgentCard({ agent }: { agent: Staff & { stats: AgentStats } }) {
+function AgentCard({ agent, stages }: { agent: Staff & { stats: AgentStats }; stages: LeadStage[] }) {
   const s = agent.stats;
+  const known = new Set(stages.map((st) => st.key));
+  const other = Object.entries(s.byStatus).reduce((n, [k, v]) => (known.has(k) ? n : n + v), 0);
+  const segments = [
+    ...stages.map((st) => ({ key: st.key, label: st.label, color: st.color, n: s.byStatus[st.key] ?? 0 })),
+    { ...OTHER_STAGE, n: other },
+  ].filter((x) => x.n > 0);
   return (
     <div className="card flex flex-col gap-5 p-6">
       <div className="flex items-center gap-3">
@@ -240,24 +253,16 @@ function AgentCard({ agent }: { agent: Staff & { stats: AgentStats } }) {
       <div>
         <div className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-[var(--s-seg)]">
           {s.open > 0 &&
-            OPEN_STATUSES.map((st) => {
-              const n = s.byStatus[st.value] ?? 0;
-              return n ? (
-                <div
-                  key={st.value}
-                  className={`${st.color.split(" ")[1]} bg-current opacity-70`}
-                  style={{ width: `${(n / s.open) * 100}%` }}
-                  title={`${st.label}: ${n}`}
-                />
-              ) : null;
-            })}
+            segments.map((st) => (
+              <div key={st.key} className="opacity-70" style={{ width: `${(st.n / s.open) * 100}%`, background: st.color }} title={`${st.label}: ${st.n}`} />
+            ))}
         </div>
         {s.open > 0 && (
           <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-semibold text-[var(--s-muted)]">
-            {OPEN_STATUSES.filter((st) => s.byStatus[st.value]).map((st) => (
-              <span key={st.value} className="inline-flex items-center gap-1">
-                <span className={`size-1.5 rounded-full bg-current opacity-70 ${st.color.split(" ")[1]}`} />
-                {st.label} {s.byStatus[st.value]}
+            {segments.map((st) => (
+              <span key={st.key} className="inline-flex items-center gap-1">
+                <span className="size-1.5 rounded-full opacity-70" style={{ background: st.color }} />
+                {st.label} {st.n}
               </span>
             ))}
           </div>

@@ -2,7 +2,9 @@ import "server-only";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { db, dbConfigured } from "./db";
+import { ipFromHeaders } from "./client-ip";
 import { randomToken, sha256 } from "./crypto";
+import { ADMIN_PATH_HEADER, nextQuery } from "./safe-next";
 import type { Desk } from "./desks";
 import type { AgentType, Profile } from "./types";
 
@@ -32,9 +34,9 @@ type SessionRow = Profile & {
   desk: Desk | null;
 };
 
+/** The caller's IP as the host's proxy saw it (see client-ip.ts: spoofed headers don't count). */
 export async function clientIp() {
-  const h = await headers();
-  return h.get("cf-connecting-ip") ?? h.get("x-forwarded-for")?.split(",")[0]?.trim() ?? h.get("x-real-ip") ?? null;
+  return ipFromHeaders(await headers());
 }
 
 async function readSession(kind: Kind): Promise<SessionRow | null> {
@@ -171,8 +173,10 @@ export async function requireStaff(opts: { allowPartner?: boolean } = {}): Promi
     const { userId, email, name, role, agentType, desk, isPartner } = check;
     return { userId, email, name, role, agentType, desk, isPartner };
   }
-  if (check.status === "needs_mfa") redirect("/admin/mfa");
-  redirect("/admin/login");
+  // Back to the page they were opening once they have signed in (validated in safe-next.ts).
+  const next = nextQuery((await headers()).get(ADMIN_PATH_HEADER));
+  if (check.status === "needs_mfa") redirect(`/admin/mfa${next}`);
+  redirect(`/admin/login${next}`);
 }
 
 /** Admin only. Agents are sent to their CRM. */

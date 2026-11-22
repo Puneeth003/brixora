@@ -65,13 +65,14 @@ export async function loadPublicShortlist(token: string): Promise<PublicShortlis
     agent_phone: string | null;
   }>(
     `SELECT s.id, s.client_id, c.name AS client_name, s.title, s.note, s.created_at,
-            (s.expires_at IS NOT NULL AND s.expires_at <= UTC_TIMESTAMP(3)) AS expired,
+            ((s.expires_at IS NOT NULL AND s.expires_at <= UTC_TIMESTAMP(3)) OR c.deleted_at IS NOT NULL) AS expired,
             u.name AS agent_name, u.work_phone AS agent_phone
        FROM lead_shortlists s JOIN clients c ON c.id = s.client_id LEFT JOIN users u ON u.id = s.created_by AND u.is_active = 1
       WHERE s.token = ?`,
     [token],
   );
   if (!s) return null;
+  // A lead in Trash ends its links too: shown as "ended", with no listings.
   const expired = Boolean(Number(s.expired));
   // Only what the public view exposes: never the owner's name, phone or address.
   const items = expired

@@ -21,10 +21,12 @@ export default function AdminLoginPage() {
     e.preventDefault();
     setError(null);
     setBusy(true);
-    const res = await adminLogin(email.trim(), password).catch(() => ({ ok: false as const, error: "Something went wrong. Please try again." }));
+    // The page they were opening (?next=); the server only accepts a safe /admin path.
+    const next = new URLSearchParams(window.location.search).get("next");
+    const res = await adminLogin(email.trim(), password, next).catch(() => ({ ok: false as const, error: "Something went wrong. Please try again." }));
     setBusy(false);
     if (!res.ok) return setError(res.error);
-    // Straight to the panel, or to the TOTP step when two-factor is on.
+    // Straight to the panel (or that page), or to the TOTP step when two-factor is on.
     router.replace(res.next);
   }
 

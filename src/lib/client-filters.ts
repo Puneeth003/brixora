@@ -9,7 +9,7 @@ import { stagesForView, type LeadStage } from "./lead-stages";
 import { allSources } from "./lead-sources";
 import { allTags } from "./lead-tags";
 import { LEAD_FLAGS, isTemperature } from "./lead-tags-shared";
-import { fromNow } from "./time";
+import { endOfTodayIst } from "./time";
 
 // The Clients list's filters as one WHERE clause (alias `c`), shared by the list, the
 // board, bulk "select all matching" and the CSV export, so they always agree.
@@ -133,8 +133,9 @@ export async function clientListQuery(staff: Staff, desk: Desk | null, sp: Recor
   const boardValues = [...values];
   if (params.tab === "open") where.push("c.status NOT IN ('won', 'lost')");
   else if (params.tab === "due") {
-    where.push("c.status NOT IN ('won', 'lost')", "c.next_follow_up <= ?");
-    values.push(fromNow(86_400_000));
+    // Due = before midnight tonight, India time (overdue + the rest of today), as on the Dashboard and Workload.
+    where.push("c.status NOT IN ('won', 'lost')", "c.next_follow_up < ?");
+    values.push(endOfTodayIst());
   } else if (params.tab !== "all") {
     where.push("c.status = ?");
     values.push(params.tab);

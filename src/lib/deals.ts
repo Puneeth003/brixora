@@ -74,9 +74,10 @@ export async function listDeals(opts: { desk: Desk | null; status: DealStatus; q
 
 export type DealTotals = { n: number; value: number; fee: number; received: number; partner_owed: number };
 
+// Partner commission is only owed once the deal has closed: in-progress and cancelled deals owe nothing.
 const TOTALS_SQL = `COUNT(*) AS n, COALESCE(SUM(d.deal_value), 0) AS value, COALESCE(SUM(d.fee_amount), 0) AS fee,
   COALESCE(SUM(d.fee_received), 0) AS received,
-  COALESCE(SUM(CASE WHEN d.partner_id IS NOT NULL AND d.partner_paid = 0 THEN ROUND(d.fee_amount * COALESCE(d.partner_share_pct, 0) / 100) ELSE 0 END), 0) AS partner_owed`;
+  COALESCE(SUM(CASE WHEN d.status = 'closed' AND d.partner_id IS NOT NULL AND d.partner_paid = 0 THEN ROUND(d.fee_amount * COALESCE(d.partner_share_pct, 0) / 100) ELSE 0 END), 0) AS partner_owed`;
 
 /** Count and money totals per status on a desk, for the tabs and the stat tiles. */
 export async function dealTotalsByStatus(desk: Desk | null, q?: string): Promise<Record<DealStatus, DealTotals>> {

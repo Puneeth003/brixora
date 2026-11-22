@@ -8,8 +8,8 @@ import { compressImage } from "@/lib/compress";
 import { Dropdown } from "@/components/Dropdown";
 import { PhoneOtp } from "@/components/PhoneOtp";
 import { LocationPicker, type Pin } from "@/components/public/LocationPicker";
-import { createDraft, finalizeSubmission, uploadDraftDocument, uploadDraftPhoto } from "@/app/(site)/post/actions";
-import { clearDraft, loadDraft, loadPhotos, saveDraft, savePhotos } from "@/lib/post-draft";
+import { createDraft, finalizeSubmission, resetDraftMedia, uploadDraftDocument, uploadDraftPhoto } from "@/app/(site)/post/actions";
+import { clearDraft, loadDraft, loadPhotos, loadServerDraft, saveDraft, savePhotos, saveServerDraft, type ServerDraft } from "@/lib/post-draft";
 import type { DocumentType } from "@/lib/types";
 import { DatePicker } from "@/components/DatePicker";
 
@@ -118,7 +118,8 @@ export function PostWizard({
   const [errorField, setErrorField] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [progress, setProgress] = useState("");
-  const [draft, setDraft] = useState<{ id: string; ref: string; uploaded: number; docsUploaded: number } | null>(null);
+  // What an earlier submit attempt already sent (kept across a reload, see post-draft.ts).
+  const [draft, setDraft] = useState<ServerDraft | null>(null);
   const [doneRef, setDoneRef] = useState<string | null>(submittedRef ?? null);
   // Draft persistence: nothing is written until the saved draft (if any) has been read,
   // so a fresh render can't overwrite it with empty fields.
@@ -147,6 +148,7 @@ export function PostWizard({
         setPhotos(saved.map((x) => ({ id: x.id, file: x.file, url: URL.createObjectURL(x.file) })));
         // Never land on Verify or Your name: the OTP has to be done again anyway.
         setStep(Math.min(Math.max(d.step, 0), S.photos));
+        setDraft(loadServerDraft());
         setRestored(true);
       }
       loadedRef.current = true;
@@ -173,6 +175,7 @@ export function PostWizard({
     setDocs([]);
     setConsent({ owner: false, brokerage: false });
     setDocsLater(false);
+    setDraft(null);
     setError(null);
     setErrorField(null);
     setRestored(false);
@@ -309,57 +312,78 @@ export function PostWizard({
     setError(null);
     setErrorField(null);
     setSubmitting(true);
+    // Only what is still in the form, in its current order, has been sent: on a retry the
+    // draft is updated with the current values, and photos or documents removed or
+    // reordered since the last attempt are uploaded again.
+    const sameStart = (done: string[], all: string[]) => done.every((id, i) => all[i] === id);
+    const keep = (d: ServerDraft) => {
+      setDraft(d);
+      saveServerDraft(d);
+    };
     try {
-      let current = draft;
-      if (!current) {
-        setProgress("Saving details…");
-        const res = await createDraft(
-          {
-            ...form,
-            price: Number(form.price),
-            // Fields the chosen type doesn't show are sent empty, even if filled in earlier.
-            bedrooms: residential ? form.bedrooms : "",
-            bathrooms: residential ? form.bathrooms : "",
-            furnishing: residential ? form.furnishing : "",
-            floor: form.property_type === "plot" ? "" : form.floor,
-            property_age: form.property_type === "plot" ? "" : form.property_age,
-            amenities: form.property_type === "plot" ? [] : form.amenities,
-          },
-        );
-        if (!res.ok) {
-          if (res.field && res.field in FIELD_STEP) setStep(FIELD_STEP[res.field]);
-          throw new Error(res.error);
-        }
-        current = { id: res.id, ref: res.ref, uploaded: 0, docsUploaded: 0 };
-        setDraft(current);
+      setProgress("Saving details…");
+      const res = await createDraft(
+        {
+          ...form,
+          price: Number(form.price),
+          // Fields the chosen type doesn't show are sent empty, even if filled in earlier.
+          bedrooms: residential ? form.bedrooms : "",
+          bathrooms: residential ? form.bathrooms : "",
+          furnishing: residential ? form.furnishing : "",
+          floor: form.property_type === "plot" ? "" : form.floor,
+          property_age: form.property_type === "plot" ? "" : form.property_age,
+          amenities: form.property_type === "plot" ? [] : form.amenities,
+        },
+        draft?.id ?? null,
+      );
+      if (!res.ok) {
+        if (res.field && res.field in FIELD_STEP) setStep(FIELD_STEP[res.field]);
+        throw new Error(res.error);
       }
+      let current: ServerDraft =
+        draft && draft.id === res.id ? draft : { id: res.id, ref: res.ref, photoIds: [], docIds: [] };
+      keep(current);
 
-      for (let i = current.uploaded; i < photos.length; i++) {
+      const photoIds = photos.map((p) => p.id);
+      if (current.photoIds.length && !sameStart(current.photoIds, photoIds)) {
+        const reset = await resetDraftMedia(current.id, "photos");
+        if (!reset.ok) throw new Error(reset.error);
+        current = { ...current, photoIds: [] };
+        keep(current);
+      }
+      for (let i = current.photoIds.length; i < photos.length; i++) {
         setProgress(`Uploading photo ${i + 1} of ${photos.length}…`);
         const file = await compressImage(photos[i].file);
         const fd = new FormData();
         fd.set("propertyId", current.id);
         fd.set("file", file);
-        const res = await uploadDraftPhoto(fd);
-        if (!res.ok) throw new Error(res.error);
-        current = { ...current, uploaded: i + 1 };
-        setDraft(current);
+        const up = await uploadDraftPhoto(fd);
+        if (!up.ok) throw new Error(up.error);
+        current = { ...current, photoIds: [...current.photoIds, photos[i].id] };
+        keep(current);
       }
 
-      for (let i = current.docsUploaded; i < docs.length; i++) {
+      const docIds = docs.map((d) => d.id);
+      if (current.docIds.length && !sameStart(current.docIds, docIds)) {
+        const reset = await resetDraftMedia(current.id, "documents");
+        if (!reset.ok) throw new Error(reset.error);
+        current = { ...current, docIds: [] };
+        keep(current);
+      }
+      for (let i = current.docIds.length; i < docs.length; i++) {
         setProgress(`Uploading document ${i + 1} of ${docs.length}…`);
         const d = docs[i];
         const fd = new FormData();
         fd.set("propertyId", current.id);
         fd.set("docType", d.type);
         fd.set("file", d.file.type.startsWith("image/") ? await compressImage(d.file) : d.file);
-        const res = await uploadDraftDocument(fd);
-        if (!res.ok) {
+        const up = await uploadDraftDocument(fd);
+        if (!up.ok) {
           setStep(S.documents);
-          throw new Error(`${d.file.name}: ${res.error} Remove it or try another file.`);
+          throw new Error(`${d.file.name}: ${up.error} Remove it or try another file.`);
         }
-        current = { ...current, docsUploaded: i + 1 };
-        setDraft(current);
+        current = { ...current, docIds: [...current.docIds, d.id] };
+        keep(current);
       }
 
       setProgress("Submitting…");
@@ -688,7 +712,7 @@ export function PostWizard({
                 </div>
               ))}
               {photos.length < PHOTO_LIMITS.max && (
-                <label className="grid aspect-square cursor-pointer place-items-center rounded-lg border-2 border-dashed border-zinc-300 text-center text-sm text-zinc-500 hover:border-brand-400 hover:text-brand-700">
+                <label className="grid aspect-square cursor-pointer place-items-center rounded-lg border-2 border-dashed border-zinc-300 text-center text-sm text-zinc-500 hover:border-brand-400 hover:text-brand-700 has-[:focus-visible]:border-brand-600 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500 has-[:focus-visible]:ring-offset-2">
                   <span>
                     <span className="block text-2xl">+</span>Add photos
                   </span>
@@ -750,7 +774,7 @@ export function PostWizard({
             {docs.length > 0 && (
               <ul className="divide-y divide-zinc-100 rounded-lg border border-zinc-200">
                 {docs.map((d, i) => {
-                  const uploaded = draft !== null && i < draft.docsUploaded;
+                  const uploaded = draft?.docIds[i] === d.id;
                   return (
                     <li key={d.id} className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm">
                       <span className="min-w-0">
@@ -784,7 +808,7 @@ export function PostWizard({
                     options={DOCUMENT_TYPES}
                   />
                 </div>
-                <label className="btn-secondary cursor-pointer">
+                <label className="btn-secondary cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500 has-[:focus-visible]:ring-offset-2">
                   Add file
                   <input
                     type="file"

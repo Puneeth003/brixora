@@ -5,22 +5,25 @@ import QRCode from "qrcode";
 import { checkStaff } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { authSecretConfigured, encrypt, newTotpSecret, totpUri, tryDecrypt } from "@/lib/crypto";
+import { nextQuery, safeAdminNext } from "@/lib/safe-next";
 import { getSite } from "@/lib/site-settings";
 import { adminSignOut } from "../../actions";
 import { MfaForm } from "./MfaForm";
 
-export default function MfaPage() {
+export default function MfaPage({ searchParams }: PageProps<"/admin/mfa">) {
   return (
     <Suspense fallback={<div className="card h-80 animate-pulse" aria-busy="true" />}>
-      <Content />
+      <Content searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function Content() {
+async function Content({ searchParams }: Pick<PageProps<"/admin/mfa">, "searchParams">) {
+  // The page they were opening before signing in; only a safe /admin path is kept.
+  const next = safeAdminNext((await searchParams).next);
   const check = await checkStaff();
-  if (check.status === "signed_out") redirect("/admin/login");
-  if (check.status === "ok") redirect("/admin");
+  if (check.status === "signed_out") redirect(`/admin/login${nextQuery(next)}`);
+  if (check.status === "ok") redirect(next ?? "/admin");
   if (check.status === "not_admin") {
     return (
       <div className="card space-y-5 p-8">
@@ -52,7 +55,7 @@ async function Content() {
   const stored = user?.totp_secret ? tryDecrypt(user.totp_secret) : null;
 
   if (check.enrolled) {
-    if (stored) return <MfaForm setup={null} />;
+    if (stored) return <MfaForm setup={null} next={next} />;
     // Enrolled, but the secret was encrypted with a different AUTH_SECRET (e.g. data copied
     // from another server). It can't be recovered; the admin must reset it.
     return (
@@ -72,7 +75,7 @@ async function Content() {
   }
   const site = await getSite();
   const qr = await QRCode.toDataURL(totpUri(secret, check.email, `${site.name} Admin`), { margin: 1, width: 384 });
-  return <MfaForm setup={{ qr, secret: secret.match(/.{1,4}/g)!.join(" ") }} />;
+  return <MfaForm setup={{ qr, secret: secret.match(/.{1,4}/g)!.join(" ") }} next={next} />;
 }
 
 function Problem({ title, children }: { title: string; children: React.ReactNode }) {

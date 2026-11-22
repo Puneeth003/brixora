@@ -61,6 +61,26 @@ async function cancelOpenVisits(id: string) {
   await db.update("site_verifications", { status: "cancelled" }, "property_id = ? AND status = 'scheduled'", [id]);
 }
 
+/** A sold or archived listing can't take price/details edits: close the open requests with a note. */
+async function closePendingChanges(id: string, note: string) {
+  const admin = await requireAdmin();
+  const open = await db.all<{ id: string }>(
+    "SELECT id FROM change_requests WHERE property_id = ? AND type IN ('price', 'details') AND status = 'pending'",
+    [id],
+  );
+  if (!open.length) return;
+  const ids = open.map((r) => r.id);
+  await db.update(
+    "change_requests",
+    { status: "rejected", reviewed_by: admin.userId, reviewed_at: new Date(), admin_note: note },
+    "id IN (?) AND status = 'pending'",
+    [ids],
+  );
+  // Photos sent with those requests stay hidden.
+  await db.update("property_images", { is_visible: false }, "change_request_id IN (?) AND approved = 0", [ids]);
+  await logActivity({ entityType: "property", entityId: id, action: "change_requests_closed", actorType: "admin", actorId: admin.userId, diff: { request_ids: ids, note } });
+}
+
 // ---------------------------------------------------------------------------
 // Session
 // ---------------------------------------------------------------------------
@@ -243,6 +263,7 @@ export async function archiveProperty(id: string) {
   if (!p || !ARCHIVABLE.includes(p.status)) return;
   if (await setStatus(id, "archived", { status: "archived", archived_from: p.status as Property["archived_from"] }, [p.status])) {
     await cancelOpenVisits(id);
+    await closePendingChanges(id, "Closed: the listing was archived.");
   }
 }
 
@@ -256,6 +277,7 @@ export async function markSoldByAdmin(id: string) {
       "property_id = ? AND type = 'sold' AND status = 'pending'",
       [id],
     );
+    await closePendingChanges(id, "Closed: the listing was marked sold.");
     await notify(await ownerPhone(p.owner_id), "sold_confirmed", [p.reference_no]);
   }
 }
@@ -266,6 +288,7 @@ export async function removeFromWebsite(id: string) {
   if (!p || !ARCHIVABLE.includes(p.status)) return;
   if (await setStatus(id, "removed_from_website", { status: "archived", archived_from: p.status as Property["archived_from"] }, [p.status])) {
     await cancelOpenVisits(id);
+    await closePendingChanges(id, "Closed: the listing was taken off the website.");
   }
   revalidatePath("/admin", "layout");
 }
@@ -349,7 +372,7 @@ export async function restoreProperty(id: string) {
       ["archived", "expired"],
     );
   } else {
-    redirect(`/admin/properties/${id}?error=${encodeURIComponent("This listing needs a new site verification before it can go live again.")}`);
+    redirect(`/admin/properties/${id}?error=${encodeURIComponent("This listing needs a new site audit before it can go live again.")}`);
   }
   revalidatePath("/admin", "layout");
 }
@@ -360,7 +383,7 @@ export async function extendExpiry(id: string, formData: FormData) {
   const p = await getProperty(id);
   if (!p || !["approved", "expired"].includes(p.status)) return;
   if (p.status === "expired" && !canGoLive(p)) {
-    redirect(`/admin/properties/${id}?error=${encodeURIComponent("This listing needs a new site verification before it can go live again.")}`);
+    redirect(`/admin/properties/${id}?error=${encodeURIComponent("This listing needs a new site audit before it can go live again.")}`);
   }
   const base = p.expires_at && new Date(p.expires_at).getTime() > Date.now() ? new Date(p.expires_at).getTime() : Date.now();
   const expires_at = daysFromNow(days, base);
@@ -557,7 +580,10 @@ export async function approveChangeRequest(_prev: ActionState, formData: FormDat
   }
 
   if (Object.keys(update).length) await db.update("properties", update, "id = ?", [p.id]);
-  if (req.type === "sold") await cancelOpenVisits(p.id);
+  if (req.type === "sold") {
+    await cancelOpenVisits(p.id);
+    await closePendingChanges(p.id, "Closed: the listing was marked sold.");
+  }
 
   const changes = diffFields(p as unknown as Record<string, unknown>, update as Record<string, unknown>);
   await logActivity({

@@ -41,7 +41,8 @@ export function LeadRow({
         if (t.closest("a, button, input, textarea, [role=checkbox], [role=dialog], [role=listbox], [data-no-row]")) return;
         // Text being selected is not a click.
         if (window.getSelection()?.toString()) return;
-        ctx?.open(id, { name });
+        // Focus comes back to the lead's name link when the drawer closes.
+        ctx?.open(id, { name, trigger: e.currentTarget.querySelector<HTMLElement>("a[href]") });
       }}
     >
       {children}

@@ -4,6 +4,8 @@ import { connection } from "next/server";
 import { requireStaff } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { clientScope } from "@/lib/crm";
+import { activeDesk } from "@/lib/desks-server";
+import { clientDeskFilter, deskLabel } from "@/lib/desks";
 import { displayPhone, formatDateTime } from "@/lib/format";
 import { istInputValue, nowMs } from "@/lib/time";
 import { VISIT_OUTCOMES, VISIT_STATUS, outcomeLabel, type LeadVisitOutcome, type LeadVisitStatus } from "@/lib/lead-visit-constants";
@@ -48,8 +50,13 @@ export default async function LeadVisitsPage({ searchParams }: PageProps<"/admin
   const sp = await searchParams;
   const tab = TABS.find((t) => t.key === sp.tab) ?? TABS[0];
   const page = pageFrom(sp.page);
-  const scope = clientScope(staff);
   const now = nowMs();
+  // Admins: the sidebar's Sale / Rent / All switch narrows the visits by the lead's desk
+  // (like the Leads list). Agents see their own leads' visits on any desk.
+  const desk = staff.role === "admin" ? await activeDesk(staff) : null;
+  const base = clientScope(staff);
+  const onDesk = clientDeskFilter(desk, "c");
+  const scope = { sql: `${base.sql} AND ${onDesk.sql}`, values: [...base.values, ...onDesk.values] };
 
   const FROM = `FROM lead_visits v JOIN clients c ON c.id = v.client_id
     LEFT JOIN properties p ON p.id = v.property_id LEFT JOIN users a ON a.id = v.assigned_to
@@ -69,7 +76,7 @@ export default async function LeadVisitsPage({ searchParams }: PageProps<"/admin
     <>
       <PageHeader
         title="Site visits"
-        description="Buyers and tenants going to see a property. Visit times picked on the website arrive here to confirm; book more from a client's page."
+        description={`Buyers and tenants going to see a property${desk ? ` (${deskLabel(desk).toLowerCase()} leads)` : ""}. Visit times picked on the website arrive here to confirm; book more from a lead's page.`}
       />
       <Tabs active={tab.key} tabs={TABS.map((t) => ({ key: t.key, label: t.label, href: href(t.key), count: Number(counts?.[t.key] ?? 0) }))} />
       {rows.length ? (

@@ -6,6 +6,7 @@ import { db, dbConfigured, transaction, uuid } from "@/lib/db";
 import { authSecretConfigured, encrypt, hashPassword, hmac, newTotpSecret, randomDigits, randomToken, safeEqual, sha256, tryDecrypt, verifyPassword, verifyTotp } from "@/lib/crypto";
 import { passwordChangedEmail, passwordResetEmail, sendMail } from "@/lib/mail";
 import { passwordProblem } from "@/lib/password";
+import { nextQuery, safeAdminNext } from "@/lib/safe-next";
 
 // Staff sign-in (admin and agents): email + password, then a TOTP code when two-factor
 // sign-in is on for that user (users.mfa_required, switched per user by admins). Plus the forgot-password flow: emailed 6-digit code → one-time
@@ -30,7 +31,8 @@ async function logSignIn(userId: string) {
   await logActivity({ entityType: "user", entityId: userId, action: "signed_in", actorType: "admin", actorId: userId, diff: { ip: await clientIp() } });
 }
 
-export async function adminLogin(rawEmail: string, password: string): Promise<LoginResult> {
+/** `rawNext`: the page they were opening (?next=); only a safe /admin path is used. */
+export async function adminLogin(rawEmail: string, password: string, rawNext?: string | null): Promise<LoginResult> {
   if (!dbConfigured) return { ok: false, error: "The database is not configured yet." };
   const email = normEmail(rawEmail);
   if (!email || !password) return { ok: false, error: "Incorrect email or password." };
@@ -48,7 +50,7 @@ export async function adminLogin(rawEmail: string, password: string): Promise<Lo
   if (!Number(user.mfa_required)) {
     await startSession("admin", user.id);
     await logSignIn(user.id);
-    return { ok: true, next: "/admin" };
+    return { ok: true, next: safeAdminNext(rawNext) ?? "/admin" };
   }
 
   if (!authSecretConfigured()) {
@@ -59,7 +61,7 @@ export async function adminLogin(rawEmail: string, password: string): Promise<Lo
     await db.update("users", { totp_secret: encrypt(newTotpSecret()), totp_enabled: false }, "id = ?", [user.id]);
   }
   await startSession("admin", user.id);
-  return { ok: true, next: "/admin/mfa" };
+  return { ok: true, next: `/admin/mfa${nextQuery(rawNext)}` };
 }
 
 export async function verifyAdminTotp(code: string): Promise<Result> {

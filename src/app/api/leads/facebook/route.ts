@@ -1,4 +1,6 @@
 import { connection } from "next/server";
+import { ipFromHeaders } from "@/lib/client-ip";
+import { readBodyLimited } from "@/lib/read-body";
 import { safeEqual } from "@/lib/crypto";
 import {
   fbIntegrations,
@@ -26,10 +28,7 @@ const MAX_LEADS_PER_DELIVERY = 50;
 type LeadgenValue = { leadgen_id?: unknown; page_id?: unknown; form_id?: unknown; ad_id?: unknown };
 type Payload = { object?: string; entry?: { id?: unknown; changes?: { field?: string; value?: LeadgenValue }[] }[] };
 
-function clientIp(request: Request) {
-  const h = request.headers;
-  return h.get("cf-connecting-ip") ?? h.get("x-forwarded-for")?.split(",")[0]?.trim() ?? h.get("x-real-ip") ?? null;
-}
+const clientIp = (request: Request) => ipFromHeaders(request.headers);
 
 const text = (body: string, status = 200) => new Response(body, { status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
 
@@ -56,10 +55,8 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const declared = Number(request.headers.get("content-length") ?? 0);
-  if (declared > MAX_BODY) return text("Too large", 413);
-  const raw = await request.text();
-  if (raw.length > MAX_BODY) return text("Too large", 413);
+  const raw = await readBodyLimited(request, MAX_BODY);
+  if (raw === null) return text("Too large", 413);
   const signature = request.headers.get("x-hub-signature-256");
   const ip = clientIp(request);
 

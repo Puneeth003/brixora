@@ -5,7 +5,7 @@ import { useState } from "react";
 import { verifyAdminTotp } from "../actions";
 
 /** Shows the enrolment QR on first use, then verifies a code to unlock the panel. */
-export function MfaForm({ setup }: { setup: { qr: string; secret: string } | null }) {
+export function MfaForm({ setup, next }: { setup: { qr: string; secret: string } | null; next?: string | null }) {
   const router = useRouter();
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -18,7 +18,8 @@ export function MfaForm({ setup }: { setup: { qr: string; secret: string } | nul
     const res = await verifyAdminTotp(code.trim()).catch(() => ({ ok: false as const, error: "Something went wrong. Please try again." }));
     setBusy(false);
     if (!res.ok) return setError(res.error);
-    router.replace("/admin");
+    // `next` was checked on the server (safeAdminNext): a same-site /admin page.
+    router.replace(next ?? "/admin");
     router.refresh();
   }
 

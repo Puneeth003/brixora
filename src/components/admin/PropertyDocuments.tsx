@@ -42,7 +42,7 @@ export function PropertyDocuments({
           <span className="rounded-lg bg-[var(--s-seg)] px-2 py-0.5 text-xs font-bold">{docs.length}</span>
           {pending > 0 && <span className="badge bg-amber-100 text-amber-800">{pending} to check</span>}
         </h2>
-        <p className="mt-1 text-xs text-[var(--s-muted)]">Private. Check each one against the originals at the site visit.</p>
+        <p className="mt-1 text-xs text-[var(--s-muted)]">Private. Check each one against the originals at the site audit.</p>
       </div>
       {docs.length === 0 ? (
         <p className="text-[var(--s-muted)]">The owner hasn&apos;t uploaded any documents. Check the originals at the visit.</p>

@@ -1,7 +1,7 @@
 import "server-only";
 import { cookies } from "next/headers";
 import type { Staff } from "./auth";
-import { DESK_COOKIE, isDesk, type Desk } from "./desks";
+import { DESK_COOKIE, type Desk } from "./desks";
 
 // Server side of desks.ts: which desk the signed-in staff member is looking at.
 
@@ -15,10 +15,14 @@ export function canSwitchDesk(staff: Pick<Staff, "role">) {
   return staff.role === "admin";
 }
 
-/** The admin desk switcher's choice from its cookie; null = all desks. */
+/**
+ * The admin desk switcher's choice from its cookie; null = all desks. The switch offers
+ * Sale, Rent and All only, so an old "buy" cookie (from before the Sale view covered
+ * buyers) counts as All, matching what the sidebar shows.
+ */
 export async function switcherDesk(): Promise<Desk | null> {
   const v = (await cookies()).get(DESK_COOKIE)?.value;
-  return isDesk(v) ? v : null;
+  return v === "sale" || v === "rent" ? v : null;
 }
 
 /**

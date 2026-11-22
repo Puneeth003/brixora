@@ -167,14 +167,16 @@ function DetailsForm({
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
             {images
               .filter((i) => i.is_visible)
-              .map((img) => {
+              .map((img, n) => {
                 const on = hide.includes(img.id);
                 return (
                   <button
                     type="button"
                     key={img.id}
+                    aria-label={`Photo ${n + 1}: ${on ? "marked for removal" : "remove"}`}
+                    aria-pressed={on}
                     onClick={() => setHide((h) => (on ? h.filter((x) => x !== img.id) : [...h, img.id]))}
-                    className={`relative aspect-square overflow-hidden rounded-lg ring-2 ${on ? "ring-red-500" : "ring-transparent"}`}
+                    className={`relative aspect-square overflow-hidden rounded-lg ring-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 ${on ? "ring-red-500" : "ring-transparent"}`}
                   >
                     <Image src={img.url} alt="" fill sizes="120px" className={`object-cover ${on ? "opacity-40" : ""}`} />
                     {on && <span className="absolute inset-0 grid place-items-center text-xs font-semibold text-red-700">Remove</span>}
@@ -185,18 +187,32 @@ function DetailsForm({
         </div>
       )}
       <div>
-        <label className="label" htmlFor="d-photos">
-          Add photos
-        </label>
-        <input
-          id="d-photos"
-          type="file"
-          accept="image/*"
-          multiple
-          onChange={(e) => setFiles(Array.from(e.target.files ?? []).slice(0, PHOTO_LIMITS.max))}
-          className="block text-sm"
-        />
-        {files.length > 0 && <p className="mt-1 text-xs text-zinc-500">{files.length} photo(s) selected</p>}
+        <span className="label">Add photos</span>
+        {/* A styled button in front of a hidden file input, not the browser's own chooser. */}
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="btn-secondary cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500 has-[:focus-visible]:ring-offset-2">
+            {files.length ? "Choose different photos" : "Choose photos"}
+            <input
+              id="d-photos"
+              type="file"
+              accept="image/*"
+              multiple
+              onChange={(e) => {
+                setFiles(Array.from(e.target.files ?? []).slice(0, PHOTO_LIMITS.max));
+                e.target.value = "";
+              }}
+              className="sr-only"
+            />
+          </label>
+          <span className="text-sm text-zinc-500" aria-live="polite">
+            {files.length ? `${files.length} ${files.length === 1 ? "photo" : "photos"} selected` : "No photos chosen"}
+          </span>
+          {files.length > 0 && (
+            <button type="button" onClick={() => setFiles([])} className="text-sm text-red-600 hover:underline">
+              Clear
+            </button>
+          )}
+        </div>
       </div>
       <div>
         <label className="label" htmlFor="d-note">

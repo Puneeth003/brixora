@@ -76,6 +76,10 @@ export function Dropdown({
   const matched = options.find((o) => o.value === value);
   const selected = matched ?? (placeholder ? undefined : options[0]);
   const submitted = selected?.value ?? "";
+  // Screen readers follow the highlighted option through aria-activedescendant (focus stays
+  // on the trigger or the search box), so arrow keys announce each option.
+  const optionId = (i: number) => `${id}-opt-${i}`;
+  const activeDescendant = open && filtered[active] ? optionId(active) : undefined;
 
   // form.reset() puts an uncontrolled dropdown back to its default, like a native <select>.
   useEffect(() => {
@@ -188,9 +192,11 @@ export function Dropdown({
         data-trigger
         disabled={disabled}
         onClick={() => (open ? setOpen(false) : openMenu())}
+        role="combobox"
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={`${id}-list`}
+        aria-activedescendant={searchable ? undefined : activeDescendant}
         aria-label={`${label}: ${selected?.label ?? placeholder ?? ""}`}
         className={
           variant === "field"
@@ -239,6 +245,11 @@ export function Dropdown({
                 }}
                 placeholder={searchPlaceholder}
                 aria-label={searchPlaceholder}
+                role="combobox"
+                aria-expanded
+                aria-controls={`${id}-list`}
+                aria-autocomplete="list"
+                aria-activedescendant={activeDescendant}
                 className="w-full rounded-md bg-zinc-50 px-3 py-2 text-sm outline-none placeholder:text-zinc-400 focus:bg-zinc-100"
               />
             </div>
@@ -256,6 +267,7 @@ export function Dropdown({
                   </li>
                 )}
                 <li
+                  id={optionId(i)}
                   role="option"
                   aria-selected={isSelected}
                   aria-disabled={o.disabled || undefined}

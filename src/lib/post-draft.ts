@@ -8,6 +8,8 @@
 // Client-side only: call these from effects or event handlers.
 
 const KEY = "brixora.post-draft.v1";
+/** The server-side draft an earlier submit attempt created, so a retry after a reload reuses it. */
+const SERVER_KEY = "brixora.post-draft.server.v1";
 const DB_NAME = "brixora-post-draft";
 const STORE = "photos";
 
@@ -36,9 +38,30 @@ export function saveDraft<F>(form: F, step: number, name: string) {
   }
 }
 
+/** What an earlier submit attempt already sent: the draft, and which photos/documents (by id, in order). */
+export type ServerDraft = { id: string; ref: string; photoIds: string[]; docIds: string[] };
+
+export function loadServerDraft(): ServerDraft | null {
+  try {
+    const d = JSON.parse(localStorage.getItem(SERVER_KEY) || "null") as ServerDraft | null;
+    if (!d || typeof d.id !== "string" || !Array.isArray(d.photoIds) || !Array.isArray(d.docIds)) return null;
+    return d;
+  } catch {
+    return null;
+  }
+}
+
+export function saveServerDraft(d: ServerDraft | null) {
+  try {
+    if (d) localStorage.setItem(SERVER_KEY, JSON.stringify(d));
+    else localStorage.removeItem(SERVER_KEY);
+  } catch {}
+}
+
 export async function clearDraft() {
   try {
     localStorage.removeItem(KEY);
+    localStorage.removeItem(SERVER_KEY);
   } catch {}
   try {
     const db = await openDb();

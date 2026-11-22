@@ -1,7 +1,8 @@
 import "server-only";
 import { db, likeEscape } from "@/lib/db";
 import { ACTION_FILTERS, ADMIN_ENTITIES, BURST_VERBS, summariseDiff, type DiffFormat, type Kind } from "@/lib/activity-feed";
-import { ACTIVITY_TYPES, WON_BODY_LIKE, label } from "@/lib/crm-constants";
+import { ACTIVITY_TYPES, label } from "@/lib/crm-constants";
+import { CHANGED_LEAD, STAGE_CHANGES_FROM, closedWhere, countWon } from "@/lib/lead-wins";
 import { formatPrice } from "@/lib/format";
 import type { ClientActivityType } from "@/lib/types";
 
@@ -28,13 +29,11 @@ const STAFF = "('admin', 'agent')";
 const ADMIN_ENTITY_LIST = `(${ADMIN_ENTITIES.map((e) => `'${e}'`).join(", ")})`;
 /** Logged client contacts that count towards "Top performers". */
 export const CONTACT_TYPES = ["call", "meeting", "site_visit", "whatsapp", "email"] as const;
-/** Status-change bodies look like "Negotiation → Won". */
-export const WON_LIKE = WON_BODY_LIKE;
 /**
- * One win per client. A deleted client's entries have no client_id left (migration 007),
- * so each of those counts on its own.
+ * Timeline entries of leads in Trash stay out of the feed and the figures. Entries of a
+ * lead deleted forever (client_id NULL, migration 007) stay: c is NULL for those.
  */
-const WON_CLIENT = "COALESCE(ca.client_id, ca.id)";
+const NOT_IN_TRASH = "c.deleted_at IS NULL";
 
 /**
  * The merged feed as one UNION ALL query with a common column set. Both halves take
@@ -57,7 +56,7 @@ export type FeedOpts = {
 };
 
 export function feedQuery(opts: FeedOpts) {
-  const crmWhere: string[] = [];
+  const crmWhere: string[] = [NOT_IN_TRASH];
   const logWhere: string[] = ["al.action <> 'enquiry_received'"]; // already in the CRM feed as a website enquiry
   const crmParams: unknown[] = [];
   const logParams: unknown[] = [];
@@ -153,29 +152,29 @@ export function activeStaffSince(since: string) {
 
 export type Performer = { id: string; name: string | null; email: string | null; touches: number; won: number };
 
+/** Contacts logged and wins (stage history, by who moved the lead: lead-wins.ts) since `since`. */
 export function topPerformers(since: string) {
+  const won = closedWhere("won", { from: new Date(since) });
   return db.all<Performer>(
-    `SELECT u.id, u.name, u.email,
-        SUM(ca.type IN (?)) AS touches,
-        COUNT(DISTINCT CASE WHEN ca.type = 'status' AND ca.body LIKE ? THEN ${WON_CLIENT} END) AS won
-       FROM client_activities ca
-       JOIN users u ON u.id = ca.actor_id AND u.role IN ${STAFF}
-      WHERE ca.created_at >= ?
-      GROUP BY u.id, u.name, u.email
-     HAVING touches > 0 OR won > 0
+    `SELECT u.id, u.name, u.email, COALESCE(t.touches, 0) AS touches, COALESCE(w.won, 0) AS won
+       FROM users u
+       LEFT JOIN (SELECT ca.actor_id, COUNT(*) AS touches
+                    FROM client_activities ca LEFT JOIN clients c ON c.id = ca.client_id
+                   WHERE ca.type IN (?) AND ca.created_at >= ? AND ${NOT_IN_TRASH}
+                   GROUP BY ca.actor_id) t ON t.actor_id = u.id
+       LEFT JOIN (SELECT sc.changed_by, COUNT(DISTINCT ${CHANGED_LEAD}) AS won
+                    FROM ${STAGE_CHANGES_FROM} WHERE ${won.sql}
+                   GROUP BY sc.changed_by) w ON w.changed_by = u.id
+      WHERE u.role IN ${STAFF} AND (t.touches > 0 OR w.won > 0)
       ORDER BY touches DESC, won DESC, u.name
       LIMIT 10`,
-    [CONTACT_TYPES, WON_LIKE, since],
+    [CONTACT_TYPES, since, ...won.values],
   );
 }
 
-/** Clients moved to "won" since `since`, by everyone or by one staff member. */
+/** Leads moved to "won" since `since` (stage history), by everyone or by one staff member. */
 export function wonSince(since: string, userId?: string) {
-  return db.count(
-    `SELECT COUNT(DISTINCT ${WON_CLIENT}) FROM client_activities ca
-      WHERE ca.type = 'status' AND ca.body LIKE ? AND ca.created_at >= ?${userId ? " AND ca.actor_id = ?" : ""}`,
-    userId ? [WON_LIKE, since, userId] : [WON_LIKE, since],
-  );
+  return countWon({ from: new Date(since), where: userId ? { sql: "sc.changed_by = ?", values: [userId] } : undefined });
 }
 
 export type AgentStats = {
@@ -192,9 +191,13 @@ export type AgentStats = {
 /** One staff member's figures for the performance panel. */
 export async function agentStats(userId: string, since: string): Promise<AgentStats> {
   const [types, won, openClients, listingActions, last] = await Promise.all([
-    db.all<{ type: string; n: number }>("SELECT type, COUNT(*) AS n FROM client_activities WHERE actor_id = ? AND created_at >= ? GROUP BY type", [userId, since]),
+    db.all<{ type: string; n: number }>(
+      `SELECT ca.type, COUNT(*) AS n FROM client_activities ca LEFT JOIN clients c ON c.id = ca.client_id
+        WHERE ca.actor_id = ? AND ca.created_at >= ? AND ${NOT_IN_TRASH} GROUP BY ca.type`,
+      [userId, since],
+    ),
     wonSince(since, userId),
-    db.count("SELECT COUNT(*) FROM clients WHERE assigned_to = ? AND status NOT IN ('won', 'lost')", [userId]),
+    db.count("SELECT COUNT(*) FROM clients WHERE assigned_to = ? AND status NOT IN ('won', 'lost') AND deleted_at IS NULL", [userId]),
     db.count(`SELECT COUNT(*) FROM activity_log WHERE actor_id = ? AND created_at >= ? AND entity_type NOT IN ${ADMIN_ENTITY_LIST}`, [userId, since]),
     db.one<{ at: string | null }>(
       `SELECT MAX(x.created_at) AS at FROM (
@@ -260,17 +263,18 @@ const LOG_VERBS: Record<string, string> = {
   photo_shown: "unhid a photo on",
   photo_cover_set: "changed the cover photo of",
   retried: "retried",
-  verification_scheduled: "scheduled a site visit for",
-  verification_rescheduled: "rescheduled the site visit for",
-  verification_cancelled: "cancelled the site visit for",
-  verified_on_site: "completed the site visit and verified",
-  verification_issues: "found issues on the site visit for",
+  verification_scheduled: "scheduled a site audit for",
+  verification_rescheduled: "rescheduled the site audit for",
+  verification_cancelled: "cancelled the site audit for",
+  verified_on_site: "completed the site audit and verified",
+  verification_issues: "found issues on the site audit for",
   archived: "archived",
+  change_requests_closed: "closed the open change requests on",
   restored: "restored",
   sold: "confirmed the sale of",
   removed_from_website: "took down",
   review_reopened: "reopened the review of",
-  verification_outdated: "made the site verification out of date for",
+  verification_outdated: "made the site audit out of date for",
   withdrawn_by_owner: "withdrew",
   document_uploaded: "added a document to",
   document_removed: "removed a document from",

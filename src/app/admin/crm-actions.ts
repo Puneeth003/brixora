@@ -30,6 +30,8 @@ const optNum = (v: FormDataEntryValue | null) => {
   return Number.isFinite(n) && n > 0 ? Math.round(n) : null;
 };
 const isUuid = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
+/** What an agent is told when a phone number is already on any lead (never whose). */
+const DUP_NEUTRAL = "This number is already a lead; ask an admin.";
 
 /** Only active admin/agent ids may be assigned (never a channel partner). */
 async function validStaffId(id: string | null, kind: "assignee" | "broker") {
@@ -118,7 +120,7 @@ export async function saveClient(_prev: ActionState, formData: FormData): Promis
 
   if (id && before) {
     const dup = await db.one<{ id: string }>("SELECT id FROM clients WHERE phone = ? AND id <> ?", [phone, id]);
-    if (dup) return { ok: false, error: "Another client already has this phone number." };
+    if (dup) return { ok: false, error: staff.role === "admin" ? "Another client already has this phone number." : DUP_NEUTRAL };
     // A desk change can leave the lead on a stage the new desk doesn't have: back to "new".
     const newDesk = clientDesk({ desk: formData.has("desk") ? desk : before.desk, type: fields.type, listing_type: fields.listing_type });
     const stageOk = findStage(await stagesFor(newDesk), before.status);
@@ -140,13 +142,12 @@ export async function saveClient(_prev: ActionState, formData: FormData): Promis
     return { ok: true, message: "Saved." };
   }
 
-  const dup = await db.one<{ id: string; assigned_to: string | null; deleted_at: string | null }>("SELECT id, assigned_to, deleted_at FROM clients WHERE phone = ?", [phone]);
-  if (dup?.deleted_at) {
-    return { ok: false, error: staff.role === "admin" ? "A client with this phone number is in Trash. Restore it from Trash." : "This number belongs to a deleted client. Ask an admin to restore it." };
-  }
+  const dup = await db.one<{ id: string; deleted_at: string | null }>("SELECT id, deleted_at FROM clients WHERE phone = ?", [phone]);
   if (dup) {
-    const visible = staff.role === "admin" || dup.assigned_to === staff.userId;
-    return { ok: false, error: visible ? "A client with this phone number already exists." : "This client is already handled by another agent. Ask an admin." };
+    // Agents get one neutral answer, so the form can't tell them whose lead a number is
+    // (or that it is in Trash). Admins see everything anyway.
+    if (staff.role !== "admin") return { ok: false, error: DUP_NEUTRAL };
+    return { ok: false, error: dup.deleted_at ? "A client with this phone number is in Trash. Restore it from Trash." : "A client with this phone number already exists." };
   }
   const newId = uuid();
   await db.insert("clients", { id: newId, ...row, status: "new", assigned_to: assignee, created_by: staff.userId });

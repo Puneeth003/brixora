@@ -15,7 +15,7 @@ import { DOCUMENT_ROW_SELECT, PropertyDocuments, type DocumentRow } from "@/comp
 import { PIN_MISMATCH_M, distanceMetres, mapsLink } from "@/lib/geo";
 import { VisitForm } from "./VisitForm";
 
-export const metadata: Metadata = { title: "Site visit" };
+export const metadata: Metadata = { title: "Site audit" };
 
 type Visit = SiteVerification & {
   reference_no: string;
@@ -254,7 +254,7 @@ export default async function SiteVisitPage({ params }: PageProps<"/admin/verifi
             <section className="card space-y-2 p-5 sm:p-6 text-sm">
               <p className="text-lg font-extrabold tracking-tight">Assigned to {visit.assignee_name ?? "someone else"}</p>
               <p className="text-[var(--s-text-2)]">
-                Only the person assigned to this visit can complete it. To do it yourself, reassign it from the listing&apos;s On-site verification panel.
+                Only the person assigned to this visit can complete it. To do it yourself, reassign it from the listing&apos;s Site audit panel.
               </p>
               {photoGrid}
             </section>

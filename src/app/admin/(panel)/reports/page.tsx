@@ -2,12 +2,14 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { CLIENT_SOURCES, CLIENT_STATUSES, label } from "@/lib/crm-constants";
+import { allSources, sourceLabel } from "@/lib/lead-sources";
+import { openStages, stagesForView } from "@/lib/lead-stages";
+import { CHANGE_AGENT, closedBy, countClosed } from "@/lib/lead-wins";
 import { fromNow } from "@/lib/time";
 import { PageHeader, StatCard, Table, Tabs } from "@/components/admin/ui";
 import { PropertyStatusBadge } from "@/components/StatusBadge";
 import { CommissionReport } from "@/components/deals/CommissionReport";
-import type { ClientSource, ClientStatus, Property } from "@/lib/types";
+import type { Property } from "@/lib/types";
 
 export const metadata = { title: "Reports" };
 
@@ -67,28 +69,35 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/re
   const since = fromNow(-days * 86_400_000);
   const periodLabel = PERIODS.find((p) => p.days === days)!.label;
 
-  type AgentRow = { id: string; name: string | null; email: string | null; role: string; assigned: number; activities: number; won: number; open_now: number };
+  type AgentRow = { id: string; name: string | null; email: string | null; role: string; assigned: number; activities: number; open_now: number };
   type ListingRow = Pick<Property, "id" | "reference_no" | "title"> & { n: number };
 
-  const [newClients, enquiries, won, lost, submitted, approved, bySource, pipeline, agents, localities, byStatus, topListings] = await Promise.all([
-    db.count("SELECT COUNT(*) FROM clients WHERE created_at >= ?", [since]),
+  // Leads in Trash never count (deleted_at). Won / lost come from the stage history
+  // (lead-wins.ts), the same count as the Dashboard, Workload and Sales dashboard.
+  const [stages, sources, newClients, enquiries, won, lost, wonBy, submitted, approved, bySource, pipeline, agents, localities, byStatus, topListings] = await Promise.all([
+    stagesForView(null),
+    allSources(),
+    db.count("SELECT COUNT(*) FROM clients WHERE created_at >= ? AND deleted_at IS NULL", [since]),
     db.count("SELECT COUNT(*) FROM enquiries WHERE created_at >= ?", [since]),
-    db.count("SELECT COUNT(*) FROM clients WHERE status = 'won' AND updated_at >= ?", [since]),
-    db.count("SELECT COUNT(*) FROM clients WHERE status = 'lost' AND updated_at >= ?", [since]),
+    countClosed("won", { from: since }),
+    countClosed("lost", { from: since }),
+    closedBy("won", CHANGE_AGENT, { from: since }),
     db.count("SELECT COUNT(*) FROM properties WHERE submitted_at >= ?", [since]),
     db.count("SELECT COUNT(*) FROM properties WHERE approved_at >= ?", [since]),
-    db.all<{ source: ClientSource; n: number }>("SELECT source, COUNT(*) AS n FROM clients WHERE created_at >= ? GROUP BY source", [since]),
-    db.all<{ status: ClientStatus; n: number }>("SELECT status, COUNT(*) AS n FROM clients WHERE status NOT IN ('won', 'lost') GROUP BY status"),
+    db.all<{ source: string; n: number }>("SELECT source, COUNT(*) AS n FROM clients WHERE created_at >= ? AND deleted_at IS NULL GROUP BY source", [since]),
+    db.all<{ status: string; n: number }>(
+      "SELECT status, COUNT(*) AS n FROM clients WHERE status NOT IN ('won', 'lost') AND deleted_at IS NULL GROUP BY status",
+    ),
     db.all<AgentRow>(
       `SELECT u.id, u.name, u.email, u.role,
-         (SELECT COUNT(*) FROM clients c WHERE c.assigned_to = u.id AND c.created_at >= ?) AS assigned,
-         (SELECT COUNT(*) FROM client_activities a WHERE a.actor_id = u.id AND a.created_at >= ? AND a.type IN (?)) AS activities,
-         (SELECT COUNT(*) FROM clients c WHERE c.assigned_to = u.id AND c.status = 'won' AND c.updated_at >= ?) AS won,
-         (SELECT COUNT(*) FROM clients c WHERE c.assigned_to = u.id AND c.status NOT IN ('won', 'lost')) AS open_now
+         (SELECT COUNT(*) FROM clients c WHERE c.assigned_to = u.id AND c.created_at >= ? AND c.deleted_at IS NULL) AS assigned,
+         (SELECT COUNT(*) FROM client_activities a LEFT JOIN clients c ON c.id = a.client_id
+           WHERE a.actor_id = u.id AND a.created_at >= ? AND a.type IN (?) AND c.deleted_at IS NULL) AS activities,
+         (SELECT COUNT(*) FROM clients c WHERE c.assigned_to = u.id AND c.status NOT IN ('won', 'lost') AND c.deleted_at IS NULL) AS open_now
        FROM users u
        WHERE u.role IN ('admin', 'agent') AND u.is_active = 1 AND (u.agent_type IS NULL OR u.agent_type <> 'broker')
        ORDER BY u.role = 'admin', u.name`,
-      [since, since, LOGGED_TYPES, since],
+      [since, since, LOGGED_TYPES],
     ),
     db.all<{ locality: string; n: number }>(
       `SELECT p.locality, COUNT(*) AS n FROM enquiries e JOIN properties p ON p.id = e.property_id
@@ -108,18 +117,20 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/re
   const closed = won + lost;
   const conversion = closed ? `${Math.round((won / closed) * 100)}%` : "—";
 
-  const sourceCounts = new Map(bySource.map((r) => [r.source, r.n]));
-  const sourceBars: Bar[] = CLIENT_SOURCES.map((s) => ({ key: s.value, label: label(CLIENT_SOURCES, s.value), value: sourceCounts.get(s.value) ?? 0 }))
+  // Sources and stages from Settings (custom ones included); every source key that has leads shows.
+  const sourceBars: Bar[] = bySource
+    .map((r) => ({ key: String(r.source), label: sourceLabel(sources, String(r.source)), value: Number(r.n) || 0 }))
     .filter((b) => b.value > 0)
-    .sort((a, b) => b.value - a.value);
+    .sort((a, b) => b.value - a.value || a.label.localeCompare(b.label));
 
-  const pipelineCounts = new Map(pipeline.map((r) => [r.status, r.n]));
-  const pipelineBars: Bar[] = CLIENT_STATUSES.filter((s) => s.value !== "won" && s.value !== "lost").map((s) => ({
-    key: s.value,
-    label: s.label,
-    value: pipelineCounts.get(s.value) ?? 0,
-    href: `/admin/clients?tab=${s.value}`,
-  }));
+  const pipelineCounts = new Map(pipeline.map((r) => [String(r.status), Number(r.n) || 0]));
+  const pipelineBars: Bar[] = openStages(stages).map((s) => {
+    const value = pipelineCounts.get(s.key) ?? 0;
+    pipelineCounts.delete(s.key);
+    return { key: s.key, label: s.label, value, href: `/admin/clients?tab=${encodeURIComponent(s.key)}` };
+  });
+  const otherOpen = [...pipelineCounts.values()].reduce((a, b) => a + b, 0);
+  if (otherOpen > 0) pipelineBars.push({ key: "__other", label: "Other", value: otherOpen });
 
   const localityBars: Bar[] = localities.map((r) => ({ key: r.locality, label: r.locality, value: r.n }));
 
@@ -152,7 +163,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/re
         <section className="xl:col-span-2">
           <h2 className="mb-1 text-lg font-extrabold tracking-tight text-[var(--s-text)]">Agent performance</h2>
           <p className="mb-4 text-[13px] text-[var(--s-muted)]">
-            Activities count calls, WhatsApp, email, meetings and site visits logged. Won counts clients closed in this period.
+            Activities count calls, WhatsApp, email, meetings and site visits logged. Won counts leads moved to the won stage in this period.
           </p>
           <Table>
             <thead>
@@ -180,7 +191,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/re
                   </td>
                   <td className="text-right tabular-nums">{a.assigned}</td>
                   <td className="text-right tabular-nums">{a.activities}</td>
-                  <td className="text-right font-bold tabular-nums">{a.won}</td>
+                  <td className="text-right font-bold tabular-nums">{wonBy.get(a.id) ?? 0}</td>
                   <td className="text-right tabular-nums">{a.open_now}</td>
                 </tr>
               ))}

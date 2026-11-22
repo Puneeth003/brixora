@@ -13,6 +13,14 @@ export function startOfTodayIstIso() {
   return new Date(ist.getTime() - IST_OFFSET_MS).toISOString();
 }
 
+/**
+ * End of today in India (midnight tonight), as a Date. "Follow-up due" everywhere means
+ * next_follow_up before this: overdue ones and the rest of today.
+ */
+export function endOfTodayIst() {
+  return new Date(new Date(startOfTodayIstIso()).getTime() + 86_400_000);
+}
+
 /** ISO timestamp → value for <input type="datetime-local">, in India time. */
 export function istInputValue(iso: string | null | undefined) {
   if (!iso) return "";

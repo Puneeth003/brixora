@@ -13,8 +13,8 @@ import { parseVisitRequest, withVisitRequest } from "@/lib/visit-request";
 import type { ActionState } from "@/lib/types";
 
 // Public actions on a shortlist page (/s/<token>). The token is the only credential, so
-// each action re-reads the shortlist, refuses ended links and only accepts listings that
-// are on it and still live (public_properties).
+// each action re-reads the shortlist, refuses ended links (expired, or the lead is in
+// Trash) and only accepts listings that are on it and still live (public_properties).
 
 const isUuid = (s: string) => /^[0-9a-f-]{36}$/i.test(s);
 
@@ -25,7 +25,7 @@ async function liveShortlist(token: string) {
   return db.one<LiveShortlist>(
     `SELECT s.id, s.client_id, s.title, c.name AS client_name, c.phone AS client_phone
        FROM lead_shortlists s JOIN clients c ON c.id = s.client_id
-      WHERE s.token = ? AND (s.expires_at IS NULL OR s.expires_at > UTC_TIMESTAMP(3))`,
+      WHERE s.token = ? AND (s.expires_at IS NULL OR s.expires_at > UTC_TIMESTAMP(3)) AND c.deleted_at IS NULL`,
     [token],
   );
 }
