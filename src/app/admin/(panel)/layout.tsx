@@ -46,12 +46,13 @@ async function Shell({ children }: { children: React.ReactNode }) {
           "SELECT SUM(listing_type = 'sale') AS sale, SUM(listing_type = 'rent') AS rent FROM properties WHERE status IN ('pending', 'under_review')",
         )
       : null,
+    // Per listing type, so the sidebar's Sale / Rent tab can show its own count.
     isAdmin
-      ? db.count(
-          `SELECT COUNT(*) FROM change_requests r JOIN properties p ON p.id = r.property_id WHERE r.status = 'pending' AND r.submitted = 1 AND ${ownerSide.sql}`,
-          ownerSide.values,
+      ? db.one<{ sale: number | null; rent: number | null }>(
+          `SELECT SUM(p.listing_type = 'sale') AS sale, SUM(p.listing_type = 'rent') AS rent
+             FROM change_requests r JOIN properties p ON p.id = r.property_id WHERE r.status = 'pending' AND r.submitted = 1`,
         )
-      : 0,
+      : null,
     isAdmin ? db.count("SELECT COUNT(*) FROM messages WHERE status = 'failed'") : 0,
     partner
       ? 0
@@ -116,7 +117,8 @@ async function Shell({ children }: { children: React.ReactNode }) {
         counts={{
           saleSubmissions: Number(submissions?.sale ?? 0),
           rentSubmissions: Number(submissions?.rent ?? 0),
-          requests,
+          saleRequests: Number(requests?.sale ?? 0),
+          rentRequests: Number(requests?.rent ?? 0),
           failed,
           followUps,
           unread,

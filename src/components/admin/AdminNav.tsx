@@ -9,7 +9,8 @@ import { deskLabel, type Desk } from "@/lib/desks";
 type Counts = {
   saleSubmissions: number;
   rentSubmissions: number;
-  requests: number;
+  saleRequests: number;
+  rentRequests: number;
   failed: number;
   followUps: number;
   unread: number;
@@ -75,14 +76,16 @@ function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Sec
       { title: "More", collapsible: true, items: [visits, { href: "/admin/settings", label: "Settings", icon: "settings" }] },
     ];
   }
-  const submissions = desk === "sale" ? counts.saleSubmissions : desk === "rent" ? counts.rentSubmissions : counts.saleSubmissions + counts.rentSubmissions;
+  // Counts for the tab: sale, rent, or both.
+  const forTab = (sale: number, rent: number) => (desk === "sale" ? sale : desk === "rent" ? rent : sale + rent);
   return [
     { items: [{ href: "/admin", label: "Dashboard", icon: "dashboard" }] },
     {
       title: desk === "sale" ? "For sale" : desk === "rent" ? "For rent" : "Listings",
       items: [
         { href: "/admin/listings", label: "Listings", icon: "listings" },
-        { href: "/admin/submissions", label: "New submissions", icon: "submissions", count: submissions, tone: "warn" },
+        { href: "/admin/submissions", label: "New submissions", icon: "submissions", count: forTab(counts.saleSubmissions, counts.rentSubmissions), tone: "warn" },
+        { href: "/admin/requests", label: "Change requests", icon: "requests", count: forTab(counts.saleRequests, counts.rentRequests), tone: "warn" },
       ],
     },
     {
@@ -96,7 +99,6 @@ function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Sec
       collapsible: true,
       items: [
         visits,
-        { href: "/admin/requests", label: "Change requests", icon: "requests", count: counts.requests, tone: "warn" },
         { href: "/admin/deals", label: "Deals", icon: "deals" },
         { href: "/admin/partners", label: "Partners", icon: "partners" },
         { href: "/admin/insights/listings", label: "Hot & cold", icon: "insights" },
