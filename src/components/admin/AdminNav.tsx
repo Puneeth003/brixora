@@ -224,7 +224,7 @@ function NavSection({ s, onNavigate }: { s: Section; onNavigate?: () => void }) 
 
 function NavList({ sections, onNavigate }: { sections: Section[]; onNavigate?: () => void }) {
   return (
-    <nav className="space-y-3.5">
+    <nav className="space-y-2.5">
       {sections.map((s, i) => (
         <NavSection key={i} s={s} onNavigate={onNavigate} />
       ))}
@@ -296,7 +296,7 @@ function Brand({ nav, brandName }: { nav: NavContext; brandName: string }) {
   return (
     <Link href="/admin" className="block px-2" aria-label={`${brandName} admin home`}>
       {/* The public header's artwork (green and gold, with the tagline) for light backgrounds. */}
-      <Image src="/brand/logo-light.svg" alt={brandName} width={1014} height={248} unoptimized loading="eager" className="h-[42px] w-auto" />
+      <Image src="/brand/logo-light.svg" alt={brandName} width={1014} height={248} unoptimized loading="eager" className="h-[36px] w-auto" />
       {workspace && <span className="mt-1.5 block text-[11px] font-bold tracking-wider text-[var(--s-muted)] uppercase">{workspace} workspace</span>}
     </Link>
   );
@@ -333,14 +333,14 @@ export function AdminSidebar({
   return (
     <>
       <aside className="admin-side sticky top-0 hidden h-dvh w-[264px] shrink-0 flex-col md:flex">
-        <div className="px-4 pt-5 pb-4">
+        <div className="px-4 pt-4 pb-3">
           <Brand nav={nav} brandName={brandName} />
         </div>
         {tabs()}
         <div className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3 transition-opacity ${pending ? "opacity-60" : ""}`} aria-busy={pending}>
           <NavList sections={sections} />
         </div>
-        <div className="px-3 pt-2 pb-3">{footer}</div>
+        <div className="px-3 pt-1.5 pb-2.5">{footer}</div>
       </aside>
 
       <div className="fixed top-3 left-3 z-30 md:hidden">
@@ -361,7 +361,7 @@ export function AdminSidebar({
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3">
               <NavList sections={sections} onNavigate={() => setOpen(false)} />
             </div>
-            <div className="px-3 pt-2 pb-3">{footer}</div>
+            <div className="px-3 pt-1.5 pb-2.5">{footer}</div>
           </aside>
         </div>
       )}
@@ -401,7 +401,7 @@ export function UserCard({ name, email, role, signOut }: { name: string; email: 
         </div>
       )}
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="admin-user-card">
-        <span className="relative flex size-10 shrink-0 items-center justify-center rounded-full bg-[var(--brand-deep)] text-[13px] font-extrabold text-white">
+        <span className="relative flex size-8 shrink-0 items-center justify-center rounded-full bg-[var(--brand-deep)] text-[13px] font-extrabold text-white">
           {initials}
           <span className="absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-white bg-emerald-500" aria-hidden />
         </span>
