@@ -332,7 +332,7 @@ export function AdminSidebar({
 
   return (
     <>
-      <aside className="admin-side sticky top-0 hidden h-dvh w-[264px] shrink-0 flex-col md:flex">
+      <aside className="admin-side sticky top-0 hidden h-dvh w-[232px] shrink-0 flex-col md:flex">
         <div className="px-4 pt-4 pb-3">
           <Brand nav={nav} brandName={brandName} />
         </div>
