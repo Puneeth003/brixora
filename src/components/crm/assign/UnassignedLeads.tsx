@@ -25,19 +25,31 @@ function waited(ms: number) {
   return `${Math.floor(h / 24)}d`;
 }
 
-export async function UnassignedLeads({ staff, desk }: { staff: Staff; desk: Desk | null }) {
+function unassignedBase(desk: Desk | null) {
+  const filter = clientDeskFilter(desk, "c");
+  return { sql: `FROM clients c WHERE c.assigned_to IS NULL AND c.status NOT IN ('won', 'lost') AND c.deleted_at IS NULL AND ${filter.sql}`, values: filter.values };
+}
+
+/** Open leads with no agent (the Leads page's "Unassigned" button). Admins only; 0 for others. */
+export async function unassignedCount(staff: Staff, desk: Desk | null) {
+  if (staff.role !== "admin") return 0;
+  const base = unassignedBase(desk);
+  return db.count(`SELECT COUNT(*) ${base.sql}`, base.values);
+}
+
+/** The unassigned leads queue. `inPopup`: shown inside the Leads page's popup, without its own card. */
+export async function UnassignedLeads({ staff, desk, inPopup = false }: { staff: Staff; desk: Desk | null; inPopup?: boolean }) {
   if (staff.role !== "admin") return null;
   await connection();
-  const filter = clientDeskFilter(desk, "c");
-  const base = `FROM clients c WHERE c.assigned_to IS NULL AND c.status NOT IN ('won', 'lost') AND c.deleted_at IS NULL AND ${filter.sql}`;
-  const total = await db.count(`SELECT COUNT(*) ${base}`, filter.values);
-  if (!total) return null;
+  const { sql: base, values } = unassignedBase(desk);
+  const total = await db.count(`SELECT COUNT(*) ${base}`, values);
+  if (!total) return inPopup ? <p className="py-6 text-center text-sm text-[var(--s-muted)]">Every open lead has an agent. Nothing to assign.</p> : null;
 
   const [rows, people, autoOn] = await Promise.all([
     db.all<Row>(
       `SELECT c.id, c.name, c.phone, c.type, c.desk, c.listing_type, c.bedrooms, c.budget_min, c.budget_max, c.localities, c.created_at, c.broker_id ${base}
         ORDER BY c.created_at ASC LIMIT ${SHOW}`,
-      filter.values,
+      values,
     ),
     // Who can take a lead: in-house agents and admins (never channel partners or auditors).
     db.all<{ id: string; name: string | null; email: string | null; role: string; desk: Desk | null }>(
@@ -64,7 +76,7 @@ export async function UnassignedLeads({ staff, desk }: { staff: Staff; desk: Des
       : "These leads arrived before anyone could take them. Try the round-robin again, or assign by hand.";
 
   return (
-    <section className="card mb-5 border border-amber-200 p-4 sm:p-5" aria-labelledby="unassigned-leads-heading">
+    <section className={inPopup ? "" : "card mb-5 border border-amber-200 p-4 sm:p-5"} aria-labelledby="unassigned-leads-heading">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 id="unassigned-leads-heading" className="flex items-center gap-2 text-base font-extrabold text-[var(--s-text)]">

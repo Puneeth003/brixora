@@ -19,7 +19,7 @@ import { allTags, tagsForClients } from "@/lib/lead-tags";
 import { LEAD_FLAGS, TEMPERATURES, tagColor } from "@/lib/lead-tags-shared";
 import { fieldsFor } from "@/lib/lead-fields";
 import { LeadQuickMenu } from "@/components/crm/lead-flags/LeadFlagControls";
-import { UnassignedLeads } from "@/components/crm/assign/UnassignedLeads";
+import { UnassignedLeads, unassignedCount } from "@/components/crm/assign/UnassignedLeads";
 import { CallbackTimer } from "@/components/crm/assign/CallbackTimer";
 import { LeadsBoard } from "@/components/crm/board/LeadsBoard";
 import { BulkSelection, RowSelect, SelectAll } from "@/components/crm/bulk/BulkSelection";
@@ -157,6 +157,7 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
   const exportSearch = clientListSearch({ ...params, view: "list" });
   const agentOptions = staffList.filter((s) => s.agent_type !== "broker").map((s) => ({ value: String(s.id), label: s.name ?? s.email ?? "" }));
   const trashed = isAdmin ? await db.count("SELECT COUNT(*) FROM clients WHERE deleted_at IS NOT NULL").catch(() => 0) : 0;
+  const unassigned = await unassignedCount(staff, desk).catch(() => 0);
 
   const selects: FilterSelect[] = [
     {
@@ -236,6 +237,25 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
                 </Suspense>
               </LeadModal>
             )}
+            {isAdmin && (
+              <LeadModal
+                title="Unassigned leads"
+                subtitle="Open leads with no agent. Assign them by hand or run the round-robin again."
+                trigger={
+                  <>
+                    <IconUser /> Unassigned
+                    <span className="crm-tb-count tabular-nums">{unassigned}</span>
+                  </>
+                }
+                triggerClassName={`crm-tb-btn${unassigned > 0 ? " crm-tb-warn" : ""}`}
+                wide
+                refreshOnClose
+              >
+                <Suspense fallback={<div className="dw-skel h-64" />}>
+                  <UnassignedLeads staff={staff} desk={desk} inPopup />
+                </Suspense>
+              </LeadModal>
+            )}
             <a href={`/admin/clients/export${exportSearch ? `?${exportSearch}` : ""}`} download className="crm-tb-btn" title="Download the leads in this view as a CSV file">
               <IconDownload /> Export
             </a>
@@ -309,7 +329,6 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
           </div>
         )}
 
-        <UnassignedLeads staff={staff} desk={desk} />
 
         {board ? (
           <div className="crm-board">
