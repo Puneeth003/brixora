@@ -9,7 +9,6 @@ import { staffOptions } from "@/lib/crm";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { CLIENT_TYPES } from "@/lib/crm-constants";
 import { fromNow, nowMs } from "@/lib/time";
-import { requirementSummary } from "@/components/crm/ClientBadges";
 import { activeDesk } from "@/lib/desks-server";
 import { clientDesk, deskLabel, DESKS, type Desk } from "@/lib/desks";
 import { clientListQuery, clientListSearch, type ClientListParams } from "@/lib/client-filters";
@@ -440,16 +439,6 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
                                 {c.status === "new" && !c.first_contact_at && <span className="cn-new">New</span>}
                                 {c.unread > 0 && <span className="cn-new">{c.unread} new</span>}
                               </LeadNameLink>
-                              <span className="cn-sub" title={requirementSummary(c)}>
-                                {/* No phone number here: it's on the call button and in the lead. */}
-                                {[
-                                  requirementSummary(c),
-                                  !desk ? DESKS.find((d) => d.value === cDesk)?.short : null,
-                                  c.enquiries > 0 ? `${c.enquiries} enquir${c.enquiries === 1 ? "y" : "ies"}` : null,
-                                ]
-                                  .filter(Boolean)
-                                  .join(" · ")}
-                              </span>
                             </span>
                           </div>
                         </td>
