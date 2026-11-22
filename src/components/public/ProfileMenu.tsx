@@ -49,15 +49,6 @@ export function useUnread(count: number) {
   return cleared ? 0 : count;
 }
 
-function initials(name: string | null) {
-  const parts = (name ?? "").trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return null;
-  return parts
-    .slice(0, 2)
-    .map((p) => p[0]!.toUpperCase())
-    .join("");
-}
-
 /** Shown while the session is being read. Sized like the profile icon so the nav doesn't jump. */
 export function ProfileFallback() {
   return <span aria-hidden className="hidden h-11 w-11 animate-pulse rounded-full bg-zinc-100 sm:block lg:w-36" />;
@@ -126,7 +117,6 @@ export function ProfileMenu({ user }: { user: HeaderUser | null }) {
     }
   }
 
-  const mono = user ? initials(user.name) : null;
   const firstName = user?.name?.trim().split(/\s+/)[0] ?? null;
   const itemClass = "flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm focus-visible:bg-zinc-100 focus-visible:outline-none";
   // Signed out: the same menu with the owner pages (they lead to the WhatsApp login).
@@ -151,7 +141,7 @@ export function ProfileMenu({ user }: { user: HeaderUser | null }) {
         className={`flex items-center gap-2 rounded-full p-1 transition-colors hover:bg-zinc-100 focus-visible:ring-2 focus-visible:ring-brand-500/40 focus-visible:outline-none lg:pr-3 ${open ? "bg-zinc-100" : ""}`}
       >
         <span className="relative grid size-9 shrink-0 place-items-center rounded-full bg-gradient-to-b from-brand-500 to-brand-700 text-sm font-semibold text-white shadow-sm">
-          {mono ?? <UserIcon className="size-5" />}
+          <UserIcon className="size-5" />
           {unread > 0 && <span className="absolute -top-0.5 -right-0.5 size-3 rounded-full border-2 border-white bg-red-500" aria-hidden />}
         </span>
         <span className="hidden text-sm font-semibold whitespace-nowrap text-zinc-800 lg:block lg:text-base">My listings</span>
