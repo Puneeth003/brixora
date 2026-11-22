@@ -14,7 +14,8 @@ type Counts = {
   failed: number;
   followUps: number;
   unread: number;
-  visits: number;
+  saleVisits: number;
+  rentVisits: number;
   enquiries: number;
 };
 type Item = {
@@ -66,7 +67,9 @@ function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Sec
     { href: "/admin/inbox", label: "Inbox", icon: "inbox", count: counts.unread, tone: "bad" },
     { href: "/admin/calendar", label: "Calendar", icon: "calendar" },
   ];
-  const visits: Item = { href: "/admin/verifications", label: "Site visits", icon: "verify", count: counts.visits, tone: "warn" };
+  // Counts for the admin's tab: sale, rent, or both (agents: their own desk's total).
+  const forTab = (sale: number, rent: number) => (desk === "sale" ? sale : desk === "rent" ? rent : sale + rent);
+  const visits: Item = { href: "/admin/verifications", label: "Site visits", icon: "verify", count: forTab(counts.saleVisits, counts.rentVisits), tone: "warn" };
 
   if (role !== "admin") {
     // Desk agents work their own desk: their leads, then the rest.
@@ -76,33 +79,36 @@ function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Sec
       { title: "More", collapsible: true, items: [visits, { href: "/admin/settings", label: "Settings", icon: "settings" }] },
     ];
   }
-  // Counts for the tab: sale, rent, or both.
-  const forTab = (sale: number, rent: number) => (desk === "sale" ? sale : desk === "rent" ? rent : sale + rent);
   return [
     { items: [{ href: "/admin", label: "Dashboard", icon: "dashboard" }] },
     {
       title: desk === "sale" ? "For sale" : desk === "rent" ? "For rent" : "Listings",
+      // The property side, in the order the work happens: submitted → visited → live → changes.
       items: [
-        { href: "/admin/listings", label: "Listings", icon: "listings" },
         { href: "/admin/submissions", label: "New submissions", icon: "submissions", count: forTab(counts.saleSubmissions, counts.rentSubmissions), tone: "warn" },
+        visits,
+        { href: "/admin/listings", label: "Listings", icon: "listings" },
         { href: "/admin/requests", label: "Change requests", icon: "requests", count: forTab(counts.saleRequests, counts.rentRequests), tone: "warn" },
+        { href: "/admin/insights/listings", label: "Hot & cold", icon: "insights" },
+        { href: "/admin/builders", label: "Builders", icon: "builders" },
       ],
     },
     {
+      // Buyers and tenants, through to the deal.
       title: "Leads",
       view: "all",
-      items: [{ href: "/admin/enquiries", label: "Enquiries", icon: "enquiries", count: counts.enquiries, tone: "bad" }, ...leads],
+      items: [
+        { href: "/admin/enquiries", label: "Enquiries", icon: "enquiries", count: counts.enquiries, tone: "bad" },
+        ...leads,
+        { href: "/admin/deals", label: "Deals", icon: "deals" },
+        { href: "/admin/partners", label: "Partners", icon: "partners" },
+      ],
     },
     {
       title: "More",
       view: "all",
       collapsible: true,
       items: [
-        visits,
-        { href: "/admin/deals", label: "Deals", icon: "deals" },
-        { href: "/admin/partners", label: "Partners", icon: "partners" },
-        { href: "/admin/insights/listings", label: "Hot & cold", icon: "insights" },
-        { href: "/admin/builders", label: "Builders", icon: "builders" },
         { href: "/admin/users", label: "Users", icon: "users" },
         { href: "/admin/workload", label: "Workload", icon: "workload" },
         { href: "/admin/activity", label: "Activity", icon: "activity" },

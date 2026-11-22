@@ -73,11 +73,12 @@ async function Shell({ children }: { children: React.ReactNode }) {
         ),
     // Colours chosen in Settings → Organization.
     db.all<{ name: string; value: string }>("SELECT name, value FROM app_config WHERE name IN ('brand_color', 'sidebar_color')"),
-    // Open site visits (an agent's own).
+    // Open site visits (an agent's own), per listing type for the admin's Sale / Rent tab.
     partner
-      ? 0
-      : db.count(
-          `SELECT COUNT(*) FROM site_verifications v JOIN properties p ON p.id = v.property_id WHERE v.status = 'scheduled' AND ${ownerSide.sql}${mine("v.assigned_to")}`,
+      ? null
+      : db.one<{ sale: number | null; rent: number | null }>(
+          `SELECT SUM(p.listing_type = 'sale') AS sale, SUM(p.listing_type = 'rent') AS rent
+             FROM site_verifications v JOIN properties p ON p.id = v.property_id WHERE v.status = 'scheduled' AND ${ownerSide.sql}${mine("v.assigned_to")}`,
           [...ownerSide.values, ...me],
         ),
     // Enquiries nobody has contacted yet (same as the Enquiries page's "New" tab).
@@ -122,7 +123,8 @@ async function Shell({ children }: { children: React.ReactNode }) {
           failed,
           followUps,
           unread,
-          visits,
+          saleVisits: Number(visits?.sale ?? 0),
+          rentVisits: Number(visits?.rent ?? 0),
           enquiries,
         }}
         footer={<UserCard name={displayName} email={staff.email} role={partner ? "partner" : staff.role} signOut={signOut} />}
