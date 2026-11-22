@@ -39,6 +39,7 @@ export function ListingRemoveMenu({
   title,
   status,
   verified,
+  archivedFrom = null,
 }: {
   id: string;
   refNo: string;
@@ -46,9 +47,12 @@ export function ListingRemoveMenu({
   status: PropertyStatus;
   /** Has a current site verification (needed to go live again). */
   verified: boolean;
+  /** Where an archived listing was before (a withdrawn submission goes back to review). */
+  archivedFrom?: string | null;
 }) {
   const canRemove = ["approved", "expired", "sold_pending"].includes(status);
-  const canRestore = (status === "archived" || status === "expired") && verified;
+  const backToReview = status === "archived" && ["pending", "under_review", "sold_pending"].includes(archivedFrom ?? "");
+  const canRestore = backToReview || ((status === "archived" || status === "expired") && verified);
   const canDelete = !["approved", "sold_pending", "sold"].includes(status);
   const pop = `listing-menu-${id}`;
   return (
@@ -97,8 +101,10 @@ export function ListingRemoveMenu({
           {canRestore && (
             <form action={restoreProperty.bind(null, id)}>
               <button className="w-full rounded-2xl px-3 py-3 text-left text-sm font-bold hover:bg-[var(--s-hover)]">
-                Put back on website
-                <span className="block text-xs font-normal text-[var(--s-muted)]">Back where it was before (live again if it was live).</span>
+                {backToReview ? "Restore" : "Put back on website"}
+                <span className="block text-xs font-normal text-[var(--s-muted)]">
+                  {backToReview ? "Back where it was before archiving (review or sold confirmation)." : "Back where it was before (live again if it was live)."}
+                </span>
               </button>
             </form>
           )}

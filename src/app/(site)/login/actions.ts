@@ -14,6 +14,7 @@ type Result = { ok: true } | { ok: false; error: string };
 
 const CODE_TTL_MS = 5 * 60_000;
 const MAX_VERIFY_TRIES = 5;
+const OTP_SENDS_PER_HOUR = 10;
 
 const codeHash = (phone: string, code: string) => hmac("otp", `${phone}:${code}`);
 
@@ -41,8 +42,11 @@ export async function sendLoginCode(rawPhone: string): Promise<Result> {
     return { ok: false, error: "WhatsApp sign-in isn't set up yet. Please contact us to get access." };
   }
 
-  // No limit on how many codes a number can request (removed at the owner's request).
-  // Each send is still logged, and wrong codes are still limited in verifyLoginCode.
+  // A generous cap so nobody can flood a number (or our WhatsApp bill) with codes:
+  // 10 codes per number per hour, 40 per IP (tooManyAttempts widens the IP budget 4x).
+  if (await tooManyAttempts("otp_send", phone, OTP_SENDS_PER_HOUR, 60, { countSuccess: true })) {
+    return { ok: false, error: "Too many codes requested. Please wait a while and try again." };
+  }
   await recordAttempt("otp_send", phone, true);
 
   const code = randomDigits(6);

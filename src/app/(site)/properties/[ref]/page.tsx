@@ -97,7 +97,7 @@ async function Detail({ params }: Pick<PageProps<"/properties/[ref]">, "params">
       </nav>
 
       <div className="grid gap-8 lg:grid-cols-[1fr_360px]">
-        <div className="space-y-8">
+        <div className="min-w-0 space-y-8">
           <Gallery images={gallery} title={p.title} />
 
           <div>

@@ -10,6 +10,7 @@ import { ChangePasswordForm } from "@/components/crm/forms";
 import { signOutAllStaff } from "@/app/admin/settings-actions";
 import { brokeragePhone, graphVersion, metaTemplates, normalizePhone, phoneProfile, templateSettings, TEMPLATES, whatsappConnection, whatsappEnvProblems } from "@/lib/whatsapp";
 import { formatDateTime } from "@/lib/format";
+import { nowMs } from "@/lib/time";
 import { OrganizationForm, ProfileForm, SiteDetailsForm, TestEmailForm } from "./SettingsForms";
 import { SITE_FIELDS, savedSiteDetails } from "@/lib/site-settings";
 import { EnvVariables } from "./EnvVariables";
@@ -309,10 +310,26 @@ async function TemplatesSection() {
 }
 
 async function EnvSection() {
-  const vars = await envOverview();
+  const [vars, cron] = await Promise.all([envOverview(), db.one<{ value: string }>("SELECT value FROM app_config WHERE name = 'cron_last_run'")]);
   const fromServer = vars.filter((v) => !v.saved && v.onServer).map((v) => v.name);
+  const lastRun = cron?.value ? new Date(cron.value) : null;
+  // The daily job expires listings and clears old sessions and codes; older than 2 days means the hosting cron isn't set up.
+  const cronStale = !lastRun || Number.isNaN(lastRun.getTime()) || nowMs() - lastRun.getTime() > 2 * 86_400_000;
   return (
     <>
+      <Card title="Scheduled jobs" description="The daily job expires old listings and removes expired sessions, login codes and abandoned drafts.">
+        <p className={`rounded-2xl p-4 text-sm ${cronStale ? "bg-amber-50 text-amber-900" : "bg-[var(--s-brand-soft)] text-[var(--s-text)]"}`}>
+          {lastRun && !Number.isNaN(lastRun.getTime()) ? <>Last ran {formatDateTime(lastRun.toISOString())}.</> : <>It has never run.</>}
+          {cronStale && (
+            <>
+              {" "}
+              Add these in Hostinger → Advanced → Cron Jobs, sending the header <span className="font-mono text-xs">Authorization: Bearer CRON_SECRET</span>:{" "}
+              <span className="font-mono text-xs">{site.url}/api/cron/expire-listings</span> once a day and{" "}
+              <span className="font-mono text-xs">{site.url}/api/cron/broadcasts</span> every few minutes.
+            </>
+          )}
+        </p>
+      </Card>
       <Card
         title="Environment variables"
         description="WhatsApp and email keys used by the website. Values saved here take effect within 15 seconds, with no redeploy, and override the hosting panel's. They're stored encrypted; saved secrets are never shown again."

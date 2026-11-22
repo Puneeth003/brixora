@@ -130,7 +130,8 @@ export async function resolveAudience(spec: AudienceSpec): Promise<AudienceResul
   const raw: { phone: string; name: string | null; fields: Record<string, string> }[] = [];
 
   if (spec.clients) {
-    const where: string[] = [];
+    // Leads in Trash never get broadcasts.
+    const where: string[] = ["deleted_at IS NULL"];
     const values: unknown[] = [];
     const filter = (column: string, list: string[]) => {
       if (list.length) {

@@ -432,7 +432,13 @@ export default async function PropertyAdminPage({ params, searchParams }: PagePr
                     <button title="Hide from the website; you can restore it later" className="btn-secondary">Archive</button>
                   </form>
                 )}
-                {(p.status === "expired" || (p.status === "archived" && p.archived_from !== "sold_pending")) && (
+                {p.status === "archived" && (p.archived_from === "pending" || p.archived_from === "under_review") && (
+                  <form action={restoreProperty.bind(null, p.id)}>
+                    <button className="btn-primary">Restore to review</button>
+                  </form>
+                )}
+                {(p.status === "expired" ||
+                  (p.status === "archived" && !["sold_pending", "pending", "under_review"].includes(p.archived_from ?? ""))) && (
                   <form action={restoreProperty.bind(null, p.id)}>
                     <button className="btn-primary" disabled={!p.verified_at} title={p.verified_at ? undefined : "Needs a new site verification first"}>
                       Restore to live
@@ -456,9 +462,10 @@ export default async function PropertyAdminPage({ params, searchParams }: PagePr
                   <button className="btn-secondary">Extend</button>
                 </form>
               )}
-              {["expired", "archived"].includes(p.status) && !p.verified_at && (
+              {(p.status === "expired" || (p.status === "archived" && !["sold_pending", "pending", "under_review"].includes(p.archived_from ?? ""))) &&
+                !p.verified_at && (
                 <p className="rounded-2xl bg-amber-50 p-4 text-amber-900">
-                  The site verification is out of date. Schedule a new visit before this listing can go live again.
+                  The site verification is out of date. Schedule a new visit (Site verification above) before this listing can go live again.
                 </p>
               )}
               {p.status === "sold_pending" && (

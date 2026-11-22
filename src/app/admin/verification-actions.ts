@@ -61,7 +61,8 @@ export async function scheduleVerification(_prev: ActionState, formData: FormDat
       : Promise.resolve(null),
   ]);
   if (!property || property.status === "draft") return { ok: false, error: "Property not found." };
-  if (!["pending", "under_review", "approved", "expired"].includes(property.status)) {
+  // Archived listings can be re-verified too, so they can go live again.
+  if (!["pending", "under_review", "approved", "expired", "archived"].includes(property.status)) {
     return { ok: false, error: `This listing is ${property.status}, so it doesn't need a site visit.` };
   }
   if (!staffRow) return { ok: false, error: "Choose who will visit." };

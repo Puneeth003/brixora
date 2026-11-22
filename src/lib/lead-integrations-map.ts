@@ -76,6 +76,9 @@ function scalar(v: unknown): string | null {
   return null;
 }
 
+/** Keys too generic to trust inside a nested object (see flattenPayload). */
+const GENERIC_KEYS = new Set(["name", "id"]);
+
 /**
  * Flattens the payload into [original key, value] pairs. Nested objects are walked
  * (3 levels); arrays of answers ({ name, values } / { key, value } / { question, answer })
@@ -113,7 +116,14 @@ export function flattenPayload(payload: unknown): [string, string][] {
       return;
     }
     if (value && typeof value === "object") {
-      for (const [k, v] of Object.entries(value as Record<string, unknown>)) walk(v, k, depth + 1);
+      const entries = Object.entries(value as Record<string, unknown>);
+      // A nested object's plain "name" / "id" (a project, property or form) is not the
+      // person's, unless that object also holds a phone: keep it as "property name" etc.
+      const personal = depth === 0 || entries.some(([k]) => /phone|mobile|whatsapp|contact/.test(looseKey(k)));
+      const label = (k: string) => (!personal && GENERIC_KEYS.has(looseKey(k)) ? `${key} ${k}`.trim() : k);
+      // This level's own values first, so top-level fields beat nested ones.
+      for (const [k, v] of entries) if (!v || typeof v !== "object") walk(v, label(k), depth + 1);
+      for (const [k, v] of entries) if (v && typeof v === "object") walk(v, k, depth + 1);
       return;
     }
     if (key) push(key, scalar(value));
