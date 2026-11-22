@@ -10,8 +10,8 @@ export type HeaderUser = { name: string | null; phone: string; unread: number };
 
 export const ACCOUNT_LINKS = [
   { href: "/manage", label: "My listings" },
-  { href: "/account", label: "My account" },
   { href: "/account/enquiries", label: "My enquiries" },
+  { href: "/account", label: "My account" },
 ];
 
 /** The profile menu when signed out. */

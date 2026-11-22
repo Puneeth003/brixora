@@ -6,8 +6,8 @@ import { usePathname } from "next/navigation";
 // Same order as the header's My listings menu (ACCOUNT_LINKS).
 const TABS = [
   { href: "/manage", label: "My listings" },
-  { href: "/account", label: "My account" },
   { href: "/account/enquiries", label: "My enquiries" },
+  { href: "/account", label: "My account" },
 ];
 
 const isActive = (href: string, pathname: string) =>
