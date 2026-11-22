@@ -84,9 +84,9 @@ export default async function EnquiriesPage({ searchParams }: PageProps<"/admin/
   return (
     <>
       <PageHeader
-        title="Enquiries"
+        title="Enquiry log"
         eyebrow={desk ? deskLabel(desk) : undefined}
-        description="Every enquiry comes to the brokerage. New ones haven't been contacted yet: open the client to call back and log it."
+        description="Every enquiry as it arrived, including WhatsApp forwards that failed. Each one is also a lead: work them from Leads."
         actions={
           // A file download (route handler), not a page: a plain link on purpose.
           // eslint-disable-next-line @next/next/no-html-link-for-pages
@@ -144,7 +144,7 @@ export default async function EnquiriesPage({ searchParams }: PageProps<"/admin/
                     {e.name}
                   </Link>
                   <Link href={`/admin/enquiries/${e.id}`} className="block text-xs font-bold text-[var(--brand)] hover:underline">
-                    Open lead & suggestions →
+                    Open in Leads →
                   </Link>
                 </td>
                 {show("source") && (

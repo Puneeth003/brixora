@@ -69,9 +69,10 @@ function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Sec
     ];
   }
 
-  // Clients has a List / Board switch (/admin/clients?view=board); Trash is /admin/clients/trash.
+  // Leads = enquiries and clients in one list (/admin/clients; List / Board switch). The
+  // badge counts new leads nobody has contacted yet. Trash is /admin/clients/trash.
   const leads: Item[] = [
-    { href: "/admin/clients", label: "Clients", icon: "clients", count: counts.followUps, tone: "warn" },
+    { href: "/admin/clients", label: "Leads", icon: "clients", count: counts.enquiries, tone: "bad" },
     { href: "/admin/reminders", label: "My reminders", icon: "reminders", count: counts.reminders, tone: "warn" },
     { href: "/admin/inbox", label: "Inbox", icon: "inbox", count: counts.unread, tone: "bad" },
     { href: "/admin/calendar", label: "Calendar", icon: "calendar" },
@@ -113,7 +114,6 @@ function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Sec
       title: "Leads",
       view: "all",
       items: [
-        { href: "/admin/enquiries", label: "Enquiries", icon: "enquiries", count: counts.enquiries, tone: "bad" },
         ...leads,
         leadVisits,
         sales,
@@ -129,6 +129,8 @@ function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Sec
       collapsible: true,
       items: [
         { href: "/admin/users", label: "Users", icon: "users" },
+        // The raw enquiry log (e.g. WhatsApp forwards that failed); every enquiry is also a lead.
+        { href: "/admin/enquiries", label: "Enquiry log", icon: "enquiries" },
         { href: "/admin/workload", label: "Workload", icon: "workload" },
         { href: "/admin/activity", label: "Activity", icon: "activity" },
         { href: "/admin/reports", label: "Reports", icon: "reports" },

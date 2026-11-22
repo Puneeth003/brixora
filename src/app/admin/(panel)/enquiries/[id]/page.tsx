@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -62,6 +62,8 @@ export default async function EnquiryLeadPage({ params }: PageProps<"/admin/enqu
     [id],
   );
   if (!e) notFound();
+  // Enquiries and clients are one list now (Leads): open this lead there, on its suggestions.
+  if (e.client_id) redirect(`/admin/clients?lead=${e.client_id}&ltab=suggestions`);
 
   const now = nowMs();
   const [client, agent, partner, others, visits, staff] = await Promise.all([

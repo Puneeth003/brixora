@@ -72,6 +72,8 @@ type Row = Client & {
   unread: number;
   last_note: string | null;
   last_note_at: string | null;
+  last_enquiry: string | null;
+  last_enquiry_at: string | null;
 };
 
 const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : "");
@@ -110,7 +112,12 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
   const pages = Math.max(1, Math.ceil(total / per));
   const page = Math.min(pages, Math.max(1, Math.floor(Number(one(sp.page))) || 1));
 
-  const order = params.tab === "due" ? "c.next_follow_up ASC" : "unread DESC, (c.next_follow_up IS NULL), c.next_follow_up ASC, c.updated_at DESC";
+  // New leads (fresh enquiries nobody has contacted yet) come first, newest first.
+  const isNew = "(c.status = 'new' AND c.last_contact_at IS NULL)";
+  const order =
+    params.tab === "due"
+      ? "c.next_follow_up ASC"
+      : `${isNew} DESC, (CASE WHEN ${isNew} THEN c.created_at END) DESC, unread DESC, (c.next_follow_up IS NULL), c.next_follow_up ASC, c.updated_at DESC`;
   const rows =
     board || total === 0
       ? []
@@ -120,7 +127,9 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
                   (SELECT COUNT(*) FROM enquiry_messages m JOIN enquiries e ON e.id = m.enquiry_id
                     WHERE e.client_id = c.id AND m.sender = 'member' AND m.read_at IS NULL) AS unread,
                   (SELECT a.body FROM client_activities a WHERE a.client_id = c.id AND a.type = 'note' ORDER BY a.created_at DESC LIMIT 1) AS last_note,
-                  (SELECT MAX(a.created_at) FROM client_activities a WHERE a.client_id = c.id AND a.type = 'note') AS last_note_at
+                  (SELECT MAX(a.created_at) FROM client_activities a WHERE a.client_id = c.id AND a.type = 'note') AS last_note_at,
+                  (SELECT e.message FROM enquiries e WHERE e.client_id = c.id ORDER BY e.created_at DESC LIMIT 1) AS last_enquiry,
+                  (SELECT MAX(e.created_at) FROM enquiries e WHERE e.client_id = c.id) AS last_enquiry_at
              FROM clients c LEFT JOIN users u ON u.id = c.assigned_to LEFT JOIN users cb ON cb.id = c.created_by
             WHERE ${query.where.join(" AND ")}
             ORDER BY ${order} LIMIT ${per} OFFSET ${(page - 1) * per}`,
@@ -328,7 +337,7 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
                       <span className="th-sort">Source</span>
                     </th>
                     <th className="col-note">
-                      <span className="th-sort">Last note</span>
+                      <span className="th-sort">Latest note / enquiry</span>
                     </th>
                     <th className="col-fu">
                       <span className="th-sort">Follow-up</span>
@@ -403,6 +412,7 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
                                   ) : null}
                                   {c.name}
                                 </span>
+                                {c.status === "new" && !c.last_contact_at && <span className="cn-new">New</span>}
                                 {c.unread > 0 && <span className="cn-new">{c.unread} new</span>}
                               </LeadNameLink>
                               <span className="cn-sub" title={requirementSummary(c)}>
@@ -455,6 +465,11 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
                           {c.last_note ? (
                             <div className="ln-box" title={`${c.last_note}${c.last_note_at ? `\n— ${formatDateTime(c.last_note_at)}` : ""}`}>
                               <span className="ln-text">{c.last_note}</span>
+                            </div>
+                          ) : c.last_enquiry ? (
+                            // No note yet: show what they asked in their enquiry.
+                            <div className="ln-box" title={`Enquiry: ${c.last_enquiry}${c.last_enquiry_at ? `\n— ${formatDateTime(c.last_enquiry_at)}` : ""}`}>
+                              <span className="ln-text">“{c.last_enquiry}”</span>
                             </div>
                           ) : (
                             <div className="ln-box empty">—</div>

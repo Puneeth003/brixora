@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { requireStaff } from "@/lib/auth";
 import { activeDesk } from "@/lib/desks-server";
-import { clientDeskFilter, enquiryDeskFilter, ownerSideDeskFilter } from "@/lib/desks";
+import { clientDeskFilter, ownerSideDeskFilter } from "@/lib/desks";
 import { db } from "@/lib/db";
 import { getSite } from "@/lib/site-settings";
 import { reminderBadgeCount } from "@/lib/reminders";
@@ -38,7 +38,6 @@ async function Shell({ children }: { children: React.ReactNode }) {
   // Follow-ups: admins count every desk (the Leads section isn't per desk); agents count
   // their own clients, whatever desk a client sits on.
   const clientDesk = clientDeskFilter(null, "c");
-  const enquiryDesk = enquiryDeskFilter(countDesk, "p", "c");
   const mine = (col: string) => (isAdmin ? "" : ` AND ${col} = ?`);
   const me = isAdmin ? [] : [staff.userId];
   const endOfToday = new Date(new Date(startOfTodayIstIso()).getTime() + 86_400_000);
@@ -83,14 +82,14 @@ async function Shell({ children }: { children: React.ReactNode }) {
              FROM site_verifications v JOIN properties p ON p.id = v.property_id WHERE v.status = 'scheduled' AND ${ownerSide.sql}${mine("v.assigned_to")}`,
           [...ownerSide.values, ...me],
         ),
-    // Enquiries nobody has contacted yet (same as the Enquiries page's "New" tab).
-    isAdmin
-      ? db.count(
-          `SELECT COUNT(*) FROM enquiries e LEFT JOIN clients c ON c.id = e.client_id LEFT JOIN properties p ON p.id = e.property_id
-            WHERE (c.id IS NULL OR c.status = 'new') AND c.deleted_at IS NULL AND ${enquiryDesk.sql}`,
-          enquiryDesk.values,
-        )
-      : 0,
+    // New leads nobody has contacted yet (the "New" marker on the Leads page): an admin's
+    // across every desk, an agent's own.
+    partner
+      ? 0
+      : db.count(
+          `SELECT COUNT(*) FROM clients c WHERE c.status = 'new' AND c.last_contact_at IS NULL AND c.deleted_at IS NULL${mine("c.assigned_to")}`,
+          me,
+        ),
     getSite(),
     // Buyer / tenant visits: requests to confirm, plus confirmed ones due by the end of today.
     partner
