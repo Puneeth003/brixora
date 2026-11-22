@@ -30,8 +30,9 @@ type Item = {
 type Section = {
   title?: string;
   items: Item[];
-  /** "all": links reset the admin's desk tab to All (pages that cover every desk). */
-  view?: "all";
+  /** Admin links go through /admin/go with this desk: "sale" / "rent" for the listings
+   *  section (the selected tab), "all" for pages that cover every desk. */
+  view?: Desk | "all";
   /** Starts folded (the "More" group); opens itself when one of its pages is open. */
   collapsible?: boolean;
 };
@@ -44,9 +45,9 @@ export type NavContext = {
   desk: Desk | null;
 };
 
-// Sidebar (admins): All / Sale / Rent tabs on top, then Listings (follows the tab), Leads,
-// and everything else folded under More. Leads and More pages cover every desk, so their
-// links go through /admin/go and set the tab back to All.
+// Sidebar (admins): Sale / Rent tabs on top, then that tab's listings section, Leads, and
+// everything else folded under More. Leads and More pages cover every desk, so their links
+// go through /admin/go with desk "all"; the tab stays on Sale or Rent for the listings.
 function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Section[] {
   if (isPartner) {
     return [
@@ -67,8 +68,10 @@ function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Sec
     { href: "/admin/inbox", label: "Inbox", icon: "inbox", count: counts.unread, tone: "bad" },
     { href: "/admin/calendar", label: "Calendar", icon: "calendar" },
   ];
-  // Counts for the admin's tab: sale, rent, or both (agents: their own desk's total).
-  const forTab = (sale: number, rent: number) => (desk === "sale" ? sale : desk === "rent" ? rent : sale + rent);
+  // Admins always have a Sale or Rent tab selected (Sale unless Rent was chosen).
+  const tab: "sale" | "rent" = desk === "rent" ? "rent" : "sale";
+  // Counts: the admin's tab; agents get their own desk's total.
+  const forTab = (sale: number, rent: number) => (role !== "admin" ? sale + rent : tab === "sale" ? sale : rent);
   const visits: Item = { href: "/admin/verifications", label: "Site visits", icon: "verify", count: forTab(counts.saleVisits, counts.rentVisits), tone: "warn" };
 
   if (role !== "admin") {
@@ -82,7 +85,8 @@ function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Sec
   return [
     { items: [{ href: "/admin", label: "Dashboard", icon: "dashboard" }] },
     {
-      title: desk === "sale" ? "For sale" : desk === "rent" ? "For rent" : "Listings",
+      title: tab === "sale" ? "For sale" : "For rent",
+      view: tab,
       // The property side, in the order the work happens: submitted → visited → live → changes.
       items: [
         { href: "/admin/submissions", label: "New submissions", icon: "submissions", count: forTab(counts.saleSubmissions, counts.rentSubmissions), tone: "warn" },
@@ -198,23 +202,25 @@ function NavList({ sections, onNavigate }: { sections: Section[]; onNavigate?: (
   );
 }
 
-const DESK_TABS: { value: Desk | "all"; label: string }[] = [
-  { value: "all", label: "All" },
+const DESK_TABS: { value: "sale" | "rent"; label: string }[] = [
   { value: "sale", label: "Sale" },
   { value: "rent", label: "Rent" },
 ];
+// Pages split by sale / rent (the listings section). On any other page a tab opens Listings.
+const DESK_PAGES = ["/admin/submissions", "/admin/verifications", "/admin/listings", "/admin/requests", "/admin/insights", "/admin/builders", "/admin/properties"];
 
-/** Admin tabs: All / Sale / Rent. Reopens the current page with that desk's lists. */
+/** Admin tabs: Sale / Rent. Reopens the current listings page for that desk. */
 function DeskTabs({ desk, onNavigate }: { desk: Desk | null; onNavigate?: () => void }) {
   const pathname = usePathname();
-  const current = desk === "sale" || desk === "rent" ? desk : "all";
+  const current = desk === "rent" ? "rent" : "sale";
+  const to = DESK_PAGES.some((p) => pathname === p || pathname.startsWith(`${p}/`)) ? pathname : "/admin/listings";
   return (
-    <div className="mx-3 mb-4 grid grid-cols-3 gap-0.5 rounded-xl bg-white/10 p-1" role="tablist" aria-label="Show listings for">
+    <div className="mx-3 mb-4 grid grid-cols-2 gap-0.5 rounded-xl bg-white/10 p-1" role="tablist" aria-label="Show listings for">
       {DESK_TABS.map((t) => (
         // Not prefetched: following /admin/go switches the desk.
         <Link
           key={t.value}
-          href={`/admin/go?desk=${t.value}&to=${encodeURIComponent(pathname)}`}
+          href={`/admin/go?desk=${t.value}&to=${encodeURIComponent(to)}`}
           prefetch={false}
           onClick={onNavigate}
           role="tab"
