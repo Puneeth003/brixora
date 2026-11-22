@@ -40,5 +40,16 @@ async function Wizard({ searchParams }: Pick<PageProps<"/post">, "searchParams">
     locality: str(sp.locality) || undefined,
     price: str(sp.price)?.replace(/\D/g, "") || undefined,
   };
-  return <PostWizard defaultCity={site.defaultCity} brandName={site.name} prefill={prefill} />;
+  const submitted = str(sp.submitted);
+  const submittedRef = submitted && /^[A-Z]{2,5}-\d{4}-\d{3,6}$/.test(submitted) ? submitted : undefined;
+  // Keyed so leaving the thank-you page for /post starts a new, empty form.
+  return (
+    <PostWizard
+      key={submittedRef ?? "new"}
+      defaultCity={site.defaultCity}
+      brandName={site.name}
+      prefill={prefill}
+      submittedRef={submittedRef}
+    />
+  );
 }

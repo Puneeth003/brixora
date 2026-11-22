@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AMENITIES, DOCUMENT_LIMITS, DOCUMENT_TYPES, FURNISHING, PHOTO_LIMITS, PROPERTY_TYPES, isResidential } from "@/lib/constants";
 import { compressImage } from "@/lib/compress";
@@ -69,7 +70,19 @@ type Doc = { id: string; file: File; type: DocumentType };
 
 export type PostPrefill = { listing_type?: "sale" | "rent"; property_type?: string; locality?: string; price?: string };
 
-export function PostWizard({ defaultCity, brandName, prefill = {} }: { defaultCity: string; brandName: string; prefill?: PostPrefill }) {
+export function PostWizard({
+  defaultCity,
+  brandName,
+  prefill = {},
+  submittedRef,
+}: {
+  defaultCity: string;
+  brandName: string;
+  prefill?: PostPrefill;
+  /** Reference from /post?submitted=…, the thank-you page after a submission. */
+  submittedRef?: string;
+}) {
+  const router = useRouter();
   // Coming from the home page "Sell" tab: type is already chosen, so start at Location.
   const [step, setStep] = useState<number>(prefill.property_type ? S.location : S.type);
   const [form, setForm] = useState<Form>({
@@ -105,7 +118,7 @@ export function PostWizard({ defaultCity, brandName, prefill = {} }: { defaultCi
   const [submitting, setSubmitting] = useState(false);
   const [progress, setProgress] = useState("");
   const [draft, setDraft] = useState<{ id: string; ref: string; uploaded: number; docsUploaded: number } | null>(null);
-  const [doneRef, setDoneRef] = useState<string | null>(null);
+  const [doneRef, setDoneRef] = useState<string | null>(submittedRef ?? null);
   // Draft persistence: nothing is written until the saved draft (if any) has been read,
   // so a fresh render can't overwrite it with empty fields.
   const [restored, setRestored] = useState(false);
@@ -353,6 +366,9 @@ export function PostWizard({ defaultCity, brandName, prefill = {} }: { defaultCi
       if (!fin.ok) throw new Error(fin.error);
       setDoneRef(fin.ref);
       void clearDraft();
+      // The thank-you lives at its own address, so any link to /post (the header's Sell,
+      // "Post another property") opens a fresh form instead of this screen again.
+      router.replace(`/post?submitted=${encodeURIComponent(fin.ref)}`, { scroll: false });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong. Please try again.");
     } finally {
@@ -372,8 +388,11 @@ export function PostWizard({ defaultCity, brandName, prefill = {} }: { defaultCi
         <p className="mt-1 text-sm text-zinc-500">
           Our team will review the listing and message you once it&apos;s live, usually within 1–2 working days.
         </p>
-        <div className="mt-6 flex justify-center gap-3">
-          <Link href="/manage" className="btn-primary">
+        <div className="mt-6 flex flex-wrap justify-center gap-3">
+          <Link href="/post" className="btn-primary">
+            Post another property
+          </Link>
+          <Link href="/manage" className="btn-secondary">
             View my listings
           </Link>
           <Link href="/" className="btn-secondary">
@@ -497,7 +516,7 @@ export function PostWizard({ defaultCity, brandName, prefill = {} }: { defaultCi
 
         {step === S.details && (
           <>
-            <Field name="title" error={errorFor("title")} label="Listing title" required>
+            <Field name="title" error={errorFor("title")} label="Listing title" hint="At least 10 characters" required>
               <input
                 className="input"
                 value={form.title}
@@ -505,6 +524,7 @@ export function PostWizard({ defaultCity, brandName, prefill = {} }: { defaultCi
                 onChange={(e) => set("title", e.target.value)}
                 placeholder="e.g. Spacious 3 BHK apartment near Kadri Park"
               />
+              <CharCount value={form.title} min={10} max={120} />
             </Field>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field name="price" error={errorFor("price")} label={form.listing_type === "rent" ? "Monthly rent (₹)" : "Expected price (₹)"} required>
@@ -592,7 +612,13 @@ export function PostWizard({ defaultCity, brandName, prefill = {} }: { defaultCi
                 />
               </Field>
             </div>
-            <Field name="description" error={errorFor("description")} label="Description" hint="Don't include phone numbers or exact address" required>
+            <Field
+              name="description"
+              error={errorFor("description")}
+              label="Description"
+              hint="At least 30 characters. Don't include phone numbers or exact address"
+              required
+            >
               <textarea
                 className="input"
                 rows={5}
@@ -601,6 +627,7 @@ export function PostWizard({ defaultCity, brandName, prefill = {} }: { defaultCi
                 onChange={(e) => set("description", e.target.value)}
                 placeholder="Describe the property, surroundings, nearby schools, transport…"
               />
+              <CharCount value={form.description} min={30} max={4000} />
             </Field>
             {form.property_type !== "plot" && (
               <div>
@@ -856,6 +883,16 @@ export function PostWizard({ defaultCity, brandName, prefill = {} }: { defaultCi
 }
 
 type StepError = { field: string | null; message: string };
+
+/** Live length under a text field: how many more are needed, then a tick once there are enough. */
+function CharCount({ value, min, max }: { value: string; min: number; max: number }) {
+  const n = value.trim().length;
+  return (
+    <p className={`mt-1 text-xs tabular-nums ${n >= min ? "text-brand-700" : "text-zinc-500"}`} aria-live="polite">
+      {n >= min ? `✓ ${n} / ${max} characters` : `${n} / ${min} characters minimum (${min - n} more needed)`}
+    </p>
+  );
+}
 
 function OwnerOnlyNotice({ brandName }: { brandName: string }) {
   return (
