@@ -128,7 +128,7 @@ async function OrganizationSection() {
       <Card title="Organization" description="Workspace colours and listing defaults.">
         <OrganizationForm
           brandColor={hex(get("brand_color"), "#0e5e44")}
-          sidebarColor={hex(get("sidebar_color"), "#27292f")}
+          sidebarColor={hex(get("sidebar_color"), "#06382a")}
           expiryDays={Number.isInteger(expiry) && expiry >= 1 && expiry <= 365 ? expiry : 90}
           refPrefix={get("ref_prefix") ?? "BRX"}
         />

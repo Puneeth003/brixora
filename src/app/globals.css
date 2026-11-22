@@ -124,7 +124,7 @@ body {
   --s-shadow-lg: 0 22px 48px -22px rgba(10, 16, 12, 0.3);
   --s-field-shadow: 0 1px 2px rgba(10, 16, 12, 0.05);
   --s-brand-soft: color-mix(in srgb, var(--brand) 10%, #fff);
-  --sidebar-bg: #17181b;
+  --sidebar-bg: #06382a;
   --accent: #c9a24f;
   font-family: var(--font-admin), ui-sans-serif, system-ui, sans-serif;
   background: var(--s-bg);
@@ -204,41 +204,67 @@ body {
   font-weight: 600;
 }
 
-/* Sidebar: the owner's light design. A warm cream panel straight on the frame, dark text,
-   outline icons, uppercase muted headings, soft-green current page with a green edge,
-   orange count badges (green on the current page). The phone drawer uses the same look. */
+/* Sidebar: deep green panel with gold swooshes, white text and outline icons, uppercase
+   headings, a gold pill for the current page and the Sale / Rent switch, amber count
+   badges (dark green on the current page). The phone drawer uses the same look. */
 .admin-frame {
-  --sidebar-cream: #fbf8f1;
+  --sidebar-cream: #f4f3ec;
+  --side-bg: var(--sidebar-bg, #06382a);
+  --side-bg-2: color-mix(in srgb, var(--side-bg) 78%, #000);
+  --side-text: #f3f1e8;
+  --side-muted: rgba(243, 241, 232, 0.72);
+  --gold: linear-gradient(135deg, #f6dd9a 0%, #e8c36c 55%, #d7a94c 100%);
+  --gold-solid: #e2b95e;
   --brand-deep: color-mix(in srgb, var(--brand) 70%, #021a10);
   --brand-soft: color-mix(in srgb, var(--brand) 11%, #fff);
-  --badge: #f08a1c;
+  --badge: #f0a531;
   background: var(--sidebar-cream);
 }
 .admin-side {
   position: relative;
-  color: var(--s-text);
+  isolation: isolate;
+  color: var(--side-text);
+  background: linear-gradient(180deg, var(--side-bg) 0%, var(--side-bg-2) 100%);
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.04);
+}
+/* The gold swooshes (top right and lower left), drawn behind everything. */
+.admin-side::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  opacity: 0.75;
+  pointer-events: none;
   background:
-    linear-gradient(135deg, transparent 0 44%, rgba(201, 154, 58, 0.28) 44% 45%, transparent 45% 56%, rgba(201, 154, 58, 0.18) 56% 56.6%, transparent 56.6%) top right / 150px 110px no-repeat,
-    linear-gradient(135deg, transparent 0 44%, rgba(201, 154, 58, 0.22) 44% 45%, transparent 45%) bottom right / 120px 90px no-repeat,
-    var(--sidebar-cream);
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 260' fill='none'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23f6dd9a' stop-opacity='0'/%3E%3Cstop offset='.45' stop-color='%23f1cf78'/%3E%3Cstop offset='1' stop-color='%23c9973f' stop-opacity='.2'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M60 -10 C150 30 210 120 250 250' stroke='url%28%23g%29' stroke-width='9' stroke-linecap='round'/%3E%3Cpath d='M95 -10 C170 25 225 100 255 190' stroke='url%28%23g%29' stroke-width='2.5' opacity='.7'/%3E%3Cpath d='M130 -10 C190 20 235 75 258 130' stroke='url%28%23g%29' stroke-width='1.5' opacity='.5'/%3E%3C/svg%3E") right -8px top -8px / 42% auto no-repeat,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 200' fill='none'%3E%3Cdefs%3E%3ClinearGradient id='h' x1='0' y1='1' x2='1' y2='0'%3E%3Cstop offset='0' stop-color='%23f1cf78' stop-opacity='.1'/%3E%3Cstop offset='.5' stop-color='%23e2b95e' stop-opacity='.75'/%3E%3Cstop offset='1' stop-color='%23f6dd9a' stop-opacity='0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M-10 190 C60 120 140 70 250 40' stroke='url%28%23h%29' stroke-width='6' stroke-linecap='round'/%3E%3Cpath d='M-10 170 C70 105 150 60 250 25' stroke='url%28%23h%29' stroke-width='1.5' opacity='.6'/%3E%3C/svg%3E") left -12px bottom -6px / 62% auto no-repeat,
+    radial-gradient(80% 40% at 100% 0%, rgba(255, 255, 255, 0.07), transparent 70%);
 }
 .admin-sidebar {
   border-radius: 0 22px 22px 0;
-  box-shadow: 0 16px 40px -16px rgba(10, 16, 12, 0.35);
+  box-shadow: 0 16px 40px -16px rgba(10, 16, 12, 0.5);
 }
 .admin-nav-heading {
-  padding: 0 16px 3px;
-  font-size: 10.5px;
+  padding: 0 16px 4px;
+  font-size: 11px;
   font-weight: 800;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.07em;
   text-transform: uppercase;
-  color: #4d5551;
+  color: var(--side-text);
 }
+button.admin-nav-heading:hover {
+  color: #fff;
+}
+/* Sale | Rent (| All icon): one outlined capsule, the chosen side a gold pill. */
 .admin-desk-switch {
   display: grid;
   grid-template-columns: 1fr 1fr auto;
-  gap: 5px;
-  margin: 0 14px 10px;
+  gap: 2px;
+  margin: 0 14px 14px;
+  padding: 3px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px rgba(243, 241, 232, 0.28);
+  background: rgba(0, 0, 0, 0.12);
 }
 .admin-desk-btn {
   display: inline-flex;
@@ -250,9 +276,8 @@ body {
   border-radius: 999px;
   font-size: 13.5px;
   font-weight: 700;
-  color: var(--s-text);
-  background: #fff;
-  box-shadow: 0 0 0 1px #ece6d8, 0 2px 6px -3px rgba(60, 45, 10, 0.15);
+  color: var(--side-text);
+  background: transparent;
   transition: background 0.14s, color 0.14s, box-shadow 0.14s;
 }
 .admin-desk-btn.is-icon {
@@ -260,84 +285,114 @@ body {
   padding: 0;
 }
 .admin-desk-btn:hover {
-  box-shadow: 0 0 0 1px #ddd4c1, 0 4px 10px -4px rgba(60, 45, 10, 0.25);
+  background: rgba(255, 255, 255, 0.08);
 }
+.admin-desk-btn[aria-current="true"],
 .admin-desk-btn[aria-checked="true"] {
-  background: var(--brand-deep);
-  color: #fff;
-  box-shadow: 0 8px 18px -10px color-mix(in srgb, var(--brand-deep) 90%, transparent);
+  background: var(--gold);
+  color: #2a2208;
+  box-shadow: 0 6px 16px -8px rgba(226, 185, 94, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.5);
 }
 .admin-nav-item {
   position: relative;
   display: flex;
   align-items: center;
   gap: 11px;
-  min-height: 30px;
-  padding: 0 12px 0 16px;
-  margin: 0;
-  border-radius: 9px;
+  min-height: 31px;
+  padding: 0 10px 0 14px;
+  margin: 1px 0;
+  border-radius: 999px;
   font-size: 13.5px;
-  font-weight: 600;
-  color: #1b2420;
+  font-weight: 500;
+  color: var(--side-text);
   transition: background 0.14s, color 0.14s;
 }
 .admin-nav-item svg {
   width: 18px;
   height: 18px;
   flex-shrink: 0;
-  color: #27302c;
+  color: var(--side-text);
 }
 .admin-nav-item:hover {
-  background: rgb(15 40 28 / 0.05);
+  background: rgba(255, 255, 255, 0.07);
+  color: #fff;
 }
 .admin-nav-item[aria-current="page"] {
-  background: var(--brand-soft);
-  color: var(--s-text);
+  background: var(--gold);
+  color: #1d2a10;
   font-weight: 700;
+  box-shadow: 0 8px 18px -10px rgba(226, 185, 94, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.45);
 }
-.admin-nav-item[aria-current="page"]::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 7px;
-  bottom: 7px;
-  width: 3.5px;
-  border-radius: 0 4px 4px 0;
-  background: var(--brand-deep);
+.admin-nav-item[aria-current="page"] svg {
+  color: #1d2a10;
 }
 .admin-nav-count {
   margin-left: auto;
-  min-width: 18px;
-  height: 18px;
+  min-width: 19px;
+  height: 19px;
   padding: 0 5px;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 800;
   background: var(--badge);
   color: #fff;
-  box-shadow: 0 2px 6px -2px rgb(240 138 28 / 0.6);
+  box-shadow: 0 2px 6px -2px rgb(240 165 49 / 0.7);
 }
 .admin-nav-item[aria-current="page"] .admin-nav-count {
-  background: var(--brand);
+  background: var(--side-bg);
+  color: #fff;
   box-shadow: none;
+}
+/* "Upgrade to Pro" card above the user card. */
+.admin-promo {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 9px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 1px rgba(226, 185, 94, 0.35);
+}
+.admin-promo-art {
+  width: 62px;
+  height: 66px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.admin-promo-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #2a2208;
+  background: var(--gold);
+}
+.admin-promo-btn:hover {
+  filter: brightness(1.05);
 }
 .admin-user-card {
   display: flex;
   width: 100%;
   align-items: center;
-  gap: 9px;
-  padding: 6px 9px;
+  gap: 10px;
+  padding: 7px 8px;
   border-radius: 14px;
   text-align: left;
-  background: #fff;
-  box-shadow: 0 0 0 1px #eee8db, 0 6px 16px -10px rgba(60, 45, 10, 0.25);
-  transition: box-shadow 0.14s;
+  color: var(--side-text);
+  background: transparent;
+  transition: background 0.14s;
 }
 .admin-user-card:hover {
-  box-shadow: 0 0 0 1px #e0d7c4, 0 8px 20px -10px rgba(60, 45, 10, 0.32);
+  background: rgba(255, 255, 255, 0.07);
 }
 
 /* Top-bar chips */

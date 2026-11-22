@@ -33,6 +33,7 @@ import {
   IconBell,
   IconBin,
   IconClock,
+  IconColumns,
   IconCold,
   IconCheck,
   IconDownload,
@@ -208,6 +209,19 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
   const clearHref = href({ q: "", agent: "", type: "", source: "", temp: "", tag: "", flag: "", from: "", to: "" });
 
 
+  const viewToggle = (
+    <nav aria-label="View" className="crm-view-toggle">
+      <Link href={listHref} scroll={false} aria-current={!board ? "page" : undefined} className={`crm-view-btn${!board ? " active" : ""}`}>
+        <IconList />
+        Table
+      </Link>
+      <Link href={boardHref} scroll={false} aria-current={board ? "page" : undefined} className={`crm-view-btn${board ? " active" : ""}`}>
+        <IconColumns />
+        Board
+      </Link>
+    </nav>
+  );
+
   return (
     <div className="leads-ui">
       <LeadsShell search={search} openId={leadId}>
@@ -217,6 +231,7 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
             {desk && <span className="crm-desk">{deskLabel(desk)}</span>}
             <p>{isAdmin ? "Website enquiries arrive here automatically." : `Leads assigned to you${desk ? ` on the ${deskLabel(desk).toLowerCase()}` : ""}.`}</p>
           </div>
+          {board && viewToggle}
           <div className="crm-toolbar">
             {isAdmin && (
               <LeadModal
@@ -281,7 +296,9 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
           </div>
         </div>
 
+        {/* Table: stage tabs and the Table / Board switch share one line. Board: the switch sits in the title row. */}
         {!board && (
+        <div className="crm-tabrow">
           <nav className="crm-tabs" aria-label="Stages">
             {[
               { key: "open", label: "Open", icon: <IconInbox /> },
@@ -303,15 +320,14 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
               </Link>
             ))}
           </nav>
+          {viewToggle}
+        </div>
         )}
 
         <FilterBar
           values={{ q: params.q, type: params.type, agent: params.agent, source: params.source, temp: params.temp, tag: params.tag, flag: params.flag, from: params.from, to: params.to }}
           selects={selects}
           keep={keep}
-          view={params.view}
-          listHref={listHref}
-          boardHref={boardHref}
         />
 
         {chips.length > 0 && (

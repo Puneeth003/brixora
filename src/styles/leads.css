@@ -171,6 +171,25 @@
   background: color-mix(in srgb, var(--lx-deep) 85%, #000);
 }
 
+/* ---------- Stage tabs + Table / Board on one line ---------- */
+.leads-ui .crm-tabrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.leads-ui .crm-tabrow .crm-tabs {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-bottom: 0;
+}
+.leads-ui .crm-head .crm-view-toggle {
+  margin: 0;
+}
+.leads-ui .crm-tabrow .crm-view-toggle {
+  margin: 0 0 0 auto;
+  flex: 0 0 auto;
+}
 /* ---------- Stage tabs (rounded pills; the current one is filled dark green) ---------- */
 .leads-ui .crm-tabs {
   display: flex;
@@ -189,11 +208,11 @@
 .leads-ui .crm-tab {
   display: flex;
   align-items: center;
-  gap: 6px;
-  height: 36px;
-  padding: 0 12px;
-  border-radius: 11px;
-  font-size: 13.5px;
+  gap: 5px;
+  height: 34px;
+  padding: 0 7px;
+  border-radius: 10px;
+  font-size: 13px;
   flex: 0 0 auto;
   font-weight: 600;
   color: var(--lx-text);
@@ -221,14 +240,18 @@
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: color-mix(in srgb, currentColor 16%, transparent);
+  background: currentColor;
 }
 .leads-ui .crm-tab .crm-tab-tick svg {
   width: 10px;
   height: 10px;
+  color: #fff;
 }
 .leads-ui .crm-tab.active .crm-tab-tick {
   color: #fff !important;
+}
+.leads-ui .crm-tab.active .crm-tab-tick svg {
+  color: var(--lx-deep);
 }
 .leads-ui .crm-tab .crm-tab-dot {
   width: 13px;
@@ -459,12 +482,12 @@
 .leads-ui .crm-view-btn {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  height: 32px;
-  padding: 0 14px;
+  gap: 6px;
+  height: 34px;
+  padding: 0 9px;
   border: 0;
   background: transparent;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--lx-text);
   cursor: pointer;
@@ -1034,9 +1057,9 @@
   gap: 6px;
   padding: 6px 8px 6px 10px;
   border-radius: 11px;
-  background: #fff1d6;
+  background: #eef5e3;
   font-size: 13px;
-  border: 1.5px solid #f6c66e;
+  border: 1.5px solid #cfe2b4;
   color: var(--lx-text);
   font-weight: 600;
   box-shadow: 0 4px 12px -8px rgba(217, 119, 6, 0.6);

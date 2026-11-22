@@ -1,11 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { Dropdown, type DropdownOption } from "@/components/Dropdown";
 import { DatePicker } from "@/components/DatePicker";
-import { IconCalendar, IconColumns, IconList, IconSearch } from "./icons";
+import { IconCalendar, IconSearch } from "./icons";
 
 // Luca's filter bar for the Leads list: search with icon, compact filter selects
 // (Brixora's Dropdown, restyled), the "added" date range (Brixora's DatePicker), Reset
@@ -20,16 +19,10 @@ export function FilterBar({
   selects,
   /** Query string of what the filters don't change (tab, view, rows per page). */
   keep,
-  view,
-  listHref,
-  boardHref,
 }: {
   values: FilterValues;
   selects: FilterSelect[];
   keep: Record<string, string>;
-  view: "list" | "board";
-  listHref: string;
-  boardHref: string;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -112,16 +105,6 @@ export function FilterBar({
           Reset
         </button>
       </div>
-      <nav aria-label="View" className="crm-view-toggle">
-        <Link href={listHref} scroll={false} aria-current={view === "list" ? "page" : undefined} className={`crm-view-btn${view === "list" ? " active" : ""}`}>
-          <IconList />
-          Table
-        </Link>
-        <Link href={boardHref} scroll={false} aria-current={view === "board" ? "page" : undefined} className={`crm-view-btn${view === "board" ? " active" : ""}`}>
-          <IconColumns />
-          Board
-        </Link>
-      </nav>
     </>
   );
 }

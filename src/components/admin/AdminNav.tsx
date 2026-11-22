@@ -295,9 +295,9 @@ function Brand({ nav, brandName }: { nav: NavContext; brandName: string }) {
   const workspace = nav.isPartner ? "Partner" : nav.role === "admin" ? null : nav.desk ? deskLabel(nav.desk) : "Agent";
   return (
     <Link href="/admin" className="block px-2" aria-label={`${brandName} admin home`}>
-      {/* The public header's artwork (green and gold, with the tagline) for light backgrounds. */}
-      <Image src="/brand/logo-light.svg" alt={brandName} width={1014} height={248} unoptimized loading="eager" className="h-[36px] w-auto" />
-      {workspace && <span className="mt-1.5 block text-[11px] font-bold tracking-wider text-[var(--s-muted)] uppercase">{workspace} workspace</span>}
+      {/* The white-and-gold artwork (with the tagline) for the dark green sidebar. */}
+      <Image src="/brand/logo-dark.svg" alt={brandName} width={1014} height={248} unoptimized loading="eager" className="h-[40px] w-auto" />
+      {workspace && <span className="mt-1.5 block text-[11px] font-bold tracking-wider text-[var(--side-muted)] uppercase">{workspace} workspace</span>}
     </Link>
   );
 }
@@ -340,7 +340,10 @@ export function AdminSidebar({
         <div className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3 transition-opacity ${pending ? "opacity-60" : ""}`} aria-busy={pending}>
           <NavList sections={sections} />
         </div>
-        <div className="px-3 pt-1.5 pb-2.5">{footer}</div>
+        <div className="space-y-2 px-3 pt-1.5 pb-2.5">
+          {isAdmin && <UpgradeCard />}
+          {footer}
+        </div>
       </aside>
 
       <div className="fixed top-3 left-3 z-30 md:hidden">
@@ -361,11 +364,53 @@ export function AdminSidebar({
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3">
               <NavList sections={sections} onNavigate={() => setOpen(false)} />
             </div>
-            <div className="px-3 pt-1.5 pb-2.5">{footer}</div>
+            <div className="space-y-2 px-3 pt-1.5 pb-2.5">
+              {isAdmin && <UpgradeCard />}
+              {footer}
+            </div>
           </aside>
         </div>
       )}
     </>
+  );
+}
+
+/** The "Upgrade to Pro" card at the foot of the admin sidebar (opens Settings). */
+function UpgradeCard() {
+  return (
+    <div className="admin-promo">
+      <svg viewBox="0 0 62 66" className="admin-promo-art" aria-hidden>
+        <defs>
+          <linearGradient id="promo-sky" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#bfe0f2" />
+            <stop offset="1" stopColor="#f6e7c4" />
+          </linearGradient>
+        </defs>
+        <rect width="62" height="66" fill="url(#promo-sky)" />
+        <rect x="6" y="22" width="22" height="38" fill="#e9e2d2" />
+        <rect x="24" y="12" width="26" height="48" fill="#f7f3ea" />
+        <rect x="46" y="28" width="12" height="32" fill="#ded5c2" />
+        {[16, 24, 32, 40, 48].map((y) => (
+          <g key={y} fill="#5b6f78">
+            <rect x="28" y={y} width="5" height="4" />
+            <rect x="35" y={y} width="5" height="4" />
+            <rect x="42" y={y} width="5" height="4" />
+            <rect x="10" y={y + 10} width="4" height="3" opacity={y > 40 ? 0 : 1} />
+            <rect x="17" y={y + 10} width="4" height="3" opacity={y > 40 ? 0 : 1} />
+          </g>
+        ))}
+        <rect x="0" y="58" width="62" height="8" fill="#4f7a3a" />
+        <circle cx="6" cy="56" r="5" fill="#3f6b2e" />
+        <circle cx="56" cy="56" r="6" fill="#3f6b2e" />
+      </svg>
+      <div className="min-w-0">
+        <p className="text-[12.5px] leading-tight font-bold text-[var(--side-text)]">Upgrade to Pro</p>
+        <p className="mt-0.5 text-[10.5px] leading-snug text-[var(--side-muted)]">Unlock more features &amp; grow your business.</p>
+        <Link href="/admin/settings" className="admin-promo-btn">
+          Upgrade Plan <span aria-hidden>→</span>
+        </Link>
+      </div>
+    </div>
   );
 }
 
@@ -401,15 +446,15 @@ export function UserCard({ name, email, role, signOut }: { name: string; email: 
         </div>
       )}
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="admin-user-card">
-        <span className="relative flex size-8 shrink-0 items-center justify-center rounded-full bg-[var(--brand-deep)] text-[13px] font-extrabold text-white">
+        <span className="relative flex size-8 shrink-0 items-center justify-center rounded-full bg-[var(--gold-solid)] text-[13px] font-extrabold text-[#2a2208]">
           {initials}
-          <span className="absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-white bg-emerald-500" aria-hidden />
+          <span className="absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-[var(--side-bg)] bg-emerald-500" aria-hidden />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[14.5px] font-bold text-[var(--s-text)]">{name}</span>
-          <span className="block text-xs font-semibold text-[var(--s-muted)] capitalize">{role}</span>
+          <span className="block truncate text-[14px] font-bold text-[var(--side-text)]">{name}</span>
+          <span className="block text-xs font-medium text-[var(--side-muted)] capitalize">{role}</span>
         </span>
-        <svg viewBox="0 0 24 24" className={`size-4 shrink-0 text-[var(--s-text-2)] transition-transform ${open ? "rotate-180" : ""}`} fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <svg viewBox="0 0 24 24" className={`size-4 shrink-0 text-[var(--side-muted)] transition-transform ${open ? "rotate-180" : ""}`} fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           <path d="m6 9 6 6 6-6" />
         </svg>
       </button>
