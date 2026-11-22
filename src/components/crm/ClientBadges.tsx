@@ -1,13 +1,17 @@
-import { CLIENT_STATUSES, CLIENT_TYPES, label } from "@/lib/crm-constants";
+import { CLIENT_TYPES, label } from "@/lib/crm-constants";
 import { formatDateTime, formatPrice } from "@/lib/format";
-import type { Client, ClientStatus } from "@/lib/types";
+import { stageBadgeStyle } from "@/lib/lead-stages-shared";
+import type { Client } from "@/lib/types";
 
-export function ClientStatusBadge({ status }: { status: ClientStatus }) {
-  const s = CLIENT_STATUSES.find((x) => x.value === status);
+// Small CRM badges, safe in server and client components. The stage badge that looks the
+// stage up by key (server only) is ClientStatusBadge in ClientStageBadge.tsx.
+
+/** A stage pill from a stage's label and colour (see lead-stages-shared.ts). */
+export function StageBadge({ label: text, color }: { label: string; color: string }) {
   return (
-    <span className={`badge gap-1.5 whitespace-nowrap ${s?.color ?? "bg-zinc-100 text-zinc-700"}`}>
+    <span className="badge gap-1.5 whitespace-nowrap" style={stageBadgeStyle(color)}>
       <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-current" />
-      {s?.label ?? status}
+      {text}
     </span>
   );
 }

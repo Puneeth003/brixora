@@ -6,16 +6,20 @@ import { z } from "zod";
 import { endSession, recordAttempt, requireAdmin, requireStaff, tooManyAttempts, type Staff } from "@/lib/auth";
 import { db, transaction, uuid } from "@/lib/db";
 import { hashPassword, verifyPassword } from "@/lib/crypto";
-import { clientScope, loadClientFor, logClientActivity } from "@/lib/crm";
+import { advanceStage, changeClientStage, clientScope, loadClientFor, logClientActivity } from "@/lib/crm";
+import { clientDesk } from "@/lib/desks";
+import { isValidSource } from "@/lib/lead-sources";
+import { parseCustomFields } from "@/lib/lead-fields";
+import { findStage, stagesFor } from "@/lib/lead-stages";
+import { moveToTrash } from "@/lib/lead-trash";
 import { normalizeIndianPhone } from "@/lib/format";
 import { mailConfigured, mailErrorReason, passwordChangedEmail, sendMail, welcomeEmail } from "@/lib/mail";
 import { passwordProblem } from "@/lib/password";
 import { parseIstInput } from "@/lib/time";
 import { site } from "@/lib/site";
 import { notify, whatsappConnection } from "@/lib/whatsapp";
-import { CLIENT_STATUSES, WON_BODY_LIKE, label } from "@/lib/crm-constants";
 import { diffFields, logActivity } from "@/lib/activity";
-import type { ActionState, ClientStatus } from "@/lib/types";
+import type { ActionState } from "@/lib/types";
 
 // CRM actions. Every action re-checks the session; agents can only touch clients
 // assigned to them (loadClientFor), and only admins manage agents and members.
@@ -48,7 +52,8 @@ const clientSchema = z.object({
   alt_phone: z.string().trim().max(20).nullable(),
   email: z.string().trim().email("Enter a valid email").max(254).nullable(),
   type: z.enum(["buyer", "tenant", "seller", "landlord", "investor"]),
-  source: z.enum(["website", "walk_in", "referral", "phone", "whatsapp", "broker", "social", "other"]),
+  // A lead_sources key; checked against the table below.
+  source: z.string().trim().min(1, "Choose a source").max(60),
   listing_type: z.enum(["sale", "rent"]).nullable(),
   property_types: z.array(z.enum(["apartment", "villa", "independent_house", "plot", "commercial", "office", "shop", "warehouse"])).max(8),
   localities: z.string().trim().max(255).nullable(),
@@ -95,21 +100,50 @@ export async function saveClient(_prev: ActionState, formData: FormData): Promis
 
   // A form without the Desk field leaves the stored desk alone.
   const { desk, ...fields } = parsed.data;
-  const row = { ...fields, ...(formData.has("desk") ? { desk } : {}), phone, broker_id: broker, next_follow_up: nextFollowUp };
+  const before = id ? await loadClientFor(staff, id) : null;
+  if (id && !before) return { ok: false, error: "Client not found." };
+  if (!(await isValidSource(fields.source, before?.source))) return { ok: false, error: "Choose a source from the list." };
+  // Custom fields of the desk the lead will be on (feature: custom fields).
+  const fieldDesk = clientDesk({ desk: formData.has("desk") ? desk : (before?.desk ?? null), type: fields.type, listing_type: fields.listing_type });
+  const custom = await parseCustomFields(formData, fieldDesk, before?.custom_json ?? null);
+  if (!custom.ok) return { ok: false, error: custom.error };
+  const row = {
+    ...fields,
+    ...(formData.has("desk") ? { desk } : {}),
+    ...(custom.values !== undefined ? { custom_json: custom.values } : {}),
+    phone,
+    broker_id: broker,
+    next_follow_up: nextFollowUp,
+  };
 
-  if (id) {
-    const before = await loadClientFor(staff, id);
-    if (!before) return { ok: false, error: "Client not found." };
+  if (id && before) {
     const dup = await db.one<{ id: string }>("SELECT id FROM clients WHERE phone = ? AND id <> ?", [phone, id]);
     if (dup) return { ok: false, error: "Another client already has this phone number." };
+    // A desk change can leave the lead on a stage the new desk doesn't have: back to "new".
+    const newDesk = clientDesk({ desk: formData.has("desk") ? desk : before.desk, type: fields.type, listing_type: fields.listing_type });
+    const stageOk = findStage(await stagesFor(newDesk), before.status);
     await db.update("clients", { ...row, ...(staff.role === "admin" ? { assigned_to: assignee } : {}) }, "id = ?", [id]);
+    if (!stageOk) {
+      // Race-safe and on the timeline: only while the lead is still in the stage it had.
+      await changeClientStage(
+        { id, status: before.status, desk: formData.has("desk") ? desk : before.desk, type: fields.type, listing_type: fields.listing_type },
+        "new",
+        { actorId: staff.userId, note: "The lead's new desk has no such stage, so it went back to New." },
+      );
+    }
     if (staff.role === "admin" && assignee !== before.assigned_to) {
       await logClientActivity({ clientId: id, type: "assigned", body: await assigneeName(assignee), actorId: staff.userId });
     }
+    // The lead is shown in the Leads drawer and on its own page: redraw both.
+    revalidatePath("/admin/clients");
+    revalidatePath(`/admin/clients/${id}`);
     return { ok: true, message: "Saved." };
   }
 
-  const dup = await db.one<{ id: string; assigned_to: string | null }>("SELECT id, assigned_to FROM clients WHERE phone = ?", [phone]);
+  const dup = await db.one<{ id: string; assigned_to: string | null; deleted_at: string | null }>("SELECT id, assigned_to, deleted_at FROM clients WHERE phone = ?", [phone]);
+  if (dup?.deleted_at) {
+    return { ok: false, error: staff.role === "admin" ? "A client with this phone number is in Trash. Restore it from Trash." : "This number belongs to a deleted client. Ask an admin to restore it." };
+  }
   if (dup) {
     const visible = staff.role === "admin" || dup.assigned_to === staff.userId;
     return { ok: false, error: visible ? "A client with this phone number already exists." : "This client is already handled by another agent. Ask an admin." };
@@ -117,7 +151,8 @@ export async function saveClient(_prev: ActionState, formData: FormData): Promis
   const newId = uuid();
   await db.insert("clients", { id: newId, ...row, status: "new", assigned_to: assignee, created_by: staff.userId });
   await logClientActivity({ clientId: newId, type: "note", body: "Client added.", actorId: staff.userId });
-  redirect(`/admin/clients/${newId}`);
+  // Added from the Leads list's "Add lead" popup: open the new lead in the list's drawer.
+  redirect(formData.get("after") === "drawer" ? `/admin/clients?lead=${newId}` : `/admin/clients/${newId}`);
 }
 
 async function assigneeName(id: string | null) {
@@ -130,30 +165,18 @@ export async function changeClientStatus(_prev: ActionState, formData: FormData)
   const staff = await requireStaff();
   const client = await loadClientFor(staff, String(formData.get("id") ?? ""));
   if (!client) return { ok: false, error: "Client not found." };
-  const status = String(formData.get("status") ?? "") as ClientStatus;
-  if (!CLIENT_STATUSES.some((s) => s.value === status)) return { ok: false, error: "Choose a status." };
+  const status = String(formData.get("status") ?? "");
+  // Stages of the client's own desk (feature: stages).
+  const stage = findStage(await stagesFor(clientDesk(client)), status);
+  if (!stage) return { ok: false, error: "Choose a stage." };
   const lostReason = opt(formData.get("lost_reason"));
-  if (status === "lost" && !lostReason) return { ok: false, error: "Add a reason for losing this client." };
+  if (stage.kind === "lost" && !lostReason) return { ok: false, error: "Add a reason for losing this client." };
   if (status === client.status) return { ok: true, message: "No change." };
 
-  await db.update(
-    "clients",
-    {
-      status,
-      lost_reason: status === "lost" ? lostReason : null,
-      // Closed clients need no follow-up.
-      ...(status === "won" || status === "lost" ? { next_follow_up: null } : {}),
-    },
-    "id = ?",
-    [client.id],
-  );
-  await logClientActivity({
-    clientId: client.id,
-    type: "status",
-    body: `${label(CLIENT_STATUSES, client.status)} → ${label(CLIENT_STATUSES, status)}${lostReason && status === "lost" ? ` (${lostReason})` : ""}`,
-    actorId: staff.userId,
-  });
-  return { ok: true, message: "Status updated." };
+  const moved = await changeClientStage(client, status, { actorId: staff.userId, lostReason });
+  if (!moved) return { ok: false, error: "Someone else just changed this client's stage. Reload to see it." };
+  revalidatePath("/admin", "layout");
+  return { ok: true, message: "Stage updated." };
 }
 
 const LOGGABLE = ["note", "call", "whatsapp", "email", "meeting", "site_visit"] as const;
@@ -170,24 +193,14 @@ export async function addClientActivity(_prev: ActionState, formData: FormData):
   const property = propertyId && isUuid(propertyId) ? await db.one<{ id: string }>("SELECT id FROM properties WHERE id = ?", [propertyId]) : null;
 
   const nextFollowUp = parseIstInput(formData.get("next_follow_up"));
-  // A logged contact moves an early-stage lead along the pipeline.
-  let status: ClientStatus = client.status;
-  if (type === "site_visit" && (status === "new" || status === "contacted")) status = "site_visit";
-  else if (type !== "note" && status === "new") status = "contacted";
 
   await logClientActivity({ clientId: client.id, type: type as (typeof LOGGABLE)[number], body, propertyId: property?.id, actorId: staff.userId });
-  if (status !== client.status) {
-    await logClientActivity({
-      clientId: client.id,
-      type: "status",
-      body: `${label(CLIENT_STATUSES, client.status)} → ${label(CLIENT_STATUSES, status)}`,
-      actorId: staff.userId,
-    });
-  }
+  // A logged contact moves an early-stage lead along the pipeline (when the desk has those stages).
+  if (type === "site_visit") await advanceStage(client.id, ["new", "contacted"], "site_visit", staff.userId);
+  else if (type !== "note") await advanceStage(client.id, ["new"], "contacted", staff.userId);
   await db.update(
     "clients",
     {
-      status,
       ...(type === "note" ? {} : { last_contact_at: new Date() }),
       next_follow_up: nextFollowUp ?? (formData.get("clear_follow_up") === "on" ? null : client.next_follow_up),
     },
@@ -219,32 +232,20 @@ export async function markListingShared(clientId: string, propertyId: string) {
     propertyId: listing.id,
     actorId: staff.userId,
   });
-  if (client.status === "new") {
-    await logClientActivity({
-      clientId: client.id,
-      type: "status",
-      body: `${label(CLIENT_STATUSES, "new")} → ${label(CLIENT_STATUSES, "contacted")}`,
-      actorId: staff.userId,
-    });
-  }
-  await db.update("clients", { last_contact_at: new Date(), ...(client.status === "new" ? { status: "contacted" } : {}) }, "id = ?", [client.id]);
+  await advanceStage(client.id, ["new"], "contacted", staff.userId);
+  await db.update("clients", { last_contact_at: new Date() }, "id = ?", [client.id]);
   revalidatePath("/admin", "layout");
 }
 
+/**
+ * "Delete" a client = move it to Trash (soft delete, restorable for 30 days). Deleting
+ * for good happens only from Trash (trash-actions.ts → deleteForever in lead-trash.ts,
+ * which strips the timeline bodies like this action used to).
+ */
 export async function deleteClient(id: string) {
   const admin = await requireAdmin();
-  const client = isUuid(id) ? await db.one<{ id: string; name: string }>("SELECT id, name FROM clients WHERE id = ?", [id]) : null;
-  if (client) {
-    // With migration 007 the timeline rows outlive the client (client_id becomes NULL), so
-    // the agents' contact and win counts stay. Strip what was written about the person
-    // first; only "… → Won" status lines are kept, because wins are counted from them.
-    await db.run("UPDATE client_activities SET body = CASE WHEN type = 'status' AND body LIKE ? THEN body ELSE NULL END WHERE client_id = ?", [
-      WON_BODY_LIKE,
-      client.id,
-    ]);
-    await db.run("DELETE FROM clients WHERE id = ?", [client.id]);
-    await logActivity({ entityType: "client", entityId: client.id, action: "deleted", actorType: "admin", actorId: admin.userId, diff: { name: client.name } });
-  }
+  if (isUuid(id)) await moveToTrash([id], admin.userId);
+  revalidatePath("/admin/clients");
   redirect("/admin/clients");
 }
 
@@ -278,7 +279,7 @@ export async function replyToEnquiry(_prev: ActionState, formData: FormData): Pr
     if (enquiry.client_id) {
       await logClientActivity({ clientId: enquiry.client_id, type: "whatsapp", body: `Replied in account: ${body}`, actorId: staff.userId }, tx);
       await tx.update("clients", { last_contact_at: new Date() }, "id = ?", [enquiry.client_id]);
-      await tx.run("UPDATE clients SET status = 'contacted' WHERE id = ? AND status = 'new'", [enquiry.client_id]);
+      await advanceStage(enquiry.client_id, ["new"], "contacted", staff.userId, tx);
     }
   });
   // Nudge on WhatsApp; the reply itself is read in the account area.
@@ -520,7 +521,12 @@ export async function openMemberClient(id: string) {
   const staff = await requireAdmin();
   const m = await db.one<{ id: string; name: string | null; phone: string | null }>("SELECT id, name, phone FROM users WHERE id = ? AND role = 'owner'", [id]);
   if (!m?.phone) redirect("/admin/members");
-  const existing = await db.one<{ id: string }>("SELECT id FROM clients WHERE phone = ?", [m.phone]);
+  const existing = await db.one<{ id: string; deleted_at: string | null }>("SELECT id, deleted_at FROM clients WHERE phone = ?", [m.phone]);
+  if (existing?.deleted_at) {
+    // Opening a member's client on purpose brings it back out of Trash.
+    await db.update("clients", { deleted_at: null, deleted_by: null }, "id = ?", [existing.id]);
+    await logClientActivity({ clientId: existing.id, type: "restore", body: "Restored from Trash (opened from the member account).", actorId: staff.userId });
+  }
   if (existing) redirect(`/admin/clients/${existing.id}`);
   const owns = await db.count("SELECT COUNT(*) FROM properties WHERE owner_id = ? AND status <> 'draft'", [m.id]);
   const clientId = uuid();

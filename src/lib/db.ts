@@ -14,7 +14,21 @@ export const dbConfigured = Boolean(process.env.DB_USER && process.env.DB_NAME);
 
 // JSON columns, by name. Parsed here so MariaDB (which stores JSON as LONGTEXT) and
 // MySQL behave the same.
-const JSON_COLUMNS = new Set(["amenities", "original_submission", "proposed", "payload", "diff", "property_types", "checklist", "config", "audience", "params"]);
+const JSON_COLUMNS = new Set([
+  "amenities",
+  "original_submission",
+  "proposed",
+  "payload",
+  "diff",
+  "property_types",
+  "checklist",
+  "config",
+  "audience",
+  "params",
+  // CRM pipelines (migration 014).
+  "custom_json",
+  "options_json",
+]);
 
 function typeCast(field: TypeCastField, next: () => unknown) {
   if (JSON_COLUMNS.has(field.name)) {
@@ -147,7 +161,22 @@ export type Table =
   | "lead_shortlist_items"
   | "lead_shortlist_views"
   | "deals"
-  | "property_view_stats";
+  | "property_view_stats"
+  // CRM pipelines (migration 014)
+  | "lead_stages"
+  | "client_stage_changes"
+  | "lead_sources"
+  | "lead_custom_fields"
+  | "lead_tags"
+  | "client_tags"
+  | "lead_reminders"
+  | "client_files"
+  | "teams"
+  | "team_members"
+  | "lead_integrations"
+  | "lead_integration_events"
+  | "assignment_rules"
+  | "assignment_rule_targets";
 
 function setClause(row: Record<string, unknown>) {
   const keys = Object.keys(row).filter((k) => row[k] !== undefined);

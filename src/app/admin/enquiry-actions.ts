@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { logClientActivity, recordEnquiryInCrm } from "@/lib/crm";
+import { advanceStage, changeClientStage, logClientActivity, recordEnquiryInCrm } from "@/lib/crm";
+import type { Client } from "@/lib/types";
 
 // Quick actions on a lead opened from Leads → Enquiries (admin, like the Enquiries list).
 // Fuller editing stays on the client page.
@@ -51,8 +52,10 @@ export async function markContacted(enquiryId: string) {
   const admin = await requireAdmin();
   const lead = await leadOf(enquiryId);
   if (!lead?.client_id) return;
-  const changed = await db.update("clients", { status: "contacted", last_contact_at: new Date() }, "id = ? AND status = 'new'", [lead.client_id]);
-  if (changed) await logClientActivity({ clientId: lead.client_id, type: "status", body: "New → Contacted", actorId: admin.userId });
+  // Only when the lead's desk still has a "contacted" stage (stages are custom per desk).
+  if (await advanceStage(lead.client_id, ["new"], "contacted", admin.userId)) {
+    await db.update("clients", { last_contact_at: new Date() }, "id = ?", [lead.client_id]);
+  }
   refresh(enquiryId, lead.client_id);
 }
 
@@ -62,13 +65,13 @@ export async function markNotInterested(enquiryId: string, formData: FormData) {
   const lead = await leadOf(enquiryId);
   if (!lead?.client_id) return;
   const reason = String(formData.get("reason") ?? "").trim().slice(0, 250) || "Not interested";
-  const changed = await db.update(
-    "clients",
-    { status: "lost", lost_reason: reason, next_follow_up: null },
-    "id = ? AND status NOT IN ('won', 'lost')",
+  const client = await db.one<Pick<Client, "id" | "status" | "desk" | "type" | "listing_type">>(
+    "SELECT id, status, desk, type, listing_type FROM clients WHERE id = ?",
     [lead.client_id],
   );
-  if (changed) await logClientActivity({ clientId: lead.client_id, type: "status", body: `→ Lost (${reason})`, actorId: admin.userId });
+  if (client && client.status !== "won" && client.status !== "lost") {
+    await changeClientStage(client, "lost", { actorId: admin.userId, lostReason: reason });
+  }
   refresh(enquiryId, lead.client_id);
 }
 

@@ -4,9 +4,11 @@ import { PasswordInput } from "@/components/admin/PasswordInput";
 import { Dropdown } from "@/components/Dropdown";
 import { useActionState, useId, useState } from "react";
 import { addClientActivity, changeClientStatus, changeOwnPassword, replyToEnquiry, saveAgent, saveClient, sendAgentWelcome } from "@/app/admin/crm-actions";
-import { ACTIVITY_TYPES, AGENT_TYPES, CLIENT_SOURCES, CLIENT_STATUSES, CLIENT_TYPES } from "@/lib/crm-constants";
+import { ACTIVITY_TYPES, AGENT_TYPES, CLIENT_SOURCES, CLIENT_TYPES } from "@/lib/crm-constants";
+import { stageBadgeStyle, type LeadStage } from "@/lib/lead-stages-shared";
 import { PROPERTY_TYPES } from "@/lib/constants";
-import { DESKS } from "@/lib/desks";
+import { DESKS, deskForClientType, isDesk } from "@/lib/desks";
+import { ClientFormDeskContext } from "@/components/crm/fields/desk-context";
 import type { ActionState, Agent, AgentType, Client } from "@/lib/types";
 import { DatePicker } from "@/components/DatePicker";
 
@@ -29,6 +31,9 @@ export function ClientForm({
   isAdmin,
   followUpValue,
   defaultType = "buyer",
+  sources = CLIENT_SOURCES,
+  extraFields,
+  afterSave,
 }: {
   client?: Client;
   staff: StaffOption[];
@@ -36,14 +41,27 @@ export function ClientForm({
   followUpValue?: string;
   /** Client type a new client starts with (a desk agent's usual type). */
   defaultType?: Client["type"];
+  /** Lead sources to choose from (sourceOptions() from lead-sources). */
+  sources?: { value: string; label: string }[];
+  /** Extra inputs before Notes: the desk's custom fields (feature: custom fields), named cf_<key>. */
+  extraFields?: React.ReactNode;
+  /** New client only: "drawer" opens it in the Leads list's drawer after saving (Add lead popup). */
+  afterSave?: "drawer";
 }) {
   const [state, action, pending] = useActionState(saveClient, null);
   const brokers = staff.filter((s) => s.agent_type === "broker");
   const assignable = staff.filter((s) => s.agent_type !== "broker");
   const formId = useId();
+  // Tracked so the custom fields (extraFields) follow the desk the form is set to.
+  const [type, setType] = useState<string>(client?.type ?? defaultType);
+  const [listingType, setListingType] = useState<string>(client?.listing_type ?? "");
+  const [desk, setDesk] = useState<string>(client?.desk ?? "");
+  const formDesk = isDesk(desk) ? desk : deskForClientType(type as Client["type"], listingType === "rent" || listingType === "sale" ? listingType : null);
   return (
+    <ClientFormDeskContext value={formDesk}>
     <form action={action} className="grid gap-x-4 gap-y-4 sm:grid-cols-2">
       {client && <input type="hidden" name="id" value={client.id} />}
+      {!client && afterSave && <input type="hidden" name="after" value={afterSave} />}
       <Caption first>Contact</Caption>
       <Field label="Name">
         <input name="name" defaultValue={client?.name} required className="input" />
@@ -58,10 +76,10 @@ export function ClientForm({
         <input name="email" type="email" defaultValue={client?.email ?? ""} className="input" />
       </Field>
       <Field label="Client type" htmlFor={`${formId}-type`}>
-        <Dropdown id={`${formId}-type`} variant="field" name="type" label="Client type" defaultValue={client?.type ?? defaultType} options={CLIENT_TYPES} />
+        <Dropdown id={`${formId}-type`} variant="field" name="type" label="Client type" value={type} onChange={setType} options={CLIENT_TYPES} />
       </Field>
       <Field label="Source" htmlFor={`${formId}-source`}>
-        <Dropdown id={`${formId}-source`} variant="field" name="source" label="Source" defaultValue={client?.source ?? "phone"} options={CLIENT_SOURCES} />
+        <Dropdown id={`${formId}-source`} variant="field" name="source" label="Source" defaultValue={client?.source ?? "phone"} options={sources} />
       </Field>
       <Caption>Requirement</Caption>
       <Field label="Looking to" htmlFor={`${formId}-listing`}>
@@ -70,7 +88,8 @@ export function ClientForm({
           variant="field"
           name="listing_type"
           label="Looking to"
-          defaultValue={client?.listing_type ?? ""}
+          value={listingType}
+          onChange={setListingType}
           options={[
             { value: "", label: "—" },
             { value: "sale", label: "Buy / sell" },
@@ -125,7 +144,8 @@ export function ClientForm({
           variant="field"
           name="desk"
           label="Desk"
-          defaultValue={client?.desk ?? ""}
+          value={desk}
+          onChange={setDesk}
           options={[{ value: "", label: "Decide from the client type" }, ...DESKS.map((d) => ({ value: d.value, label: d.label, hint: d.description }))]}
         />
       </Field>
@@ -143,6 +163,7 @@ export function ClientForm({
       <Field label="Next follow-up">
         <DatePicker name="next_follow_up" withTime defaultValue={followUpValue ?? ""} />
       </Field>
+      {extraFields}
       <Caption>Notes</Caption>
       <Field label="Notes" className="sm:col-span-2">
         <textarea name="notes" rows={3} defaultValue={client?.notes ?? ""} className="input" />
@@ -154,6 +175,7 @@ export function ClientForm({
         <Status state={state} />
       </div>
     </form>
+    </ClientFormDeskContext>
   );
 }
 
@@ -189,30 +211,33 @@ function Field({ label, children, className = "", htmlFor }: { label: string; ch
 // Pipeline status
 // ---------------------------------------------------------------------------
 
-export function StatusForm({ client }: { client: Pick<Client, "id" | "status" | "lost_reason"> }) {
+/** The lead's stage, picked from its desk's stages (`stages`: stagesFor(clientDesk(client))). */
+export function StatusForm({ client, stages }: { client: Pick<Client, "id" | "status" | "lost_reason">; stages: LeadStage[] }) {
   const [state, action, pending] = useActionState(changeClientStatus, null);
   const [status, setStatus] = useState(client.status);
+  const lost = stages.find((s) => s.key === status)?.kind === "lost";
   return (
     <form action={action} className="space-y-3">
       <input type="hidden" name="id" value={client.id} />
       <div className="flex flex-wrap gap-1 rounded-2xl bg-[var(--s-seg)] p-1">
-        {CLIENT_STATUSES.map((s) => (
+        {stages.map((s) => (
           <label
-            key={s.value}
+            key={s.key}
+            style={status === s.key ? stageBadgeStyle(s.color) : undefined}
             className={`flex-1 cursor-pointer whitespace-nowrap rounded-xl px-3 py-2 text-center text-sm font-bold transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[var(--brand)] ${
-              status === s.value ? `${s.color} shadow-[var(--s-field-shadow)]` : "text-[var(--s-muted)] hover:bg-white/70 hover:text-[var(--s-text)]"
+              status === s.key ? "shadow-[var(--s-field-shadow)]" : "text-[var(--s-muted)] hover:bg-white/70 hover:text-[var(--s-text)]"
             }`}
           >
-            <input type="radio" name="status" value={s.value} checked={status === s.value} onChange={() => setStatus(s.value)} className="sr-only" />
+            <input type="radio" name="status" value={s.key} checked={status === s.key} onChange={() => setStatus(s.key)} className="sr-only" />
             {s.label}
           </label>
         ))}
       </div>
-      {status === "lost" && <input name="lost_reason" defaultValue={client.lost_reason ?? ""} placeholder="Why was this client lost?" className="input" required />}
+      {lost && <input name="lost_reason" defaultValue={client.lost_reason ?? ""} placeholder="Why was this client lost?" className="input" required />}
       {status !== client.status && (
         <div className="flex items-center gap-3">
           <button className="btn-primary px-4 py-2 text-sm" disabled={pending}>
-            {pending ? "Saving…" : "Update status"}
+            {pending ? "Saving…" : "Update stage"}
           </button>
           <button type="button" className="text-sm font-bold text-[var(--s-muted)] hover:text-[var(--s-text)]" onClick={() => setStatus(client.status)}>
             Cancel

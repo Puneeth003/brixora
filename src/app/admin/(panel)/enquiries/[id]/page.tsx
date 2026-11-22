@@ -5,7 +5,12 @@ import { connection } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { staffOptions } from "@/lib/crm";
-import { CLIENT_SOURCES, CLIENT_STATUSES, label } from "@/lib/crm-constants";
+import { sourceLabelOf } from "@/lib/lead-sources";
+import { clientDesk } from "@/lib/desks";
+import { ClientStatusBadge } from "@/components/crm/ClientStageBadge";
+import { StageSlaBadge } from "@/components/crm/stages/StageSlaBadge";
+import { StatusForm } from "@/components/crm/forms";
+import { findStage, stagesFor } from "@/lib/lead-stages";
 import { displayPhone, formatDateTime, formatPrice } from "@/lib/format";
 import { nowMs } from "@/lib/time";
 import { bestSuggestions, requirementsFor, MATCH_TIERS, type ScoredListing } from "@/lib/match-score";
@@ -102,11 +107,14 @@ export default async function EnquiryLeadPage({ params }: PageProps<"/admin/enqu
     : partner
       ? `Partner: ${partner.name ?? "partner"}${partner.company ? ` (${partner.company})` : ""}`
       : client
-        ? label(CLIENT_SOURCES, client.source)
+        ? await sourceLabelOf(client.source)
         : "Website enquiry";
   const digits = e.phone.replace(/\D/g, "");
   const agents = staff.filter((s) => s.agent_type === null || s.agent_type === "agent");
   const open = client && client.status !== "won" && client.status !== "lost";
+  // The lead's desk's stages (custom per desk): the stage picker, and "mark contacted" only when the desk has that stage.
+  const stages = client ? await stagesFor(clientDesk(client)) : [];
+  const canMarkContacted = client?.status === "new" && Boolean(findStage(stages, "contacted"));
 
   return (
     <div className="space-y-6">
@@ -118,7 +126,8 @@ export default async function EnquiryLeadPage({ params }: PageProps<"/admin/enqu
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-[26px] font-extrabold tracking-tight">{e.name}</h1>
-            {client && <span className={`badge ${CLIENT_STATUSES.find((s) => s.value === client.status)?.color ?? ""}`}>{label(CLIENT_STATUSES, client.status)}</span>}
+            {client && <ClientStatusBadge status={client.status} desk={clientDesk(client)} />}
+            {client && <StageSlaBadge client={client} now={now} />}
           </div>
           <p className="mt-1 text-sm text-[var(--s-muted)]">
             {displayPhone(e.phone)} · enquired {formatDateTime(e.created_at)}
@@ -237,11 +246,15 @@ export default async function EnquiryLeadPage({ params }: PageProps<"/admin/enqu
             {!client && <p className="text-[var(--s-muted)]">Create the lead in the CRM first to assign it and track it.</p>}
             {client && (
               <>
-                {client.status === "new" && (
+                {canMarkContacted && (
                   <form action={markContacted.bind(null, e.id)}>
                     <button className="btn-primary w-full">I&apos;ve called them: mark contacted</button>
                   </form>
                 )}
+                <div className="space-y-2">
+                  <p className="label">Stage</p>
+                  <StatusForm client={client} stages={stages} />
+                </div>
                 <form action={assignEnquiryLead.bind(null, e.id)} className="space-y-2">
                   <Dropdown
                     name="agent"

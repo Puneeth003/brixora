@@ -2,7 +2,8 @@ import "server-only";
 import { db } from "@/lib/db";
 import { staffOptions } from "@/lib/crm";
 import { formatPrice } from "@/lib/format";
-import { CLIENT_STATUSES, CLIENT_TYPES, label } from "@/lib/crm-constants";
+import { CLIENT_TYPES, label } from "@/lib/crm-constants";
+import { mergedStages, stageLabel, stageMap } from "@/lib/lead-stages";
 import type { DropdownOption } from "@/components/Dropdown";
 import type { ListingOption } from "@/components/deals/DealForm";
 import type { ClientStatus, ClientType, ListingType } from "@/lib/types";
@@ -14,10 +15,10 @@ export async function dealFormOptions(
   keep: { clientId?: string | null; propertyId?: string | null; agentId?: string | null; partnerId?: string | null } = {},
 ) {
   const keepStaff = [keep.agentId, keep.partnerId].filter((v): v is string => !!v);
-  const [clients, listings, staff, kept] = await Promise.all([
+  const [clients, listings, staff, kept, stages] = await Promise.all([
     db.all<{ id: string; name: string; type: ClientType; status: ClientStatus }>(
       `SELECT id, name, type, status FROM clients
-        WHERE status NOT IN ('lost') OR id = ?
+        WHERE (status NOT IN ('lost') AND deleted_at IS NULL) OR id = ?
         ORDER BY (id = ?) DESC, updated_at DESC LIMIT 1000`,
       [keep.clientId ?? "", keep.clientId ?? ""],
     ),
@@ -35,8 +36,9 @@ export async function dealFormOptions(
           keepStaff,
         )
       : [],
+    stageMap().then(mergedStages),
   ]);
-  const clientOptions: DropdownOption[] = clients.map((c) => ({ value: c.id, label: c.name, hint: `${label(CLIENT_TYPES, c.type)} · ${label(CLIENT_STATUSES, c.status)}` }));
+  const clientOptions: DropdownOption[] = clients.map((c) => ({ value: c.id, label: c.name, hint: `${label(CLIENT_TYPES, c.type)} · ${stageLabel(stages, c.status)}` }));
   const listingOptions: ListingOption[] = listings.map((p) => ({
     id: p.id,
     label: `${p.reference_no} · ${p.title}`,

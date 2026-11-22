@@ -6,6 +6,7 @@ import { activeDesk } from "@/lib/desks-server";
 import { clientDeskFilter, enquiryDeskFilter, ownerSideDeskFilter } from "@/lib/desks";
 import { db } from "@/lib/db";
 import { getSite } from "@/lib/site-settings";
+import { reminderBadgeCount } from "@/lib/reminders";
 import { fromNow, startOfTodayIstIso } from "@/lib/time";
 import { AdminSidebar, UserCard } from "@/components/admin/AdminNav";
 import { adminSignOut } from "../actions";
@@ -41,7 +42,7 @@ async function Shell({ children }: { children: React.ReactNode }) {
   const mine = (col: string) => (isAdmin ? "" : ` AND ${col} = ?`);
   const me = isAdmin ? [] : [staff.userId];
   const endOfToday = new Date(new Date(startOfTodayIstIso()).getTime() + 86_400_000);
-  const [submissions, requests, failed, followUps, unread, theme, visits, enquiries, site, leadVisits] = await Promise.all([
+  const [submissions, requests, failed, followUps, unread, theme, visits, enquiries, site, leadVisits, reminders] = await Promise.all([
     isAdmin
       ? db.one<{ sale: number | null; rent: number | null }>(
           "SELECT SUM(listing_type = 'sale') AS sale, SUM(listing_type = 'rent') AS rent FROM properties WHERE status IN ('pending', 'under_review')",
@@ -57,7 +58,7 @@ async function Shell({ children }: { children: React.ReactNode }) {
     isAdmin ? db.count("SELECT COUNT(*) FROM messages WHERE status = 'failed'") : 0,
     partner
       ? 0
-      : db.count(`SELECT COUNT(*) FROM clients c WHERE c.next_follow_up <= ? AND c.status NOT IN ('won', 'lost') AND ${clientDesk.sql}${mine("c.assigned_to")}`, [
+      : db.count(`SELECT COUNT(*) FROM clients c WHERE c.next_follow_up <= ? AND c.status NOT IN ('won', 'lost') AND c.deleted_at IS NULL AND ${clientDesk.sql}${mine("c.assigned_to")}`, [
           fromNow(86_400_000),
           ...clientDesk.values,
           ...me,
@@ -68,7 +69,7 @@ async function Shell({ children }: { children: React.ReactNode }) {
       : db.count(
           `SELECT COUNT(*) FROM enquiry_messages m JOIN enquiries e ON e.id = m.enquiry_id LEFT JOIN clients c ON c.id = e.client_id
              LEFT JOIN properties p ON p.id = e.property_id
-            WHERE m.sender = 'member' AND m.read_at IS NULL${mine("c.assigned_to")}`,
+            WHERE m.sender = 'member' AND m.read_at IS NULL AND c.deleted_at IS NULL${mine("c.assigned_to")}`,
           // Not desk-filtered: the Inbox page lists every thread, so the badge must match it.
           me,
         ),
@@ -86,7 +87,7 @@ async function Shell({ children }: { children: React.ReactNode }) {
     isAdmin
       ? db.count(
           `SELECT COUNT(*) FROM enquiries e LEFT JOIN clients c ON c.id = e.client_id LEFT JOIN properties p ON p.id = e.property_id
-            WHERE (c.id IS NULL OR c.status = 'new') AND ${enquiryDesk.sql}`,
+            WHERE (c.id IS NULL OR c.status = 'new') AND c.deleted_at IS NULL AND ${enquiryDesk.sql}`,
           enquiryDesk.values,
         )
       : 0,
@@ -96,9 +97,11 @@ async function Shell({ children }: { children: React.ReactNode }) {
       ? 0
       : db.count(
           `SELECT COUNT(*) FROM lead_visits v JOIN clients c ON c.id = v.client_id
-            WHERE (v.status = 'requested' OR (v.status = 'confirmed' AND v.scheduled_at < ?))${mine("c.assigned_to")}`,
+            WHERE (v.status = 'requested' OR (v.status = 'confirmed' AND v.scheduled_at < ?)) AND c.deleted_at IS NULL${mine("c.assigned_to")}`,
           [endOfToday, ...me],
         ),
+    // Own reminders due by the end of today (feature: reminders).
+    partner ? 0 : reminderBadgeCount(staff),
   ]);
   const color = (name: string) => {
     const v = theme.find((t) => t.name === name)?.value;
@@ -136,6 +139,7 @@ async function Shell({ children }: { children: React.ReactNode }) {
           saleVisits: Number(visits?.sale ?? 0),
           rentVisits: Number(visits?.rent ?? 0),
           enquiries,
+          reminders,
         }}
         footer={<UserCard name={displayName} email={staff.email} role={partner ? "partner" : staff.role} signOut={signOut} />}
       />

@@ -182,3 +182,13 @@ export function Pagination({ page, perPage, total, href }: { page: number; perPa
     </nav>
   );
 }
+
+/** Placeholder body for a page that isn't built yet. */
+export function ComingSoon({ children }: { children?: React.ReactNode }) {
+  return (
+    <section className="card p-6 sm:p-7">
+      <span className="badge bg-[var(--s-seg)] text-[var(--s-text-2)]">Coming soon</span>
+      <p className="mt-3 text-sm text-[var(--s-muted)]">{children ?? "This page is being built."}</p>
+    </section>
+  );
+}

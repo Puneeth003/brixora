@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import "@/styles/leads.css";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { requireStaff } from "@/lib/auth";
@@ -7,17 +8,31 @@ import { db } from "@/lib/db";
 import { loadClientFor, matchingListings, staffOptions } from "@/lib/crm";
 import { displayPhone, formatDate, formatDateTime, formatPrice } from "@/lib/format";
 import { istInputValue, nowMs } from "@/lib/time";
-import { ACTIVITY_TYPES, CLIENT_SOURCES, label } from "@/lib/crm-constants";
+import { allSources, sourceLabel, sourceOptions } from "@/lib/lead-sources";
+import { clientDesk } from "@/lib/desks";
 import { PropertyStatusBadge } from "@/components/StatusBadge";
-import { ClientStatusBadge, FollowUp, requirementSummary } from "@/components/crm/ClientBadges";
-import { ActivityForm, ClientForm, ReplyForm, StatusForm } from "@/components/crm/forms";
+import { FollowUp, requirementSummary } from "@/components/crm/ClientBadges";
+import { ClientStatusBadge } from "@/components/crm/ClientStageBadge";
+import { ActivityForm, ClientForm, ReplyForm } from "@/components/crm/forms";
+import { ClientTimeline, type TimelineEntry } from "@/components/crm/ClientTimeline";
+import { StagePipeline } from "@/components/crm/stages/StagePipeline";
+import { StageSlaBadge } from "@/components/crm/stages/StageSlaBadge";
+import { CustomFieldsPanel } from "@/components/crm/fields/CustomFieldsPanel";
+import { CustomFieldInputs } from "@/components/crm/fields/CustomFieldInputs";
+import { LeadHeaderExtras } from "@/components/crm/lead-flags/LeadHeaderExtras";
+import { ReminderPanel } from "@/components/crm/reminders/ReminderPanel";
+import { NotesPanel } from "@/components/crm/notes/NotesPanel";
+import { FilesPanel } from "@/components/crm/files/FilesPanel";
+import { TrashClientButton } from "@/components/crm/trash/TrashClientButton";
 import { BestSuggestions } from "@/components/crm/BestSuggestions";
 import { ShortlistSelectionProvider } from "@/components/crm/shortlist/selection";
 import { ShortlistPanel } from "@/components/crm/shortlist/ShortlistPanel";
 import { ClientVisits } from "@/components/crm/visits/ClientVisits";
 import { ConvertToDeal } from "@/components/deals/ConvertToDeal";
-import { deleteClient, markEnquiryRead } from "../../../crm-actions";
-import type { ClientActivity, EnquiryMessage, PropertyStatus } from "@/lib/types";
+import { HighlightStar } from "@/components/leads/LeadRowParts";
+import { IconMail, IconPhone, IconWhatsApp } from "@/components/leads/icons";
+import { markEnquiryRead } from "../../../crm-actions";
+import type { EnquiryMessage, PropertyStatus } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Client" };
 
@@ -31,8 +46,8 @@ export default async function ClientPage({ params }: PageProps<"/admin/clients/[
   if (!c) notFound();
   const now = nowMs();
 
-  const [activities, enquiries, people, member, interest, matches, staffList] = await Promise.all([
-    db.all<ClientActivity & { actor_name: string | null; reference_no: string | null }>(
+  const [activities, enquiries, people, member, interest, matches, staffList, sources] = await Promise.all([
+    db.all<TimelineEntry>(
       `SELECT a.*, u.name AS actor_name, p.reference_no FROM client_activities a
          LEFT JOIN users u ON u.id = a.actor_id LEFT JOIN properties p ON p.id = a.property_id
         WHERE a.client_id = ? ORDER BY a.created_at DESC LIMIT 200`,
@@ -60,6 +75,7 @@ export default async function ClientPage({ params }: PageProps<"/admin/clients/[
       : Promise.resolve(null),
     matchingListings(c),
     staffOptions(),
+    allSources(),
   ]);
 
   const messages = enquiries.length
@@ -96,53 +112,61 @@ export default async function ClientPage({ params }: PageProps<"/admin/clients/[
       .slice(0, 2)
       .map((w) => w[0]?.toUpperCase())
       .join("") || "?";
-  const chip = "inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-2 text-sm font-bold text-[var(--s-text)] shadow-[var(--s-shadow)] transition hover:text-[var(--brand)]";
 
   return (
     // Listings ticked in Best suggestions feed the shortlist composer (feature: shortlist).
     <ShortlistSelectionProvider>
-      <div className="space-y-6">
-        <Link href="/admin/clients" className="inline-flex items-center gap-1 text-sm font-bold text-[var(--s-muted)] hover:text-[var(--brand)]">
-          ← Clients
+      {/* The Leads look (Luca CRM), scoped to this page by .leads-ui (styles/leads.css). */}
+      <div className="leads-ui lead-page space-y-5">
+        <Link href="/admin/clients" className="lp-back">
+          ← Leads
         </Link>
 
-        <header className="card flex flex-wrap items-center gap-5 p-6">
-          <span aria-hidden className="grid h-16 w-16 shrink-0 place-items-center rounded-full bg-[var(--s-brand-soft)] text-xl font-extrabold text-[var(--brand)]">
-            {initials}
-          </span>
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-[28px] font-extrabold leading-tight tracking-tight">{c.name}</h1>
-              <ClientStatusBadge status={c.status} />
-              {member && <span className="badge bg-[var(--s-brand-soft)] text-[var(--brand)]">Member</span>}
+        <header className="lp-head">
+          <div className="dw-hd">
+            <span aria-hidden className="dw-avt">
+              {initials}
+            </span>
+            <div className="dw-title">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-[22px] leading-tight font-extrabold tracking-tight text-[#101828]">{c.name}</h1>
+                <ClientStatusBadge status={c.status} desk={clientDesk(c)} />
+                <StageSlaBadge client={c} now={now} />
+                {member && <span className="badge bg-[var(--s-brand-soft)] text-[var(--brand)]">Member</span>}
+              </div>
+              <p>
+                {displayPhone(c.phone)} · {sourceLabel(sources, c.source)} · added {formatDate(c.created_at)}
+              </p>
             </div>
-            <p className="mt-1 text-sm text-[var(--s-muted)]">
-              {label(CLIENT_SOURCES, c.source)} · added {formatDate(c.created_at)}
-            </p>
-          </div>
-          <div className="flex w-full flex-wrap gap-2 sm:w-auto">
-            <a href={`tel:+${c.phone}`} className={chip}>
-              <span aria-hidden>☎</span> {displayPhone(c.phone)}
-            </a>
-            <a href={wa} target="_blank" rel="noopener" className={chip}>
-              <span aria-hidden className="text-[var(--brand)]">●</span> WhatsApp ↗
-            </a>
-            {c.email && (
-              <a href={`mailto:${c.email}`} className={`${chip} max-w-full`}>
-                <span aria-hidden>✉</span> <span className="truncate">{c.email}</span>
+            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+              <a href={`tel:+${c.phone}`} className="lp-chip call">
+                <IconPhone /> {displayPhone(c.phone)}
               </a>
-            )}
-            <ConvertToDeal client={c} staff={staff} />
+              <a href={wa} target="_blank" rel="noopener" className="lp-chip wa">
+                <IconWhatsApp /> WhatsApp
+              </a>
+              {c.email && (
+                <a href={`mailto:${c.email}`} className="lp-chip mail">
+                  <IconMail /> <span className="truncate">{c.email}</span>
+                </a>
+              )}
+              <ConvertToDeal client={c} staff={staff} />
+              <HighlightStar id={c.id} on={Boolean(c.is_highlighted)} variant="header" />
+            </div>
+          </div>
+          <div className="dw-tagstrip">
+            <LeadHeaderExtras client={c} staff={staff} />
           </div>
         </header>
 
-        <div className="grid gap-6 xl:grid-cols-[1fr_360px]">
-          <div className="min-w-0 space-y-6">
+        <div className="grid gap-5 xl:grid-cols-[1fr_380px]">
+          <div className="min-w-0 space-y-5">
             <section className="card space-y-4 p-6">
               <SectionTitle>Pipeline</SectionTitle>
-              <StatusForm client={c} />
-              {c.status === "lost" && c.lost_reason && <p className="text-sm text-[var(--s-muted)]">Lost: {c.lost_reason}</p>}
+              <StagePipeline client={c} staff={staff} />
             </section>
+
+            <NotesPanel client={c} staff={staff} />
 
             <section className="card space-y-4 p-6">
               <SectionTitle>Log a call, visit or note</SectionTitle>
@@ -196,32 +220,10 @@ export default async function ClientPage({ params }: PageProps<"/admin/clients/[
               </section>
             )}
 
-            <section className="card p-6">
-              <SectionTitle count={activities.length || undefined}>Timeline</SectionTitle>
-              {activities.length ? (
-                <ol className="relative mt-4 space-y-4 text-sm before:absolute before:bottom-2 before:left-[5px] before:top-2 before:w-0.5 before:bg-[var(--s-border)]">
-                  {activities.map((a) => (
-                    <li key={a.id} className="relative pl-7">
-                      <span aria-hidden className={`absolute left-0 top-1 h-3 w-3 rounded-full ring-4 ring-white ${DOT[a.type] ?? "bg-zinc-400"}`} />
-                      <p>
-                        <span className="font-bold">{label(ACTIVITY_TYPES, a.type)}</span>{" "}
-                        <span className="text-[var(--s-muted)]">
-                          {a.actor_name ? `by ${a.actor_name} · ` : ""}
-                          {formatDateTime(a.created_at)}
-                          {a.reference_no ? ` · ${a.reference_no}` : ""}
-                        </span>
-                      </p>
-                      {a.body && <p className="mt-1 whitespace-pre-line text-[var(--s-text-2)]">{a.body}</p>}
-                    </li>
-                  ))}
-                </ol>
-              ) : (
-                <p className="mt-3 text-sm text-[var(--s-muted)]">Nothing logged yet.</p>
-              )}
-            </section>
+            <ClientTimeline activities={activities} staff={staff} />
           </div>
 
-          <aside className="space-y-6">
+          <aside className="space-y-5">
             <section className="card space-y-4 p-6 text-sm">
               <SectionTitle>Summary</SectionTitle>
               <p className="font-semibold text-[var(--s-text-2)]">{requirementSummary(c)}</p>
@@ -248,6 +250,12 @@ export default async function ClientPage({ params }: PageProps<"/admin/clients/[
               </dl>
               {c.notes && <p className="whitespace-pre-line rounded-2xl bg-[var(--s-bg)] p-4 text-[var(--s-text-2)]">{c.notes}</p>}
             </section>
+
+            <ReminderPanel client={c} staff={staff} now={now} />
+
+            <CustomFieldsPanel client={c} staff={staff} />
+
+            <FilesPanel client={c} staff={staff} />
 
             {member && (
               <section className="card space-y-3 p-6 text-sm">
@@ -289,35 +297,24 @@ export default async function ClientPage({ params }: PageProps<"/admin/clients/[
                 </span>
               </summary>
               <div className="mt-5">
-                <ClientForm client={c} staff={staffList} isAdmin={staff.role === "admin"} followUpValue={istInputValue(c.next_follow_up)} />
+                <ClientForm
+                  client={c}
+                  staff={staffList}
+                  isAdmin={staff.role === "admin"}
+                  followUpValue={istInputValue(c.next_follow_up)}
+                  sources={sourceOptions(sources, c.source)}
+                  extraFields={<CustomFieldInputs desk={clientDesk(c)} values={c.custom_json} />}
+                />
               </div>
             </details>
 
-            {staff.role === "admin" && (
-              <form action={deleteClient.bind(null, c.id)} className="px-1">
-                <button className="text-sm font-bold text-[var(--s-late)] hover:underline">Delete client and timeline</button>
-              </form>
-            )}
+            <TrashClientButton client={c} staff={staff} />
           </aside>
         </div>
       </div>
     </ShortlistSelectionProvider>
   );
 }
-
-const DOT: Record<string, string> = {
-  note: "bg-zinc-400",
-  call: "bg-sky-500",
-  whatsapp: "bg-emerald-500",
-  email: "bg-indigo-500",
-  meeting: "bg-amber-500",
-  site_visit: "bg-violet-500",
-  status: "bg-[var(--brand)]",
-  assigned: "bg-pink-500",
-  enquiry: "bg-cyan-500",
-  shortlist: "bg-teal-500",
-  deal: "bg-emerald-600",
-};
 
 function SectionTitle({ children, count }: { children: React.ReactNode; count?: number }) {
   return (

@@ -4,14 +4,13 @@ import { revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdmin } from "@/lib/auth";
 import { db, transaction, uuid, type Db } from "@/lib/db";
-import { logClientActivity } from "@/lib/crm";
+import { changeClientStage, logClientActivity } from "@/lib/crm";
 import { logActivity } from "@/lib/activity";
-import { CLIENT_STATUSES, label } from "@/lib/crm-constants";
 import { feeStatusSql, isUuid } from "@/lib/deals";
 import { isDesk } from "@/lib/desks";
 import { formatNumber } from "@/lib/format";
 import { notify } from "@/lib/whatsapp";
-import type { ActionState, ClientStatus, Deal, ListingType } from "@/lib/types";
+import type { ActionState, Client, Deal, ListingType } from "@/lib/types";
 
 // Deals & commission actions. Admin only: every action re-checks the session itself, and
 // status changes are conditional UPDATEs so a double click or a second admin can't apply
@@ -217,13 +216,12 @@ export async function closeDeal(_prev: ActionState, formData: FormData): Promise
     if (!(await tx.update("deals", { status: "closed", closed_at: closedAt }, "id = ? AND status = 'in_progress'", [id]))) return { error: "This deal was just changed. Reload and try again." };
 
     if (deal.client_id) {
-      const client = await tx.one<{ status: ClientStatus }>("SELECT status FROM clients WHERE id = ? FOR UPDATE", [deal.client_id]);
-      if (client && client.status !== "won") {
-        const changed = await tx.update("clients", { status: "won", lost_reason: null, next_follow_up: null }, "id = ? AND status = ?", [deal.client_id, client.status]);
-        if (changed) {
-          await logClientActivity({ clientId: deal.client_id, type: "status", body: `${label(CLIENT_STATUSES, client.status)} → ${label(CLIENT_STATUSES, "won")}`, actorId: admin.userId }, tx);
-        }
-      }
+      const client = await tx.one<Pick<Client, "id" | "status" | "desk" | "type" | "listing_type">>(
+        "SELECT id, status, desk, type, listing_type FROM clients WHERE id = ? FOR UPDATE",
+        [deal.client_id],
+      );
+      // Every desk has the "won" stage; the label comes from the client's desk.
+      if (client && client.status !== "won") await changeClientStage(client, "won", { actorId: admin.userId }, tx);
       const fee = deal.fee_amount ? ` · fee ${rs(deal.fee_amount)}` : "";
       await logClientActivity(
         { clientId: deal.client_id, type: "deal", body: `Deal closed: ${deal.title} · ${rs(deal.deal_value)}${deal.deal_type === "rent" ? "/month" : ""}${fee}`, propertyId: deal.property_id, actorId: admin.userId },

@@ -67,7 +67,7 @@ export async function retryAutoAssign(_prev: ActionState, formData: FormData): P
   const desk = isDesk(raw) ? raw : null;
   const filter = clientDeskFilter(desk, "c");
   const rows = await db.all<{ id: string }>(
-    `SELECT c.id FROM clients c WHERE c.assigned_to IS NULL AND c.status NOT IN ('won', 'lost') AND ${filter.sql} ORDER BY c.created_at ASC LIMIT 200`,
+    `SELECT c.id FROM clients c WHERE c.assigned_to IS NULL AND c.status NOT IN ('won', 'lost') AND c.deleted_at IS NULL AND ${filter.sql} ORDER BY c.created_at ASC LIMIT 200`,
     filter.values,
   );
   if (!rows.length) return { ok: true, message: "No unassigned leads left." };

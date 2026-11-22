@@ -45,7 +45,7 @@ export default async function InboxPage({ searchParams }: PageProps<"/admin/inbo
        FROM enquiries e
        LEFT JOIN clients c ON c.id = e.client_id
        LEFT JOIN properties p ON p.id = e.property_id
-      WHERE ${staff.role === "admin" ? "1 = 1" : scope.sql}
+      WHERE ${scope.sql}
       ${having}
       ORDER BY unread DESC, last_at DESC LIMIT 200`,
     scope.values,

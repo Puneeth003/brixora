@@ -8,8 +8,8 @@ import { db } from "@/lib/db";
 import { displayPhone, formatDateTime } from "@/lib/format";
 import { Empty, PageHeader, Pagination, Table, Tabs, pageFrom } from "@/components/admin/ui";
 import { ColumnsMenu } from "@/components/admin/ColumnsMenu";
-import { CLIENT_SOURCES, label } from "@/lib/crm-constants";
-import type { ClientSource, Enquiry } from "@/lib/types";
+import { allSources, sourceLabel } from "@/lib/lead-sources";
+import type { Enquiry } from "@/lib/types";
 import { retryEnquiryForward } from "../../actions";
 
 export const metadata: Metadata = { title: "Enquiries" };
@@ -65,18 +65,19 @@ export default async function EnquiriesPage({ searchParams }: PageProps<"/admin/
   const chosen = saved !== undefined ? saved.split(",").filter((k) => COLUMNS.some((c) => c.key === k)) : DEFAULT_COLUMNS;
   const show = (key: string) => key === "lead" || chosen.includes(key);
 
-  const [counts, rows] = await Promise.all([
+  const [counts, rows, sources] = await Promise.all([
     db.one<Record<TabKey, number>>(
-      `SELECT SUM(${TAB_WHERE.new}) AS new, COUNT(*) AS \`all\`, SUM(${TAB_WHERE.failed}) AS failed ${FROM} WHERE ${onDesk.sql}`,
+      `SELECT SUM(${TAB_WHERE.new}) AS new, COUNT(*) AS \`all\`, SUM(${TAB_WHERE.failed}) AS failed ${FROM} WHERE c.deleted_at IS NULL AND ${onDesk.sql}`,
       onDesk.values,
     ),
     db.all<Row>(
       `SELECT e.*, p.id AS p_id, p.reference_no AS p_reference_no, p.title AS p_title,
               c.id AS c_id, c.status AS c_status, c.source AS c_source, c.broker_id AS c_broker, a.name AS agent_name
-         ${FROM} WHERE ${TAB_WHERE[tab]} AND ${onDesk.sql}
+         ${FROM} WHERE ${TAB_WHERE[tab]} AND c.deleted_at IS NULL AND ${onDesk.sql}
         ORDER BY e.created_at DESC LIMIT ? OFFSET ?`,
       [...onDesk.values, PER_PAGE, (page - 1) * PER_PAGE],
     ),
+    allSources(),
   ]);
   const href = (t: TabKey, pg = 1) => `/admin/enquiries?${new URLSearchParams({ ...(t !== "new" ? { tab: t } : {}), ...(pg > 1 ? { page: String(pg) } : {}) })}`;
 
@@ -149,7 +150,7 @@ export default async function EnquiriesPage({ searchParams }: PageProps<"/admin/
                 {show("source") && (
                   <td className="whitespace-nowrap text-xs">
                     <span className="badge bg-[var(--s-seg)] text-[var(--s-text-2)]">
-                      {e.shortlist_id ? "Shortlist" : e.c_broker ? "Partner" : e.c_source ? label(CLIENT_SOURCES, e.c_source as ClientSource) : "Website"}
+                      {e.shortlist_id ? "Shortlist" : e.c_broker ? "Partner" : e.c_source ? sourceLabel(sources, e.c_source) : "Website"}
                     </span>
                   </td>
                 )}

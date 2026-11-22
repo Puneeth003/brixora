@@ -1,6 +1,11 @@
 // CRM labels and colours, shared by server and client components.
 import type { AgentType, ClientActivityType, ClientSource, ClientStatus, ClientType } from "./types";
 
+/**
+ * The six default stages (each desk's seed in migration 014). Stages are per desk and
+ * editable now: read them with stagesFor(desk) / stagesForView() from lead-stages.ts, not
+ * from this list. Kept for the partner portal's plain-words mapping and as a fallback.
+ */
 export const CLIENT_STATUSES: { value: ClientStatus; label: string; color: string }[] = [
   { value: "new", label: "New", color: "bg-sky-100 text-sky-800" },
   { value: "contacted", label: "Contacted", color: "bg-indigo-100 text-indigo-800" },
@@ -25,6 +30,10 @@ export const CLIENT_TYPES: { value: ClientType; label: string }[] = [
   { value: "investor", label: "Investor" },
 ];
 
+/**
+ * The original eight sources. Sources are a table now (lead_sources): read them with
+ * allSources() / sourceOptions() from lead-sources.ts. Kept as the client form's fallback.
+ */
 export const CLIENT_SOURCES: { value: ClientSource; label: string }[] = [
   { value: "website", label: "Website enquiry" },
   { value: "walk_in", label: "Walk-in" },
@@ -48,6 +57,16 @@ export const ACTIVITY_TYPES: { value: ClientActivityType; label: string; loggabl
   { value: "enquiry", label: "Website enquiry", loggable: false },
   { value: "shortlist", label: "Shortlist", loggable: false },
   { value: "deal", label: "Deal", loggable: false },
+  // CRM pipelines (migration 014)
+  { value: "reminder", label: "Reminder", loggable: false },
+  { value: "file", label: "File", loggable: false },
+  { value: "tag", label: "Tags", loggable: false },
+  { value: "temperature", label: "Temperature", loggable: false },
+  { value: "field", label: "Details", loggable: false },
+  { value: "trash", label: "Moved to Trash", loggable: false },
+  { value: "restore", label: "Restored", loggable: false },
+  { value: "import", label: "Imported", loggable: false },
+  { value: "integration", label: "Lead integration", loggable: false },
 ];
 
 export const AGENT_TYPES: { value: AgentType; label: string }[] = [

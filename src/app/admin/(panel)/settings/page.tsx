@@ -17,19 +17,12 @@ import { WhatsAppConnect } from "./WhatsAppConnect";
 import { CopyText, WhatsAppHealth } from "./WhatsAppHealth";
 import { WhatsAppTemplates } from "./WhatsAppTemplates";
 import { LeadAssignmentSettings } from "@/components/admin/LeadAssignmentSettings";
+import { SETTINGS_SECTIONS, SettingsNav, type SettingsSectionKey } from "./SettingsNav";
 
 export const metadata: Metadata = { title: "Settings" };
 
-const SECTIONS = [
-  { key: "profile", label: "Profile", hint: "Your name, phone and password", adminOnly: false },
-  { key: "organization", label: "Organization", hint: "Colours, listings and verification", adminOnly: true },
-  { key: "users", label: "Users & roles", hint: "Staff accounts and workload", adminOnly: true },
-  { key: "whatsapp", label: "WhatsApp", hint: "Cloud API number and health check", adminOnly: true },
-  { key: "templates", label: "WhatsApp templates", hint: "Names, language, test sends", adminOnly: true },
-  { key: "env", label: "Environment variables", hint: "WhatsApp and email keys", adminOnly: true },
-  { key: "security", label: "Security", hint: "Sign-in and integrations", adminOnly: true },
-] as const;
-type SectionKey = (typeof SECTIONS)[number]["key"];
+const SECTIONS = SETTINGS_SECTIONS;
+type SectionKey = SettingsSectionKey;
 
 export default async function SettingsPage({ searchParams }: PageProps<"/admin/settings">) {
   // Partners may open their own profile and password here (everything else is admin-only).
@@ -44,27 +37,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/admin/s
     <div className="mx-auto max-w-5xl">
       <PageHeader title="Settings" description={isAdmin ? "Your profile and how the workspace is set up." : "Your profile and password."} />
       <div className="flex flex-col gap-6 md:flex-row md:items-start">
-        <nav aria-label="Settings sections" className="md:w-60 md:shrink-0">
-          <ul className="flex gap-1 overflow-x-auto md:flex-col">
-            {visible.map((s) => {
-              const on = s.key === active;
-              return (
-                <li key={s.key} className="shrink-0">
-                  <Link
-                    href={`/admin/settings?section=${s.key}`}
-                    aria-current={on ? "page" : undefined}
-                    className={`block rounded-xl px-3 py-2 text-sm font-bold transition-colors ${
-                      on ? "bg-white text-[var(--s-text)] shadow-[0_1px_3px_rgba(10,16,12,0.1)]" : "text-[var(--s-muted)] hover:bg-[var(--s-hover)] hover:text-[var(--s-text)]"
-                    }`}
-                  >
-                    {s.label}
-                    <span className="hidden text-xs font-medium text-[var(--s-muted)] md:block">{s.hint}</span>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </nav>
+        <SettingsNav active={active} isAdmin={isAdmin} />
         <div className="min-w-0 flex-1 space-y-6">
           {active === "profile" && <ProfileSection userId={staff.userId} email={staff.email} />}
           {active === "organization" && <OrganizationSection />}

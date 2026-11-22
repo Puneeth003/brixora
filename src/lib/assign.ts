@@ -2,6 +2,7 @@ import "server-only";
 import { configValue, db } from "./db";
 import { deskForClientType, deskForListingType, deskLabel, isDesk, type Desk } from "./desks";
 import { logClientActivity } from "./crm";
+import { ruleAssignee } from "./assign-rules";
 import type { ClientType, ListingType } from "./types";
 
 // Lead auto-assignment (feature: assign). Called after a CRM client is created or updated
@@ -29,8 +30,11 @@ type LeadRow = {
   type: ClientType;
   desk: Desk | null;
   status: string;
+  source: string;
+  integration_id: number | null;
   listing_type: ListingType | null;
   assigned_to: string | null;
+  deleted_at: string | null;
   property_listing_type: ListingType | null;
 };
 
@@ -48,7 +52,7 @@ export async function nextAssignee(desk: Desk) {
   return db.one<{ id: string; name: string | null; email: string | null }>(
     `SELECT u.id, u.name, u.email
        FROM users u
-       LEFT JOIN clients c ON c.assigned_to = u.id AND c.status NOT IN ('won', 'lost')
+       LEFT JOIN clients c ON c.assigned_to = u.id AND c.status NOT IN ('won', 'lost') AND c.deleted_at IS NULL
       WHERE u.is_active = 1 AND u.role = 'agent' AND u.desk = ? AND (u.agent_type IS NULL OR u.agent_type = 'agent')
       GROUP BY u.id, u.name, u.email, u.last_assigned_at, u.created_at
       ORDER BY COUNT(c.id) ASC, u.last_assigned_at IS NOT NULL, u.last_assigned_at ASC, u.created_at ASC
@@ -67,12 +71,13 @@ export async function assignLead(clientId: string, opts: { actorId?: string | nu
   if (!isUuid(clientId)) return none;
   try {
     const c = await db.one<LeadRow>(
-      `SELECT c.id, c.type, c.desk, c.status, c.listing_type, c.assigned_to, p.listing_type AS property_listing_type
+      `SELECT c.id, c.type, c.desk, c.status, c.source, c.integration_id, c.listing_type, c.assigned_to, c.deleted_at,
+              p.listing_type AS property_listing_type
          FROM clients c LEFT JOIN properties p ON p.id = c.property_id
         WHERE c.id = ?`,
       [clientId],
     );
-    if (!c) return none;
+    if (!c || c.deleted_at) return none; // a lead in Trash is never handed out
 
     let desk: Desk = isDesk(c.desk) ? c.desk : deskFor(c);
     let changed = false;
@@ -97,7 +102,12 @@ export async function assignLead(clientId: string, opts: { actorId?: string | nu
     if (c.status === "won" || c.status === "lost") return { desk, assignedTo: null, changed };
     if (!(await autoAssignOn())) return { desk, assignedTo: null, changed };
 
-    const agent = await nextAssignee(desk);
+    // Assignment rules (by source / integration, teams) first, then the desk round-robin.
+    const rule = await ruleAssignee({ clientId: c.id, desk, source: c.source, integrationId: c.integration_id }).catch((err) => {
+      console.error("[assign] rules failed", err);
+      return null;
+    });
+    const agent = rule ? { id: rule.userId, name: rule.name, email: rule.email } : await nextAssignee(desk);
     if (!agent) return { desk, assignedTo: null, changed }; // nobody on the desk: shows in the Unassigned leads queue
 
     const now = new Date();
@@ -113,7 +123,7 @@ export async function assignLead(clientId: string, opts: { actorId?: string | nu
     await logClientActivity({
       clientId: c.id,
       type: "assigned",
-      body: `Auto-assigned to ${agent.name ?? agent.email ?? "agent"} (${deskLabel(desk)})`,
+      body: `Auto-assigned to ${agent.name ?? agent.email ?? "agent"} (${rule ? `rule: ${rule.ruleName}` : deskLabel(desk)})`,
       actorId: opts.actorId ?? null,
     });
     return { desk, assignedTo: agent.id, changed: true };

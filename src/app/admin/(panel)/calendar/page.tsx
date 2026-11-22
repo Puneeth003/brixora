@@ -7,7 +7,10 @@ import { clientScope } from "@/lib/crm";
 import { displayPhone } from "@/lib/format";
 import { nowMs } from "@/lib/time";
 import { Empty, PageHeader, StatCard, Tabs } from "@/components/admin/ui";
-import { ClientStatusBadge, requirementSummary } from "@/components/crm/ClientBadges";
+import { requirementSummary } from "@/components/crm/ClientBadges";
+import { ClientStatusBadge } from "@/components/crm/ClientStageBadge";
+import { CalendarReminders } from "@/components/crm/reminders/CalendarReminders";
+import { remindersInRange, type ReminderItem } from "@/lib/reminders";
 import type { Client } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Calendar" };
@@ -22,6 +25,27 @@ type Row = Pick<
   Client,
   "id" | "name" | "phone" | "status" | "type" | "listing_type" | "bedrooms" | "budget_min" | "budget_max" | "localities" | "next_follow_up"
 > & { agent_name: string | null; agent_email: string | null };
+
+/** A follow-up or a reminder, as the grid and the agenda show it. */
+type CalEvent =
+  | { kind: "follow"; key: string; at: string; row: Row }
+  | { kind: "reminder"; key: string; at: string; reminder: ReminderItem };
+
+function toEvents(rows: Row[], reminders: ReminderItem[]): CalEvent[] {
+  const events: CalEvent[] = [
+    ...rows.filter((r) => r.next_follow_up).map((r) => ({ kind: "follow" as const, key: `f-${r.id}`, at: r.next_follow_up!, row: r })),
+    ...reminders.map((r) => ({ kind: "reminder" as const, key: `r-${r.id}`, at: r.remind_at, reminder: r })),
+  ];
+  return events.sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
+}
+
+function BellIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15L6 16zM10 20.5a2 2 0 0 0 4 0" />
+    </svg>
+  );
+}
 
 /** Real UTC ms → "YYYY-MM-DD" of that instant in India. */
 function istDayKey(ms: number) {
@@ -96,7 +120,11 @@ export default async function CalendarPage({ searchParams }: PageProps<"/admin/c
     view === "month" ? "AND c.next_follow_up >= ? AND c.next_follow_up < ?" : "AND c.next_follow_up < ?";
   const rangeValues = view === "month" ? [new Date(gridStart), new Date(gridEnd)] : [new Date(todayStart + 60 * DAY)];
 
-  const [rows, stats] = await Promise.all([
+  // Reminders over the same range (the agenda also keeps up to a year of overdue ones).
+  const remFrom = view === "month" ? gridStart : todayStart - 365 * DAY;
+  const remTo = view === "month" ? gridEnd : todayStart + 60 * DAY;
+
+  const [rows, stats, reminders] = await Promise.all([
     db.all<Row>(
       `SELECT c.id, c.name, c.phone, c.status, c.type, c.listing_type, c.bedrooms, c.budget_min, c.budget_max,
               c.localities, c.next_follow_up, u.name AS agent_name, u.email AS agent_email
@@ -111,7 +139,9 @@ export default async function CalendarPage({ searchParams }: PageProps<"/admin/c
          ${base}`,
       [new Date(now), new Date(now), new Date(tomorrowStart), new Date(now), new Date(weekEnd), ...scope.values],
     ),
+    remindersInRange(staff, remFrom, remTo),
   ]);
+  const events = toEvents(rows, reminders);
   const overdue = Number(stats?.overdue ?? 0);
   const dueToday = Number(stats?.today ?? 0);
   const dueWeek = Number(stats?.week ?? 0);
@@ -128,19 +158,27 @@ export default async function CalendarPage({ searchParams }: PageProps<"/admin/c
       <PageHeader
         eyebrow={todayFmt.format(new Date(now))}
         title="Calendar"
-        description={isAdmin ? "Follow-ups for every open client." : "Follow-ups for your open clients."}
+        description={isAdmin ? "Follow-ups for every open client, and everyone's reminders." : "Follow-ups for your open clients, and your reminders."}
         actions={
-          <Link href="/admin/clients?tab=due" className="btn-secondary px-4 py-2 text-sm">
-            Follow-ups due
-          </Link>
+          <>
+            <Link href="/admin/reminders" className="btn-secondary px-4 py-2 text-sm">
+              My reminders
+            </Link>
+            <Link href="/admin/clients?tab=due" className="btn-secondary px-4 py-2 text-sm">
+              Follow-ups due
+            </Link>
+          </>
         }
       />
 
       <div className="s-stats mb-7">
-        <StatCard label="Overdue" value={overdue} tone={overdue > 0 ? "bad" : "default"} href="/admin/calendar?view=agenda" />
-        <StatCard label="Today" value={dueToday} />
-        <StatCard label="This week" value={dueWeek} />
+        <StatCard label="Overdue follow-ups" value={overdue} tone={overdue > 0 ? "bad" : "default"} href="/admin/calendar?view=agenda" />
+        <StatCard label="Follow-ups today" value={dueToday} />
+        <StatCard label="Follow-ups this week" value={dueWeek} />
       </div>
+
+      {/* Overdue reminders banner; the reminders themselves are merged into the grid / agenda below. */}
+      <CalendarReminders staff={staff} from={remFrom} to={remTo} now={now} />
 
       <div className="flex flex-wrap items-start justify-between gap-3">
         <Tabs
@@ -167,7 +205,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/admin/c
 
       {view === "month" ? (
         <MonthGrid
-          rows={rows}
+          events={events}
           title={monthFmt.format(new Date(firstShifted))}
           monthKey={currentMonthKey}
           gridStartShifted={gridStartShifted}
@@ -177,7 +215,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/admin/c
         />
       ) : (
         <Agenda
-          rows={rows}
+          events={events}
           now={now}
           isAdmin={isAdmin}
           bounds={{ tomorrowStart, dayAfterStart, weekEnd }}
@@ -188,7 +226,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/admin/c
 }
 
 function MonthGrid({
-  rows,
+  events,
   title,
   monthKey: mk,
   gridStartShifted,
@@ -196,7 +234,7 @@ function MonthGrid({
   todayKey,
   now,
 }: {
-  rows: Row[];
+  events: CalEvent[];
   title: string;
   monthKey: string;
   gridStartShifted: number;
@@ -204,13 +242,12 @@ function MonthGrid({
   todayKey: string;
   now: number;
 }) {
-  const byDay = new Map<string, Row[]>();
-  for (const r of rows) {
-    if (!r.next_follow_up) continue;
-    const key = istDayKey(new Date(r.next_follow_up).getTime());
+  const byDay = new Map<string, CalEvent[]>();
+  for (const e of events) {
+    const key = istDayKey(new Date(e.at).getTime());
     const list = byDay.get(key);
-    if (list) list.push(r);
-    else byDay.set(key, [r]);
+    if (list) list.push(e);
+    else byDay.set(key, [e]);
   }
 
   const cells = Array.from({ length: cellCount }, (_, i) => {
@@ -252,21 +289,27 @@ function MonthGrid({
                     </span>
                   </div>
                   <div className="space-y-1">
-                    {c.items.slice(0, 3).map((r) => {
-                      const late = new Date(r.next_follow_up!).getTime() < now;
+                    {c.items.slice(0, 3).map((e) => {
+                      const late = new Date(e.at).getTime() < now;
+                      const reminder = e.kind === "reminder";
+                      const clientId = reminder ? e.reminder.client_id : e.row.id;
+                      const name = reminder ? e.reminder.client_name : e.row.name;
                       return (
                         <Link
-                          key={r.id}
-                          href={`/admin/clients/${r.id}`}
-                          title={`${r.name} · ${fmtTime(r.next_follow_up!)}`}
+                          key={e.key}
+                          href={`/admin/clients/${clientId}${reminder ? "#reminders" : ""}`}
+                          title={reminder ? `Reminder · ${fmtTime(e.at)} · ${name}: ${e.reminder.message}` : `Follow-up · ${name} · ${fmtTime(e.at)}`}
                           className={`flex items-center gap-1.5 truncate rounded-lg px-2 py-1 text-[12.5px] transition-colors ${
                             late
                               ? "bg-[color-mix(in_srgb,var(--s-late)_9%,#fff)] text-[var(--s-late)]"
-                              : "bg-[var(--s-brand-soft)] text-[var(--s-text)] hover:text-[var(--brand)]"
+                              : reminder
+                                ? "bg-amber-50 text-amber-900 hover:text-[var(--brand)]"
+                                : "bg-[var(--s-brand-soft)] text-[var(--s-text)] hover:text-[var(--brand)]"
                           } ${c.inMonth ? "" : "opacity-60"}`}
                         >
-                          <span className="shrink-0 font-bold tabular-nums">{fmtTime(r.next_follow_up!)}</span>
-                          <span className="truncate font-semibold">{r.name}</span>
+                          {reminder && <BellIcon />}
+                          <span className="shrink-0 font-bold tabular-nums">{fmtTime(e.at)}</span>
+                          <span className="truncate font-semibold">{reminder ? e.reminder.message : name}</span>
                         </Link>
                       );
                     })}
@@ -287,30 +330,30 @@ function MonthGrid({
 }
 
 function Agenda({
-  rows,
+  events,
   now,
   isAdmin,
   bounds,
 }: {
-  rows: Row[];
+  events: CalEvent[];
   now: number;
   isAdmin: boolean;
   bounds: { tomorrowStart: number; dayAfterStart: number; weekEnd: number };
 }) {
-  const sections: { key: string; title: string; late?: boolean; items: Row[] }[] = [
+  const sections: { key: string; title: string; late?: boolean; items: CalEvent[] }[] = [
     { key: "overdue", title: "Overdue", late: true, items: [] },
     { key: "today", title: "Today", items: [] },
     { key: "tomorrow", title: "Tomorrow", items: [] },
     { key: "week", title: "This week", items: [] },
     { key: "later", title: "Later", items: [] },
   ];
-  for (const r of rows) {
-    const t = new Date(r.next_follow_up!).getTime();
+  for (const e of events) {
+    const t = new Date(e.at).getTime();
     const i = t < now ? 0 : t < bounds.tomorrowStart ? 1 : t < bounds.dayAfterStart ? 2 : t < bounds.weekEnd ? 3 : 4;
-    sections[i].items.push(r);
+    sections[i].items.push(e);
   }
   const visible = sections.filter((s) => s.items.length);
-  if (!visible.length) return <Empty>No follow-ups scheduled. Set one from a client&apos;s page.</Empty>;
+  if (!visible.length) return <Empty>No follow-ups or reminders scheduled. Set one from a client&apos;s page.</Empty>;
 
   return (
     <div className="space-y-8">
@@ -327,33 +370,57 @@ function Agenda({
             </span>
           </h2>
           <div className="card divide-y divide-[var(--s-border)] overflow-hidden">
-            {s.items.map((r) => (
-              <Link
-                key={r.id}
-                href={`/admin/clients/${r.id}`}
-                className="flex flex-wrap items-center gap-x-5 gap-y-2 px-5 py-4 transition-colors hover:bg-[var(--s-hover)] sm:flex-nowrap"
-              >
-                <div
-                  className={`w-28 shrink-0 text-sm font-bold tabular-nums ${s.late ? "text-[var(--s-late)]" : "text-[var(--s-text)]"}`}
+            {s.items.map((e) => {
+              const when = s.key === "today" || s.key === "tomorrow" ? fmtTime(e.at) : dateTimeFmt.format(new Date(e.at));
+              const timeCls = `w-28 shrink-0 text-sm font-bold tabular-nums ${s.late ? "text-[var(--s-late)]" : "text-[var(--s-text)]"}`;
+              if (e.kind === "reminder") {
+                const r = e.reminder;
+                return (
+                  <Link
+                    key={e.key}
+                    href={`/admin/clients/${r.client_id}#reminders`}
+                    className="flex flex-wrap items-center gap-x-5 gap-y-2 px-5 py-4 transition-colors hover:bg-[var(--s-hover)] sm:flex-nowrap"
+                  >
+                    <div className={timeCls}>{when}</div>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[14px] font-bold text-[var(--s-text)]">{r.message}</div>
+                      <div className="truncate text-[13px] text-[var(--s-muted)]">Reminder · {r.client_name}</div>
+                    </div>
+                    {isAdmin && <div className="hidden w-36 shrink-0 truncate text-[13px] text-[var(--s-text-2)] md:block">{r.user_name ?? "Nobody"}</div>}
+                    <div className="shrink-0">
+                      <span className="badge inline-flex items-center gap-1 bg-amber-50 text-amber-900">
+                        <BellIcon />
+                        Reminder
+                      </span>
+                    </div>
+                  </Link>
+                );
+              }
+              const r = e.row;
+              return (
+                <Link
+                  key={e.key}
+                  href={`/admin/clients/${r.id}`}
+                  className="flex flex-wrap items-center gap-x-5 gap-y-2 px-5 py-4 transition-colors hover:bg-[var(--s-hover)] sm:flex-nowrap"
                 >
-                  {s.key === "today" || s.key === "tomorrow" ? fmtTime(r.next_follow_up!) : dateTimeFmt.format(new Date(r.next_follow_up!))}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-[14px] font-bold text-[var(--s-text)]">{r.name}</div>
-                  <div className="truncate text-[13px] text-[var(--s-muted)]">
-                    {displayPhone(r.phone)} · {requirementSummary(r)}
+                  <div className={timeCls}>{when}</div>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[14px] font-bold text-[var(--s-text)]">{r.name}</div>
+                    <div className="truncate text-[13px] text-[var(--s-muted)]">
+                      {displayPhone(r.phone)} · {requirementSummary(r)}
+                    </div>
                   </div>
-                </div>
-                {isAdmin && (
-                  <div className="hidden w-36 shrink-0 truncate text-[13px] text-[var(--s-text-2)] md:block">
-                    {r.agent_name ?? r.agent_email ?? <span className="font-semibold text-amber-700">Unassigned</span>}
+                  {isAdmin && (
+                    <div className="hidden w-36 shrink-0 truncate text-[13px] text-[var(--s-text-2)] md:block">
+                      {r.agent_name ?? r.agent_email ?? <span className="font-semibold text-amber-700">Unassigned</span>}
+                    </div>
+                  )}
+                  <div className="shrink-0">
+                    <ClientStatusBadge status={r.status} />
                   </div>
-                )}
-                <div className="shrink-0">
-                  <ClientStatusBadge status={r.status} />
-                </div>
-              </Link>
-            ))}
+                </Link>
+              );
+            })}
           </div>
         </section>
       ))}

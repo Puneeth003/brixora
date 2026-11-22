@@ -30,7 +30,11 @@ export const PARTNER_STAGES: { value: ClientStatus; label: string; hint: string;
   { value: "lost", label: "Not going ahead", hint: "This one did not work out.", color: "bg-zinc-200 text-zinc-700" },
 ];
 
-export const stageOf = (s: ClientStatus) => PARTNER_STAGES.find((x) => x.value === s) ?? PARTNER_STAGES[0];
+/**
+ * Partner-facing stage. Stages are custom per desk now; a custom open stage the partner
+ * list doesn't know reads as "In touch" (never the internal stage name).
+ */
+export const stageOf = (s: ClientStatus) => PARTNER_STAGES.find((x) => x.value === s) ?? (s === "new" ? PARTNER_STAGES[0] : PARTNER_STAGES[1]);
 
 const LEAD_KIND: Record<ClientType, string> = {
   buyer: "Buyer",
@@ -77,7 +81,7 @@ const FILTER_SQL: Record<LeadFilter, string> = { all: "1 = 1", open: OPEN, won: 
 export async function partnerLeadCounts(partnerId: string) {
   const row = await db.one<Record<LeadFilter, number | string | null>>(
     `SELECT COUNT(*) AS \`all\`, COALESCE(SUM(${OPEN}), 0) AS open, COALESCE(SUM(c.status = 'won'), 0) AS won, COALESCE(SUM(c.status = 'lost'), 0) AS lost
-       FROM clients c WHERE c.broker_id = ?`,
+       FROM clients c WHERE c.broker_id = ? AND c.deleted_at IS NULL`,
     [partnerId],
   );
   return { all: Number(row?.all ?? 0), open: Number(row?.open ?? 0), won: Number(row?.won ?? 0), lost: Number(row?.lost ?? 0) };
@@ -85,7 +89,7 @@ export async function partnerLeadCounts(partnerId: string) {
 
 export async function partnerLeads(partnerId: string, opts: { filter?: LeadFilter; limit: number; offset?: number }) {
   return db.all<PartnerLeadRow>(
-    `SELECT ${LEAD_COLUMNS} FROM clients c WHERE c.broker_id = ? AND ${FILTER_SQL[opts.filter ?? "all"]}
+    `SELECT ${LEAD_COLUMNS} FROM clients c WHERE c.broker_id = ? AND c.deleted_at IS NULL AND ${FILTER_SQL[opts.filter ?? "all"]}
       ORDER BY c.created_at DESC, c.id LIMIT ? OFFSET ?`,
     [partnerId, opts.limit, opts.offset ?? 0],
   );
@@ -94,7 +98,7 @@ export async function partnerLeads(partnerId: string, opts: { filter?: LeadFilte
 /** One of this partner's own leads, or null (also for anyone else's lead). */
 export async function partnerLead(partnerId: string, clientId: string) {
   if (!/^[0-9a-f-]{36}$/i.test(clientId)) return null;
-  return db.one<PartnerLeadRow>(`SELECT ${LEAD_COLUMNS} FROM clients c WHERE c.id = ? AND c.broker_id = ?`, [clientId, partnerId]);
+  return db.one<PartnerLeadRow>(`SELECT ${LEAD_COLUMNS} FROM clients c WHERE c.id = ? AND c.broker_id = ? AND c.deleted_at IS NULL`, [clientId, partnerId]);
 }
 
 /** A listing as shown to a partner: public_properties columns only. */
@@ -153,7 +157,7 @@ export async function listingsSharedWith(clientId: string, limit = 24): Promise<
 
 /** Ranked live listings that may suit this lead (buyers and tenants only). Public data only. */
 export async function suggestionsFor(partnerId: string, clientId: string, limit = 6): Promise<ScoredListing[]> {
-  const client = await db.one<Client>("SELECT * FROM clients WHERE id = ? AND broker_id = ?", [clientId, partnerId]);
+  const client = await db.one<Client>("SELECT * FROM clients WHERE id = ? AND broker_id = ? AND deleted_at IS NULL", [clientId, partnerId]);
   if (!client || client.type === "seller" || client.type === "landlord" || client.status === "won" || client.status === "lost") return [];
   try {
     return await bestSuggestions(client, { limit });
@@ -214,9 +218,9 @@ function overviewSelect() {
   const amt = partnerAmountSql("d");
   return `SELECT u.id, u.name, u.email, u.work_phone, u.company, u.is_active, (u.password_hash IS NOT NULL) AS has_password, u.commission_pct, u.created_at,
             (SELECT MAX(s.created_at) FROM sessions s WHERE s.user_id = u.id) AS last_seen,
-            (SELECT COUNT(*) FROM clients c WHERE c.broker_id = u.id) AS leads,
-            (SELECT COUNT(*) FROM clients c WHERE c.broker_id = u.id AND ${OPEN}) AS open_leads,
-            (SELECT COUNT(*) FROM clients c WHERE c.broker_id = u.id AND c.status = 'won') AS won,
+            (SELECT COUNT(*) FROM clients c WHERE c.broker_id = u.id AND c.deleted_at IS NULL) AS leads,
+            (SELECT COUNT(*) FROM clients c WHERE c.broker_id = u.id AND c.deleted_at IS NULL AND ${OPEN}) AS open_leads,
+            (SELECT COUNT(*) FROM clients c WHERE c.broker_id = u.id AND c.deleted_at IS NULL AND c.status = 'won') AS won,
             (SELECT COUNT(*) FROM deals d WHERE d.partner_id = u.id AND d.status <> 'cancelled') AS deals,
             (SELECT COALESCE(SUM(${amt}), 0) FROM deals d WHERE d.partner_id = u.id AND d.status = 'closed' AND d.partner_paid = 0) AS owed,
             (SELECT COALESCE(SUM(${amt}), 0) FROM deals d WHERE d.partner_id = u.id AND d.status = 'closed' AND d.partner_paid = 1) AS paid,
@@ -268,8 +272,8 @@ export async function partnerProgrammeTotals() {
   const amt = partnerAmountSql("d");
   const row = await db.one<Record<string, number | string | null>>(
     `SELECT (SELECT COUNT(*) FROM users u WHERE ${PARTNER_WHERE} AND u.is_active = 1) AS partners,
-            (SELECT COUNT(*) FROM clients c JOIN users u ON u.id = c.broker_id WHERE ${PARTNER_WHERE}) AS leads,
-            (SELECT COUNT(*) FROM clients c JOIN users u ON u.id = c.broker_id WHERE ${PARTNER_WHERE} AND c.status = 'won') AS won,
+            (SELECT COUNT(*) FROM clients c JOIN users u ON u.id = c.broker_id WHERE ${PARTNER_WHERE} AND c.deleted_at IS NULL) AS leads,
+            (SELECT COUNT(*) FROM clients c JOIN users u ON u.id = c.broker_id WHERE ${PARTNER_WHERE} AND c.deleted_at IS NULL AND c.status = 'won') AS won,
             (SELECT COALESCE(SUM(${amt}), 0) FROM deals d WHERE d.partner_id IS NOT NULL AND d.status = 'closed' AND d.partner_paid = 0) AS owed`,
   );
   return { partners: Number(row?.partners ?? 0), leads: Number(row?.leads ?? 0), won: Number(row?.won ?? 0), owed: Number(row?.owed ?? 0) };
@@ -288,14 +292,15 @@ export async function partnerClientsForAdmin(partnerId: string, limit: number, o
     id: string;
     name: string;
     type: ClientType;
+    desk: Client["desk"];
     status: ClientStatus;
     localities: string | null;
     created_at: string;
     agent_name: string | null;
   }>(
-    `SELECT c.id, c.name, c.type, c.status, c.localities, c.created_at, a.name AS agent_name
+    `SELECT c.id, c.name, c.type, c.desk, c.status, c.localities, c.created_at, a.name AS agent_name
        FROM clients c LEFT JOIN users a ON a.id = c.assigned_to
-      WHERE c.broker_id = ? ORDER BY c.created_at DESC, c.id LIMIT ? OFFSET ?`,
+      WHERE c.broker_id = ? AND c.deleted_at IS NULL ORDER BY c.created_at DESC, c.id LIMIT ? OFFSET ?`,
     [partnerId, limit, offset],
   );
 }

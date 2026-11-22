@@ -21,6 +21,8 @@ type Counts = {
   saleVisits: number;
   rentVisits: number;
   enquiries: number;
+  /** The signed-in person's open reminders due by the end of today (Leads → My reminders). */
+  reminders: number;
 };
 type Item = {
   href: string;
@@ -67,11 +69,14 @@ function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Sec
     ];
   }
 
+  // Clients has a List / Board switch (/admin/clients?view=board); Trash is /admin/clients/trash.
   const leads: Item[] = [
     { href: "/admin/clients", label: "Clients", icon: "clients", count: counts.followUps, tone: "warn" },
+    { href: "/admin/reminders", label: "My reminders", icon: "reminders", count: counts.reminders, tone: "warn" },
     { href: "/admin/inbox", label: "Inbox", icon: "inbox", count: counts.unread, tone: "bad" },
     { href: "/admin/calendar", label: "Calendar", icon: "calendar" },
   ];
+  const sales: Item = { href: "/admin/sales", label: "Sales dashboard", icon: "sales" };
   // Admins always have a Sale or Rent tab selected (Sale unless Rent was chosen).
   const tab: "sale" | "rent" = desk === "rent" ? "rent" : "sale";
   // Counts: the admin's tab; agents get their own desk's total.
@@ -85,7 +90,7 @@ function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Sec
     // Desk agents work their own desk: their leads, then the rest.
     return [
       { items: [{ href: "/admin", label: "Dashboard", icon: "dashboard" }] },
-      { title: "Leads", items: [...leads, leadVisits] },
+      { title: "Leads", items: [...leads, leadVisits, sales] },
       { title: "More", collapsible: true, items: [audits, { href: "/admin/settings", label: "Settings", icon: "settings" }] },
     ];
   }
@@ -111,9 +116,11 @@ function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Sec
         { href: "/admin/enquiries", label: "Enquiries", icon: "enquiries", count: counts.enquiries, tone: "bad" },
         ...leads,
         leadVisits,
+        sales,
         { href: "/admin/insights/listings", label: "Hot & cold", icon: "insights" },
         { href: "/admin/deals", label: "Deals", icon: "deals" },
         { href: "/admin/partners", label: "Partners", icon: "partners" },
+        { href: "/admin/clients/trash", label: "Trash", icon: "trash" },
       ],
     },
     {

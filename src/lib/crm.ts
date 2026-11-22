@@ -2,23 +2,45 @@ import "server-only";
 import { db, uuid, type Db } from "./db";
 import type { Staff } from "./auth";
 import { assignLead } from "./assign";
+import { clientDesk, isDesk, type Desk } from "./desks";
+import { normalizeIndianPhone } from "./format";
+import { ENTRY_STAGE, isOpenStage, resolveStage, stageLabel, stagesFor } from "./lead-stages";
 import { fitsClient, inPreferredLocality, NEW_MATCH_DAYS, type MatchListing } from "./match";
-import type { Client, ClientActivityType, ListingType, PropertyType } from "./types";
+import { teamScopeSql } from "./team-scope";
+import type { Client, ClientActivityType, ClientType, CustomFieldValue, ListingType, PropertyType } from "./types";
 
-// CRM data rules. Admins see every client; an agent sees only the clients assigned to
-// them. Every CRM page and action goes through clientScope / loadClientFor.
+// CRM data rules. Admins see every client; an agent sees the clients assigned to them,
+// plus (team managers / TLs) their team's clients (team-scope.ts). Every CRM page and
+// action goes through clientScope / loadClientFor. Leads in Trash (deleted_at set) are
+// left out everywhere unless a page asks for them (Trash).
+
+/** WHERE fragment (alias `c`): the lead is not in Trash. Use it in any clients query that doesn't go through clientScope. */
+export const NOT_DELETED = "c.deleted_at IS NULL";
+
+/** NOT_DELETED for another alias. */
+export function notDeleted(alias = "c") {
+  return `${alias}.deleted_at IS NULL`;
+}
 
 /** WHERE fragment (on alias `c`) limiting clients to what this staff member may see. */
-export function clientScope(staff: Staff): { sql: string; values: unknown[] } {
-  return staff.role === "admin" ? { sql: "1 = 1", values: [] } : { sql: "c.assigned_to = ?", values: [staff.userId] };
+export function clientScope(staff: Staff, opts: { includeDeleted?: boolean } = {}): { sql: string; values: unknown[] } {
+  const live = opts.includeDeleted ? "" : `${NOT_DELETED} AND `;
+  if (staff.role === "admin") return { sql: opts.includeDeleted ? "1 = 1" : NOT_DELETED, values: [] };
+  const team = teamScopeSql(staff);
+  return team
+    ? { sql: `${live}(c.assigned_to = ? OR ${team.sql})`, values: [staff.userId, ...team.values] }
+    : { sql: `${live}c.assigned_to = ?`, values: [staff.userId] };
 }
 
-/** The client, if this staff member may see it. */
-export async function loadClientFor(staff: Staff, clientId: string) {
+/** The client, if this staff member may see it (Trash only with includeDeleted). */
+export async function loadClientFor(staff: Staff, clientId: string, opts: { includeDeleted?: boolean } = {}) {
   if (!/^[0-9a-f-]{36}$/i.test(clientId)) return null;
-  const scope = clientScope(staff);
+  const scope = clientScope(staff, opts);
   return db.one<Client>(`SELECT c.* FROM clients c WHERE c.id = ? AND ${scope.sql}`, [clientId, ...scope.values]);
 }
+
+/** Activity types that count as staff contacting the lead (first_contact_at, last contact). */
+export const CONTACT_ACTIVITY_TYPES: ClientActivityType[] = ["call", "whatsapp", "email", "meeting", "site_visit"];
 
 export async function logClientActivity(
   entry: { clientId: string; type: ClientActivityType; body?: string | null; propertyId?: string | null; actorId?: string | null },
@@ -32,6 +54,79 @@ export async function logClientActivity(
     property_id: entry.propertyId ?? null,
     actor_id: entry.actorId ?? null,
   });
+  // Time to first contact (sales dashboard): the first contact a staff member logs.
+  if (entry.actorId && CONTACT_ACTIVITY_TYPES.includes(entry.type)) {
+    await tx.run("UPDATE clients SET first_contact_at = UTC_TIMESTAMP(3) WHERE id = ? AND first_contact_at IS NULL", [entry.clientId]);
+  }
+}
+
+type StageClient = Pick<Client, "id" | "status" | "desk" | "type" | "listing_type">;
+
+/**
+ * Moves a lead to another stage of its desk, race-safe: only when it is still in the stage
+ * the caller saw (`client.status`). Logs "From → To" on the timeline with the desk's labels.
+ * Closing (won / lost) clears the follow-up; lost needs a reason. stage_changed_at and
+ * client_stage_changes are kept by database triggers (migration 014).
+ * Returns false when the stage is unknown on the desk or someone changed it meanwhile.
+ */
+export async function changeClientStage(
+  client: StageClient,
+  to: string,
+  opts: { actorId?: string | null; lostReason?: string | null; note?: string | null; extra?: Record<string, unknown> } = {},
+  tx: Db = db,
+): Promise<boolean> {
+  if (to === client.status) return false;
+  const stages = await stagesFor(clientDesk(client));
+  if (!stages.some((s) => s.key === to)) return false;
+  const closing = !isOpenStage(to);
+  const changed = await tx.update(
+    "clients",
+    {
+      ...opts.extra,
+      status: to,
+      lost_reason: to === "lost" ? (opts.lostReason ?? null) : null,
+      ...(closing ? { next_follow_up: null } : {}),
+    },
+    "id = ? AND status = ?",
+    [client.id, client.status],
+  );
+  if (!changed) return false;
+  if (opts.actorId) {
+    // The trigger wrote the history row; record who moved it (sales dashboard by agent).
+    await tx.run(
+      "UPDATE client_stage_changes SET changed_by = ? WHERE client_id = ? AND to_stage = ? AND changed_by IS NULL ORDER BY id DESC LIMIT 1",
+      [opts.actorId, client.id, to],
+    );
+  }
+  const reason = to === "lost" && opts.lostReason ? ` (${opts.lostReason})` : "";
+  await logClientActivity(
+    {
+      clientId: client.id,
+      type: "status",
+      body: `${stageLabel(stages, client.status)} → ${stageLabel(stages, to)}${reason}${opts.note ? `\n${opts.note}` : ""}`,
+      actorId: opts.actorId ?? null,
+    },
+    tx,
+  );
+  return true;
+}
+
+/**
+ * Automatic pipeline moves (a first call moves "new" to "contacted", a visit to
+ * "site_visit"): only when the lead is still in one of `from` and its desk still has the
+ * stage `to` (desks can delete or rename these stages). Race-safe like changeClientStage.
+ */
+export async function advanceStage(clientId: string, from: string[], to: string, actorId: string | null, tx: Db = db) {
+  const c = await tx.one<StageClient>("SELECT id, status, desk, type, listing_type FROM clients WHERE id = ?", [clientId]);
+  if (!c || !from.includes(c.status)) return false;
+  return changeClientStage(c, to, { actorId }, tx);
+}
+
+/** Brings a lead back out of Trash (a trashed number that enquires again). */
+async function restoreFromTrash(clientId: string, why: string) {
+  const restored = await db.run("UPDATE clients SET deleted_at = NULL, deleted_by = NULL WHERE id = ? AND deleted_at IS NOT NULL", [clientId]);
+  if (restored.affectedRows) await logClientActivity({ clientId, type: "restore", body: why });
+  return restored.affectedRows > 0;
 }
 
 /**
@@ -50,10 +145,12 @@ export async function recordEnquiryInCrm(e: {
   visitAt?: Date | null;
 }) {
   try {
-    const existing = await db.one<{ id: string; status: string; property_id: string | null }>(
-      "SELECT id, status, property_id FROM clients WHERE phone = ?",
+    // Phone numbers are unique across live and trashed leads: a trashed lead comes back.
+    const existing = await db.one<{ id: string; status: string; property_id: string | null; deleted_at: string | null }>(
+      "SELECT id, status, property_id, deleted_at FROM clients WHERE phone = ?",
       [e.phone],
     );
+    if (existing?.deleted_at) await restoreFromTrash(existing.id, "Back from Trash: new website enquiry.");
     let clientId = existing?.id;
     if (!existing) {
       clientId = uuid();
@@ -138,6 +235,7 @@ export async function recordRequirementInCrm(e: {
     budget_max: e.budgetMax,
   };
   const existing = await db.one<Client>("SELECT * FROM clients WHERE phone = ?", [e.phone]);
+  if (existing?.deleted_at) await restoreFromTrash(existing.id, "Back from Trash: posted a requirement.");
   let clientId = existing?.id;
   if (!existing) {
     clientId = uuid();
@@ -176,6 +274,144 @@ export async function recordRequirementInCrm(e: {
   // Desk + round-robin owner for the lead; never fails the requirement.
   await assignLead(clientId!).catch((err) => console.error("[crm] assign failed", err));
   return clientId!;
+}
+
+// ---------------------------------------------------------------------------
+// Leads from integrations, imports and other automatic intake
+// ---------------------------------------------------------------------------
+
+/** A lead arriving from outside (webhook, Facebook / Instagram Lead Ads, CSV import…). */
+export type LeadIntake = {
+  name: string;
+  /** Any Indian format; normalised to 91XXXXXXXXXX. */
+  phone: string;
+  email?: string | null;
+  /** Default: tenant when listingType is rent, else buyer. */
+  type?: ClientType | null;
+  /** Fixed desk; null / omitted = the assigner decides from type and listing. */
+  desk?: Desk | null;
+  /** Stage key for a new lead (checked against the desk; unknown → "new"). */
+  stage?: string | null;
+  /** lead_sources key, e.g. "99acres", "facebook_ads". */
+  source: string;
+  integrationId?: number | null;
+  listingType?: ListingType | null;
+  propertyTypes?: PropertyType[];
+  localities?: string | null;
+  bedrooms?: number | null;
+  budgetMin?: number | null;
+  budgetMax?: number | null;
+  propertyId?: string | null;
+  /** Free text for the lead's notes on a new lead (not overwritten on a merge). */
+  notes?: string | null;
+  /** Values by lead_custom_fields.field_key; on a merge only keys not set yet are filled. */
+  customFields?: Record<string, CustomFieldValue>;
+  /** The timeline entry: what arrived (message, requirement, form answers). */
+  message?: string | null;
+  /** Timeline type for the arrival entry. Default "enquiry". */
+  activityType?: ClientActivityType;
+  /** Staff member who caused it (CSV import); null for automatic intake. */
+  actorId?: string | null;
+  /** Run lead assignment (rules, then desk round-robin). Default true. */
+  assign?: boolean;
+};
+
+export type LeadIntakeResult =
+  | { ok: true; clientId: string; created: boolean; restored: boolean; reopened: boolean }
+  | { ok: false; error: "invalid_phone" | "invalid_name" | "failed" };
+
+/**
+ * Creates a lead, or merges into the one with the same phone number (live or in Trash).
+ * A merge never overwrites what staff recorded: only empty fields are filled. A trashed
+ * lead is restored; a closed (won / lost) one is reopened at "new". The arrival goes on
+ * the timeline, then assignment runs (rules by source / integration, then the desk
+ * round-robin). Never throws.
+ */
+export async function createOrMergeLead(input: LeadIntake, attempt = 0): Promise<LeadIntakeResult> {
+  const phone = normalizeIndianPhone(input.phone ?? "");
+  if (!phone) return { ok: false, error: "invalid_phone" };
+  const name = (input.name ?? "").trim().replace(/\s+/g, " ").slice(0, 120);
+  if (name.length < 1) return { ok: false, error: "invalid_name" };
+  try {
+    const listingType = input.listingType ?? null;
+    const type: ClientType = input.type ?? (listingType === "rent" ? "tenant" : "buyer");
+    const desk = isDesk(input.desk) ? input.desk : null;
+    const wanted = {
+      email: input.email?.trim().slice(0, 254) || null,
+      listing_type: listingType,
+      property_types: input.propertyTypes ?? [],
+      localities: input.localities?.trim().slice(0, 255) || null,
+      bedrooms: input.bedrooms ?? null,
+      budget_min: input.budgetMin ?? null,
+      budget_max: input.budgetMax ?? null,
+      property_id: input.propertyId ?? null,
+    };
+    const existing = await db.one<Client>("SELECT * FROM clients WHERE phone = ?", [phone]);
+    let clientId: string;
+    let created = false;
+    let restored = false;
+    let reopened = false;
+
+    if (!existing) {
+      clientId = uuid();
+      const stageDesk = desk ?? clientDesk({ desk: null, type, listing_type: listingType });
+      try {
+        await db.insert("clients", {
+          id: clientId,
+          name,
+          phone,
+          type,
+          desk,
+          status: await resolveStage(stageDesk, input.stage ?? ENTRY_STAGE),
+          source: input.source,
+          ...wanted,
+          notes: input.notes?.slice(0, 4000) || null,
+          custom_json: input.customFields && Object.keys(input.customFields).length ? input.customFields : null,
+          integration_id: input.integrationId ?? null,
+          created_by: input.actorId ?? null,
+          last_contact_at: new Date(),
+        });
+      } catch (err) {
+        // Two deliveries for the same new number at once: the other one won; merge into it.
+        if ((err as { code?: string }).code === "ER_DUP_ENTRY" && attempt === 0) return createOrMergeLead(input, 1);
+        throw err;
+      }
+      created = true;
+    } else {
+      clientId = existing.id;
+      if (existing.deleted_at) restored = await restoreFromTrash(existing.id, "Back from Trash: a new lead arrived for this number.");
+      const fill: Record<string, unknown> = {};
+      if (!existing.email && wanted.email) fill.email = wanted.email;
+      if (!existing.listing_type && wanted.listing_type) fill.listing_type = wanted.listing_type;
+      if (!existing.property_types?.length && wanted.property_types.length) fill.property_types = wanted.property_types;
+      if (!existing.localities && wanted.localities) fill.localities = wanted.localities;
+      if (!existing.bedrooms && wanted.bedrooms) fill.bedrooms = wanted.bedrooms;
+      if (!existing.budget_min && !existing.budget_max) {
+        if (wanted.budget_min) fill.budget_min = wanted.budget_min;
+        if (wanted.budget_max) fill.budget_max = wanted.budget_max;
+      }
+      if (!existing.property_id && wanted.property_id) fill.property_id = wanted.property_id;
+      if (!existing.integration_id && input.integrationId) fill.integration_id = input.integrationId;
+      if (input.customFields) {
+        const current = existing.custom_json ?? {};
+        const extra = Object.fromEntries(Object.entries(input.customFields).filter(([k]) => current[k] === undefined || current[k] === null || current[k] === ""));
+        if (Object.keys(extra).length) fill.custom_json = { ...current, ...extra };
+      }
+      await db.update("clients", { ...fill, last_contact_at: new Date() }, "id = ?", [existing.id]);
+      if (!isOpenStage(existing.status)) {
+        // Reopen at the entry stage, only if nobody changed the stage meanwhile.
+        reopened = (await db.update("clients", { status: ENTRY_STAGE, lost_reason: null }, "id = ? AND status = ?", [existing.id, existing.status])) > 0;
+        if (reopened) await logClientActivity({ clientId, type: "status", body: `Reopened: a new lead arrived (${existing.status} → ${ENTRY_STAGE}).` });
+      }
+    }
+
+    await logClientActivity({ clientId, type: input.activityType ?? "enquiry", body: input.message?.slice(0, 4000) || null, propertyId: input.propertyId ?? null, actorId: input.actorId ?? null });
+    if (input.assign !== false) await assignLead(clientId, { actorId: input.actorId ?? null }).catch((err) => console.error("[crm] assign failed", err));
+    return { ok: true, clientId, created, restored, reopened };
+  } catch (err) {
+    console.error("[crm] lead intake failed", err);
+    return { ok: false, error: "failed" };
+  }
 }
 
 export type MatchRow = {
@@ -240,7 +476,7 @@ type ListingForMatch = MatchRow & { property_type: PropertyType };
 
 /** Clients still looking, within what this staff member may see (all of them when `staff` is omitted: admin pages only). */
 function lookingClients(staff?: Staff) {
-  const scope = staff ? clientScope(staff) : { sql: "1 = 1", values: [] };
+  const scope = staff ? clientScope(staff) : { sql: NOT_DELETED, values: [] };
   return db.all<LookingClient>(
     `SELECT c.*, u.name AS agent_name FROM clients c LEFT JOIN users u ON u.id = c.assigned_to
       WHERE ${scope.sql} AND c.status NOT IN ('won', 'lost') AND c.type NOT IN ('seller', 'landlord')

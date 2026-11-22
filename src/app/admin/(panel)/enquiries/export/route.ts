@@ -34,7 +34,7 @@ export async function GET() {
   }>(
     `SELECT e.created_at, e.name, e.phone, e.message, e.forwarded, e.forward_error, p.reference_no, p.title, p.locality
        FROM enquiries e LEFT JOIN properties p ON p.id = e.property_id LEFT JOIN clients c ON c.id = e.client_id
-      WHERE ${onDesk.sql}
+      WHERE c.deleted_at IS NULL AND ${onDesk.sql}
       ORDER BY e.created_at DESC LIMIT 10000`,
     onDesk.values,
   );

@@ -276,8 +276,18 @@ export type Agent = {
 };
 
 export type ClientType = "buyer" | "tenant" | "seller" | "landlord" | "investor";
-export type ClientStatus = "new" | "contacted" | "site_visit" | "negotiation" | "won" | "lost";
-export type ClientSource = "website" | "walk_in" | "referral" | "phone" | "whatsapp" | "broker" | "social" | "other";
+/**
+ * A lead's stage: a lead_stages.stage_key of the lead's desk (see src/lib/lead-stages.ts).
+ * Every desk has "new", "won" and "lost"; other keys are custom per desk. Open = not won / lost.
+ */
+export type ClientStatus = string;
+/** The stage keys every desk has (system stages, renameable but never deleted). */
+export type SystemStageKey = "new" | "won" | "lost";
+/** The six stages each desk started with (migration 014 seed). */
+export type DefaultStageKey = "new" | "contacted" | "site_visit" | "negotiation" | "won" | "lost";
+/** A lead_sources.source_key (see src/lib/lead-sources.ts). */
+export type ClientSource = string;
+export type LeadTemperature = "hot" | "warm" | "cold";
 
 export type Client = {
   id: string;
@@ -306,7 +316,27 @@ export type Client = {
   created_by: string | null;
   created_at: string;
   updated_at: string;
+  // CRM pipelines (migration 014)
+  /** When the lead entered its current stage (SLA timer). */
+  stage_changed_at: string;
+  /** First call / WhatsApp / email / meeting / visit logged by staff. */
+  first_contact_at: string | null;
+  temperature: LeadTemperature | null;
+  is_hot: boolean;
+  is_highlighted: boolean;
+  about_to_convert: boolean;
+  /** Expected deal value in rupees (sale price or monthly rent). */
+  deal_value: number | null;
+  /** Custom field values by lead_custom_fields.field_key. */
+  custom_json: Record<string, CustomFieldValue> | null;
+  /** The lead integration that delivered the lead. */
+  integration_id: number | null;
+  /** In Trash since (soft delete); null = live. */
+  deleted_at: string | null;
+  deleted_by: string | null;
 };
+
+export type CustomFieldValue = string | number | boolean | null;
 
 export type ClientActivityType =
   | "note"
@@ -319,7 +349,17 @@ export type ClientActivityType =
   | "assigned"
   | "enquiry"
   | "shortlist"
-  | "deal";
+  | "deal"
+  // CRM pipelines (migration 014; client_activities.type is VARCHAR(30) now)
+  | "reminder"
+  | "file"
+  | "tag"
+  | "temperature"
+  | "field"
+  | "trash"
+  | "restore"
+  | "import"
+  | "integration";
 
 export type ClientActivity = {
   id: string;
@@ -329,6 +369,168 @@ export type ClientActivity = {
   property_id: string | null;
   actor_id: string | null;
   created_at: string;
+  /** Set when a note was edited. */
+  edited_at: string | null;
+};
+
+// ---------------------------------------------------------------------------
+// CRM pipelines (migration 014)
+// ---------------------------------------------------------------------------
+
+export type StageKind = "open" | "won" | "lost";
+
+/** lead_stages row. */
+export type LeadStageRow = {
+  id: number;
+  desk: Desk;
+  stage_key: string;
+  label: string;
+  color: string;
+  position: number;
+  sla_hours: number | null;
+  kind: StageKind;
+  is_system: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ClientStageChange = {
+  id: number;
+  client_id: string | null;
+  desk: Desk | null;
+  from_stage: string | null;
+  to_stage: string;
+  /** Who moved it (changeClientStage); null = automatic or unknown. */
+  changed_by: string | null;
+  changed_at: string;
+};
+
+export type LeadSourceRow = {
+  id: number;
+  source_key: string;
+  label: string;
+  position: number;
+  is_active: boolean;
+  is_system: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type CustomFieldType = "text" | "number" | "date" | "select" | "checkbox" | "textarea";
+
+export type LeadCustomField = {
+  id: number;
+  /** null = every desk. */
+  desk: Desk | null;
+  field_key: string;
+  label: string;
+  field_type: CustomFieldType;
+  options_json: string[] | null;
+  is_required: boolean;
+  show_in_list: boolean;
+  position: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type LeadTag = { id: number; label: string; color: string; position: number; is_active: boolean; created_at: string };
+export type ClientTag = { client_id: string; tag_id: number; created_by: string | null; created_at: string };
+
+export type LeadReminder = {
+  id: string;
+  client_id: string;
+  user_id: string | null;
+  remind_at: string;
+  message: string;
+  done_at: string | null;
+  done_by: string | null;
+  snoozed: number;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ClientFile = {
+  id: string;
+  client_id: string;
+  /** Key in the private "lead-files" storage bucket: <client_id>/<uuid>.<ext>. */
+  storage_path: string;
+  original_name: string;
+  mime: string;
+  size_bytes: number;
+  uploaded_by: string | null;
+  created_at: string;
+};
+
+export type TeamRole = "manager" | "tl" | "member";
+export type Team = { id: number; name: string; desk: Desk | null; description: string | null; is_active: boolean; created_by: string | null; created_at: string; updated_at: string };
+export type TeamMember = { team_id: number; user_id: string; role: TeamRole; created_at: string };
+
+export type LeadIntegrationType = "webhook" | "fb_lead_ads";
+export type LeadIntegration = {
+  id: number;
+  type: LeadIntegrationType;
+  name: string;
+  desk: Desk | null;
+  client_type: ClientType | null;
+  default_stage: string;
+  default_source: string | null;
+  token: string;
+  /** encrypt()ed; never sent to the browser. */
+  signing_secret_enc: string | null;
+  require_signature: boolean;
+  page_id: string | null;
+  /** encrypt()ed JSON; never sent to the browser. */
+  config_enc: string | null;
+  is_active: boolean;
+  received_count: number;
+  last_received_at: string | null;
+  last_error: string | null;
+  last_error_at: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+export type LeadIntegrationOutcome = "created" | "merged" | "duplicate" | "rejected" | "error" | "test";
+export type LeadIntegrationEvent = {
+  id: number;
+  integration_id: number;
+  received_at: string;
+  outcome: LeadIntegrationOutcome;
+  external_id: string | null;
+  client_id: string | null;
+  summary: string | null;
+  error: string | null;
+  ip_hash: string | null;
+};
+
+export type AssignmentMatchType = "any" | "source" | "integration";
+export type AssignmentStrategy = "round_robin" | "random" | "first" | "weighted";
+export type AssignmentRule = {
+  id: number;
+  name: string;
+  desk: Desk | null;
+  match_type: AssignmentMatchType;
+  match_value: string | null;
+  strategy: AssignmentStrategy;
+  priority: number;
+  is_active: boolean;
+  rr_cursor: number;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+export type AssignmentRuleTarget = {
+  id: number;
+  rule_id: number;
+  target_type: "user" | "team";
+  user_id: string | null;
+  team_id: number | null;
+  weight: number;
+  team_mode: "round_robin" | "manager";
+  team_rr_cursor: number;
+  position: number;
 };
 
 export type DocumentType = "sale_deed" | "khata" | "rtc" | "encumbrance" | "tax_receipt" | "rera" | "rental_agreement" | "id_proof" | "other";

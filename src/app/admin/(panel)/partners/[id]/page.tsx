@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireAdmin } from "@/lib/auth";
-import { CLIENT_STATUSES, CLIENT_TYPES, label } from "@/lib/crm-constants";
+import { CLIENT_TYPES, label } from "@/lib/crm-constants";
+import { ClientStatusBadge } from "@/components/crm/ClientStageBadge";
 import { partnerDeals } from "@/lib/deals";
 import { displayPhone, formatDate, formatPrice } from "@/lib/format";
 import { DEAL_STATUS_LABEL, conversionRate, partnerClientsForAdmin, partnerOverview } from "@/lib/partner";
@@ -25,7 +26,6 @@ export default async function PartnerAdminPage({
   const p = await partnerOverview(id);
   if (!p) notFound();
   const [leads, deals] = await Promise.all([partnerClientsForAdmin(p.id, PER_PAGE, (page - 1) * PER_PAGE), partnerDeals(p.id)]);
-  const statusColor = (s: string) => CLIENT_STATUSES.find((x) => x.value === s)?.color ?? "";
 
   return (
     <>
@@ -138,7 +138,7 @@ export default async function PartnerAdminPage({
                     <span className="block text-xs text-[var(--s-muted)]">{[label(CLIENT_TYPES, c.type), c.localities].filter(Boolean).join(" · ")}</span>
                   </td>
                   <td>
-                    <span className={`badge ${statusColor(c.status)}`}>{label(CLIENT_STATUSES, c.status)}</span>
+                    <ClientStatusBadge status={c.status} desk={c.desk} />
                   </td>
                   <td className="hidden text-[var(--s-text-2)] md:table-cell">{c.agent_name ?? "Unassigned"}</td>
                   <td className="hidden whitespace-nowrap text-[var(--s-muted)] sm:table-cell">{formatDate(c.created_at)}</td>

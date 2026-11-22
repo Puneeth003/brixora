@@ -29,7 +29,7 @@ export async function UnassignedLeads({ staff, desk }: { staff: Staff; desk: Des
   if (staff.role !== "admin") return null;
   await connection();
   const filter = clientDeskFilter(desk, "c");
-  const base = `FROM clients c WHERE c.assigned_to IS NULL AND c.status NOT IN ('won', 'lost') AND ${filter.sql}`;
+  const base = `FROM clients c WHERE c.assigned_to IS NULL AND c.status NOT IN ('won', 'lost') AND c.deleted_at IS NULL AND ${filter.sql}`;
   const total = await db.count(`SELECT COUNT(*) ${base}`, filter.values);
   if (!total) return null;
 
