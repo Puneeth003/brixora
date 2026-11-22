@@ -72,6 +72,8 @@ function pool(): Pool {
       charset: "utf8mb4_unicode_ci",
       typeCast,
       enableKeepAlive: true,
+      // Give up on a dead connection attempt quickly; withRetry tries again.
+      connectTimeout: 8000,
       ...(process.env.DB_SSL === "true" ? { ssl: { rejectUnauthorized: true } } : {}),
     });
     // NOW() and CURRENT_TIMESTAMP must be UTC, matching the values the app writes.
@@ -148,11 +150,38 @@ function setClause(row: Record<string, unknown>) {
   return { sql: keys.map((k) => `\`${k}\` = ?`).join(", "), values: keys.map((k) => toDbValue(row[k])) };
 }
 
-function bind(q: () => Queryable): Db {
+// A short network drop (Wi-Fi, DNS, the database host restarting) shouldn't turn into an
+// error page. Pooled queries are retried a few times with a short wait:
+//   * never connected (host lookup failed, refused, timed out): any query, it never ran;
+//   * connection lost mid-way: reads only, since a write may already have been applied.
+// Queries inside a transaction are not retried; the whole transaction fails as one.
+const NOT_CONNECTED = new Set(["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "ETIMEDOUT", "EHOSTUNREACH", "ENETUNREACH"]);
+const CONNECTION_LOST = new Set(["PROTOCOL_CONNECTION_LOST", "ECONNRESET", "EPIPE"]);
+const RETRY_DELAYS_MS = [250, 750, 2000];
+
+async function withRetry<T>(sql: string, run: () => Promise<T>): Promise<T> {
+  const isRead = /^\s*(SELECT|SHOW|WITH)\b/i.test(sql);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await run();
+    } catch (e) {
+      const code = (e as { code?: string }).code ?? "";
+      const retryable = NOT_CONNECTED.has(code) || (isRead && CONNECTION_LOST.has(code));
+      if (!retryable || attempt >= RETRY_DELAYS_MS.length) throw e;
+      console.warn(`[db] ${code}, retrying (${attempt + 1}/${RETRY_DELAYS_MS.length})`);
+      await new Promise((r) => setTimeout(r, RETRY_DELAYS_MS[attempt]));
+    }
+  }
+}
+
+function bind(q: () => Queryable, retry: boolean): Db {
+  const exec = <T>(sql: string, values: unknown[]) => {
+    const run = async () => (await q().query(sql, params(values)))[0] as T;
+    return retry ? withRetry(sql, run) : run();
+  };
   const db: Db = {
     async all<T>(sql: string, values: unknown[] = []) {
-      const [rows] = await q().query(sql, params(values));
-      return rows as T[];
+      return exec<T[]>(sql, values);
     },
     async one<T>(sql: string, values: unknown[] = []) {
       const rows = await db.all<T>(sql, values);
@@ -163,8 +192,7 @@ function bind(q: () => Queryable): Db {
       return row ? Number(Object.values(row)[0]) || 0 : 0;
     },
     async run(sql: string, values: unknown[] = []) {
-      const [res] = await q().query(sql, params(values));
-      return res as ResultSetHeader;
+      return exec<ResultSetHeader>(sql, values);
     },
     async insert(table: Table, row: Record<string, unknown>) {
       const set = setClause(row);
@@ -180,14 +208,14 @@ function bind(q: () => Queryable): Db {
 }
 
 /** Pooled access for single statements. */
-export const db: Db = bind(pool);
+export const db: Db = bind(pool, true);
 
 /** Runs `fn` in a transaction; commits on success, rolls back on throw. */
 export async function transaction<T>(fn: (tx: Db) => Promise<T>): Promise<T> {
-  const conn = await pool().getConnection();
+  const conn = await withRetry("BEGIN", () => pool().getConnection());
   try {
     await conn.beginTransaction();
-    const result = await fn(bind(() => conn));
+    const result = await fn(bind(() => conn, false));
     await conn.commit();
     return result;
   } catch (e) {
