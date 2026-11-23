@@ -3,7 +3,8 @@ import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
 import { db, likeEscape } from "@/lib/db";
 import { displayPhone, formatDate, normalizeIndianPhone } from "@/lib/format";
-import { Empty, PageHeader, Table, Tabs } from "@/components/admin/ui";
+import { Empty } from "@/components/admin/ui";
+import "@/styles/users.css";
 import { DESKS, type Desk } from "@/lib/desks";
 
 export const metadata: Metadata = { title: "Users" };
@@ -72,12 +73,12 @@ const TAB_WHERE: Record<TabKey, string | null> = {
 };
 
 const KIND_BADGE: Record<Kind, { label: string; cls: string }> = {
-  admin: { label: "Admin", cls: "bg-zinc-900 text-white" },
-  agent: { label: "Agent", cls: "bg-emerald-100 text-emerald-800" },
-  auditor: { label: "Auditor", cls: "bg-teal-100 text-teal-800" },
-  broker: { label: "Broker", cls: "bg-amber-100 text-amber-800" },
-  owner: { label: "Owner", cls: "bg-violet-100 text-violet-800" },
-  visitor: { label: "Visitor", cls: "bg-sky-100 text-sky-800" },
+  admin: { label: "Admin", cls: "uu-admin" },
+  agent: { label: "Agent", cls: "uu-agent" },
+  auditor: { label: "Auditor", cls: "uu-auditor" },
+  broker: { label: "Broker", cls: "uu-broker" },
+  owner: { label: "Owner", cls: "uu-owner" },
+  visitor: { label: "Visitor", cls: "uu-visitor" },
 };
 
 function initials(name: string | null, fallback: string | null) {
@@ -151,150 +152,180 @@ export default async function UsersPage({ searchParams }: PageProps<"/admin/user
     return qs ? `/admin/users?${qs}` : "/admin/users";
   };
 
+  const staffKinds: Kind[] = ["admin", "agent", "auditor", "broker"];
+
   return (
-    <>
-      <PageHeader
-        title="Users"
-        description="Every account in one place: admins, in-house agents, field auditors, partner brokers, property owners and visitors."
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <form className="flex gap-2">
-              {active !== "all" && <input type="hidden" name="tab" value={active} />}
-              <input name="q" defaultValue={q} placeholder="Search name, email or phone" className="input w-64" />
-              <button className="btn-secondary">Search</button>
-            </form>
-            <Link href="/admin/users/new" className="btn-primary">
-              + Add staff
-            </Link>
+    <div className="users-ui">
+      {/* Header: icon tile, title and description, the people artwork on a soft green wave. */}
+      <section className="uu-hero">
+        <div className="uu-title">
+          <span className="uu-title-icon" aria-hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="8" r="3" />
+              <circle cx="5.5" cy="9.5" r="2.2" />
+              <circle cx="18.5" cy="9.5" r="2.2" />
+              <path d="M6.5 19v-1.2a5.5 5.5 0 0 1 11 0V19" />
+              <path d="M2 18.5v-.7A3.6 3.6 0 0 1 5.5 14.2M22 18.5v-.7a3.6 3.6 0 0 0-3.5-3.6" />
+            </svg>
+          </span>
+          <div>
+            <h1>Users</h1>
+            <p>Every account in one place: admins, in-house agents, field auditors, partner brokers, property owners and visitors.</p>
           </div>
-        }
-      />
+        </div>
+        <svg className="uu-art" viewBox="0 0 150 110" aria-hidden>
+          <circle cx="28" cy="40" r="13" fill="#2f7a55" />
+          <path d="M6 96c0-17 10-28 22-28s22 11 22 28z" fill="#2f7a55" />
+          <circle cx="118" cy="38" r="13" fill="#8cc9a3" />
+          <path d="M96 96c0-17 10-28 22-28s22 11 22 28z" fill="#8cc9a3" />
+          <circle cx="73" cy="26" r="18" fill="#1d5c3f" />
+          <path d="M42 100c0-24 14-40 31-40s31 16 31 40z" fill="#1d5c3f" />
+        </svg>
+        <div className="uu-actions">
+          <form className="uu-search" role="search">
+            {active !== "all" && <input type="hidden" name="tab" value={active} />}
+            <label className="uu-search-field">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden>
+                <circle cx="11" cy="11" r="7" />
+                <path d="m20 20-3.5-3.5" />
+              </svg>
+              <input name="q" defaultValue={q} placeholder="Search name, email or phone" aria-label="Search users" maxLength={60} />
+            </label>
+            <button className="uu-btn">Search</button>
+          </form>
+          <Link href="/admin/users/new" className="uu-btn uu-btn-primary">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" aria-hidden>
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            Add staff
+          </Link>
+        </div>
+      </section>
+
       {saved && (
-        <p role="status" className="mb-5 rounded-[16px] bg-[var(--s-brand-soft)] px-4 py-3 text-sm font-semibold text-[var(--brand)]">
+        <p role="status" className="uu-saved">
           {saved}
         </p>
       )}
-      <Tabs active={active} tabs={TABS.map((t) => ({ key: t.key, label: t.label, count: Number(counts?.[t.key] ?? 0), href: href({ tab: t.key }) }))} />
+
+      <nav className="uu-tabs" aria-label="User type">
+        {TABS.map((t) => (
+          <Link key={t.key} href={href({ tab: t.key })} aria-current={active === t.key ? "page" : undefined} className={`uu-tab${active === t.key ? " active" : ""}`}>
+            {t.label}
+            <span className="uu-tab-count">{Number(counts?.[t.key] ?? 0)}</span>
+          </Link>
+        ))}
+      </nav>
 
       {rows.length ? (
-        <Table>
-          <thead>
-            <tr>
-              <th>User</th>
-              <th>Role</th>
-              <th>Status</th>
-              <th>Activity</th>
-              <th>Joined</th>
-              <th>Last seen</th>
-              <th className="w-px text-right">
-                <span className="sr-only">Actions</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((u) => {
-              const staff = u.kind === "admin" || u.kind === "agent" || u.kind === "auditor" || u.kind === "broker";
-              const badge = KIND_BADGE[u.kind];
-              const contact = staff
-                ? [u.email ?? "No login", u.work_phone ? displayPhone(u.work_phone) : null, u.company].filter(Boolean).join(" · ")
-                : displayPhone(u.phone);
-              return (
-                <tr key={u.id} className={`relative cursor-pointer ${u.is_active ? "" : "opacity-60"}`}>
-                  <td>
-                    <div className="flex min-w-0 items-center gap-3">
-                      <span
-                        aria-hidden
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold"
-                        style={{ background: "var(--s-brand-soft)", color: "var(--brand)" }}
-                      >
-                        {initials(u.name, u.email)}
-                      </span>
-                      <span className="min-w-0">
-                        <Link href={`/admin/users/${u.id}`} className="block truncate font-semibold after:absolute after:inset-0 after:content-['']">
-                          {u.name ?? (staff ? u.email : null) ?? "Unnamed"}
-                          {u.id === me.userId && <span className="ml-1.5 text-xs font-normal" style={{ color: "var(--s-muted)" }}>(you)</span>}
-                        </Link>
-                        <span className="block truncate text-xs" style={{ color: "var(--s-muted)" }}>
-                          {contact}
+        <div className="uu-card">
+          <table className="uu-table">
+            <thead>
+              <tr>
+                <th>User</th>
+                <th>Role</th>
+                <th>Status</th>
+                <th>Activity</th>
+                <th>Joined</th>
+                <th>Last seen</th>
+                <th>
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((u) => {
+                const staff = staffKinds.includes(u.kind);
+                const badge = KIND_BADGE[u.kind];
+                const contact = staff
+                  ? [u.email ?? "No login", u.work_phone ? displayPhone(u.work_phone) : null, u.company].filter(Boolean).join(" · ")
+                  : displayPhone(u.phone);
+                return (
+                  <tr key={u.id} className={u.is_active ? undefined : "is-blocked"}>
+                    <td>
+                      <div className="uu-user">
+                        <span className="uu-avatar" aria-hidden>
+                          {initials(u.name, u.email)}
                         </span>
+                        <span className="min-w-0">
+                          <Link href={`/admin/users/${u.id}`} className="uu-name">
+                            {u.name ?? (staff ? u.email : null) ?? "Unnamed"}
+                            {u.id === me.userId && <span className="uu-you"> (you)</span>}
+                          </Link>
+                          {contact && <span className="uu-sub">{contact}</span>}
+                        </span>
+                      </div>
+                    </td>
+                    <td>
+                      <span className={`uu-pill ${badge.cls}`}>{badge.label}</span>
+                      {/* The desk an agent or auditor works; admins see every desk. */}
+                      {(u.kind === "agent" || u.kind === "auditor") && <span className="uu-desk">{DESKS.find((d) => d.value === u.desk)?.label ?? "No desk"}</span>}
+                    </td>
+                    <td>
+                      <span className="uu-status">
+                        {!u.is_active ? (
+                          <span className="uu-pill uu-blocked">Blocked</span>
+                        ) : staff && u.email && !u.has_password ? (
+                          <span className="uu-pill uu-pending">Invite pending</span>
+                        ) : (
+                          <span className="uu-pill uu-active">Active</span>
+                        )}
+                        {staff && u.kind !== "broker" && !Number(u.mfa_required) ? (
+                          <span className="uu-pill uu-warn">2FA off</span>
+                        ) : (
+                          u.totp_enabled && <span className="uu-pill uu-grey">2FA</span>
+                        )}
+                        {!staff && u.wa_opt_out && <span className="uu-pill uu-grey">WA opt-out</span>}
                       </span>
-                    </div>
-                  </td>
-                  <td>
-                    <span className={`badge ${badge.cls}`}>{badge.label}</span>
-                    {/* The desk an agent or auditor works; admins see every desk. */}
-                    {(u.kind === "agent" || u.kind === "auditor") && (
-                      <span className="mt-1 block text-xs whitespace-nowrap" style={{ color: "var(--s-muted)" }}>
-                        {DESKS.find((d) => d.value === u.desk)?.label ?? "No desk"}
+                    </td>
+                    <td className="uu-num">
+                      {u.kind === "broker"
+                        ? `${u.referred} referred`
+                        : staff
+                          ? `${u.open_clients} open client${u.open_clients === 1 ? "" : "s"}`
+                          : u.kind === "owner"
+                            ? `${u.listings} listing${u.listings === 1 ? "" : "s"} (${u.live} live)`
+                            : `${u.enquiries} enquir${u.enquiries === 1 ? "y" : "ies"} · ${u.saved} saved`}
+                    </td>
+                    <td className="uu-num">{formatDate(u.created_at)}</td>
+                    <td className="uu-num">{u.last_seen ? formatDate(u.last_seen) : <span className="uu-dash">—</span>}</td>
+                    <td className="uu-manage-cell">
+                      <span className="uu-manage">
+                        Manage
+                        <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden>
+                          <path fillRule="evenodd" d="M7.21 14.77a.75.75 0 0 1 .02-1.06L11.17 10 7.23 6.29a.75.75 0 1 1 1.04-1.08l4.5 4.25a.75.75 0 0 1 0 1.08l-4.5 4.25a.75.75 0 0 1-1.06-.02Z" clipRule="evenodd" />
+                        </svg>
                       </span>
-                    )}
-                  </td>
-                  <td className="whitespace-nowrap">
-                    {!u.is_active ? (
-                      <span className="badge bg-red-100 text-red-700">Blocked</span>
-                    ) : staff && u.email && !u.has_password ? (
-                      <span className="badge bg-amber-100 text-amber-800">Invite pending</span>
-                    ) : (
-                      <span className="badge bg-emerald-50 text-emerald-700">Active</span>
-                    )}
-                    {!Number(u.mfa_required) ? (
-                      <span className="badge ml-1 bg-amber-50 text-amber-800">2FA off</span>
-                    ) : (
-                      u.totp_enabled && <span className="badge ml-1 bg-zinc-100 text-zinc-700">2FA</span>
-                    )}
-                    {!staff && u.wa_opt_out && <span className="badge ml-1 bg-zinc-100 text-zinc-600">WA opt-out</span>}
-                  </td>
-                  <td className="whitespace-nowrap tabular-nums" style={{ color: "var(--s-text-2)" }}>
-                    {u.kind === "broker"
-                      ? `${u.referred} referred`
-                      : staff
-                        ? `${u.open_clients} open client${u.open_clients === 1 ? "" : "s"}`
-                        : u.kind === "owner"
-                          ? `${u.listings} listing${u.listings === 1 ? "" : "s"} (${u.live} live)`
-                          : `${u.enquiries} enquir${u.enquiries === 1 ? "y" : "ies"} · ${u.saved} saved`}
-                  </td>
-                  <td className="whitespace-nowrap" style={{ color: "var(--s-muted)" }}>
-                    {formatDate(u.created_at)}
-                  </td>
-                  <td className="whitespace-nowrap" style={{ color: "var(--s-muted)" }}>
-                    {formatDate(u.last_seen)}
-                  </td>
-                  <td className="text-right whitespace-nowrap">
-                    <span className="inline-flex items-center gap-1 text-xs font-bold text-[var(--brand)]">
-                      Manage
-                      <svg viewBox="0 0 20 20" fill="currentColor" className="size-4" aria-hidden>
-                        <path fillRule="evenodd" d="M7.21 14.77a.75.75 0 0 1 .02-1.06L11.17 10 7.23 6.29a.75.75 0 1 1 1.04-1.08l4.5 4.25a.75.75 0 0 1 0 1.08l-4.5 4.25a.75.75 0 0 1-1.06-.02Z" clipRule="evenodd" />
-                      </svg>
-                    </span>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </Table>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       ) : (
         <Empty>{q ? `No users match “${q}”.` : "No users here yet."}</Empty>
       )}
 
       {pages > 1 && (
-        <nav className="mt-6 flex items-center justify-between text-sm" aria-label="Pagination">
-          <span style={{ color: "var(--s-muted)" }}>
+        <nav className="uu-pager" aria-label="Pagination">
+          <span>
             {(page - 1) * PER_PAGE + 1}–{Math.min(page * PER_PAGE, total)} of {total}
           </span>
           <span className="flex gap-2">
             {page > 1 && (
-              <Link href={href({ page: page - 1 })} className="btn-secondary px-3 py-1.5">
+              <Link href={href({ page: page - 1 })} className="uu-btn">
                 Previous
               </Link>
             )}
             {page < pages && (
-              <Link href={href({ page: page + 1 })} className="btn-secondary px-3 py-1.5">
+              <Link href={href({ page: page + 1 })} className="uu-btn">
                 Next
               </Link>
             )}
           </span>
         </nav>
       )}
-    </>
+    </div>
   );
 }
