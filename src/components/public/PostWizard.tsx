@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AddAmenity } from "@/components/AddAmenity";
 import { AMENITIES, DOCUMENT_LIMITS, DOCUMENT_TYPES, FURNISHING, PHOTO_LIMITS, PROPERTY_TYPES, isResidential } from "@/lib/constants";
 import { compressImage } from "@/lib/compress";
 import { Dropdown } from "@/components/Dropdown";
@@ -653,7 +654,7 @@ export function PostWizard({
               <div>
                 <span className="label">Amenities</span>
                 <div className="flex flex-wrap gap-2">
-                  {AMENITIES.map((a) => {
+                  {[...AMENITIES, ...form.amenities.filter((x) => !(AMENITIES as readonly string[]).includes(x))].map((a) => {
                     const on = form.amenities.includes(a);
                     return (
                       <button
@@ -668,7 +669,12 @@ export function PostWizard({
                       </button>
                     );
                   })}
+                  <AddAmenity
+                    existing={[...AMENITIES, ...form.amenities]}
+                    onAdd={(name) => set("amenities", [...form.amenities, name])}
+                  />
                 </div>
+                <p className="mt-1.5 text-xs text-zinc-500">Missing something? Tap + Add amenity to type your own.</p>
               </div>
             )}
           </>

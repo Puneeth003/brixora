@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AMENITIES } from "./constants";
+import { CUSTOM_AMENITY_MAX, customAmenityError } from "./amenities";
 
 const optionalInt = (max: number) =>
   z.preprocess(
@@ -38,7 +39,19 @@ export const ownerPropertySchema = z.object({
   floor: optionalText(40),
   property_age: optionalText(40),
   available_from: optionalDate,
-  amenities: z.array(z.enum(AMENITIES as [string, ...string[]])).max(AMENITIES.length).default([]),
+  // Our list, plus a few the owner typed in (no phone numbers, emails or links).
+  amenities: z
+    .array(z.string().trim().min(1).max(CUSTOM_AMENITY_MAX))
+    .max(AMENITIES.length + 10)
+    .default([])
+    .superRefine((list, ctx) => {
+      const custom = list.filter((a) => !AMENITIES.includes(a));
+      if (custom.length > 10) ctx.addIssue({ code: "custom", message: "Add at most 10 amenities of your own" });
+      for (const a of custom) {
+        const err = customAmenityError(a, []);
+        if (err) ctx.addIssue({ code: "custom", message: `Amenity “${a}”: ${err}` });
+      }
+    }),
 });
 
 export type OwnerPropertyInput = z.infer<typeof ownerPropertySchema>;

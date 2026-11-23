@@ -6,11 +6,13 @@ import { Dropdown } from "@/components/Dropdown";
 import { AMENITIES, FURNISHING, PROPERTY_TYPES } from "@/lib/constants";
 import type { Builder, Project, Property } from "@/lib/types";
 import { DatePicker } from "@/components/DatePicker";
+import { AddAmenity } from "@/components/AddAmenity";
 
 export function PropertyForm({ p, builders, projects }: { p: Property; builders: Builder[]; projects: Project[] }) {
   const [state, action, pending] = useActionState(savePropertyEdits, null);
   const [builderId, setBuilderId] = useState(p.builder_id ?? "");
-  const amenityOptions = Array.from(new Set([...AMENITIES, ...p.amenities]));
+  const [amenityOptions, setAmenityOptions] = useState(() => Array.from(new Set([...AMENITIES, ...p.amenities])));
+  const [added, setAdded] = useState<string[]>([]);
   const builderProjects = projects.filter((pr) => !builderId || pr.builder_id === builderId);
 
   return (
@@ -136,10 +138,17 @@ export function PropertyForm({ p, builders, projects }: { p: Property; builders:
                 key={a}
                 className="flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--s-border-strong)] bg-white px-3 py-1.5 text-sm font-medium transition-colors hover:bg-[var(--s-hover)] has-[:checked]:border-[var(--brand)] has-[:checked]:bg-[var(--s-brand-soft)] has-[:checked]:text-brand-800"
               >
-                <input type="checkbox" name="amenities" value={a} defaultChecked={p.amenities.includes(a)} className="accent-brand-600" />
+                <input type="checkbox" name="amenities" value={a} defaultChecked={p.amenities.includes(a) || added.includes(a)} className="accent-brand-600" />
                 {a}
               </label>
             ))}
+            <AddAmenity
+              existing={amenityOptions}
+              onAdd={(name) => {
+                setAmenityOptions((o) => [...o, name]);
+                setAdded((x) => [...x, name]);
+              }}
+            />
           </div>
         </Group>
 
