@@ -353,7 +353,7 @@ async function loadPipeline(now: number, desk: Desk | null) {
 function ListingPipeline({ p, desk }: { p: Awaited<ReturnType<typeof loadPipeline>>; desk: Desk | null }) {
   type Tile = { label: string; value: number; href: string; hint: string; tone?: "warn" | "bad" | "good"; side: "owner" | "seeker" };
   const all: Tile[] = [
-    { label: "Book a site visit", value: p.auditNeeded, href: "/admin/submissions?tab=audit", hint: "New submissions with no visit yet", tone: "warn", side: "owner" },
+    { label: "Book a site visit", value: p.auditNeeded, href: "/admin/submissions?tab=new", hint: "New submissions with no visit yet", tone: "warn", side: "owner" },
     {
       label: "Site audits booked",
       value: p.visitsBooked,
@@ -364,7 +364,7 @@ function ListingPipeline({ p, desk }: { p: Awaited<ReturnType<typeof loadPipelin
     },
     { label: "Ready for final approval", value: p.readyToApprove, href: "/admin/submissions?tab=approval", hint: "Audit passed", tone: "good", side: "owner" },
     { label: "Audit found issues", value: p.auditIssues, href: "/admin/submissions?tab=issues", hint: "Follow up with the owner", tone: "bad", side: "owner" },
-    { label: "Documents to check", value: p.docsToCheck, href: "/admin/submissions?tab=audit", hint: "Uploaded by owners", tone: "warn", side: "owner" },
+    { label: "Documents to check", value: p.docsToCheck, href: "/admin/submissions?tab=all", hint: "Uploaded by owners", tone: "warn", side: "owner" },
     { label: "Change requests", value: p.requests, href: "/admin/requests", hint: "From owners of live listings", tone: "warn", side: "owner" },
     { label: "New enquiries", value: p.newEnquiries, href: "/admin/enquiries", hint: "Not contacted yet", tone: "bad", side: "seeker" },
     { label: "Expiring in 7 days", value: p.expiring, href: "/admin/listings?tab=expiring", hint: "Extend or let them lapse", tone: "warn", side: "owner" },

@@ -10,15 +10,19 @@ import { sortKey, sortSql } from "@/components/admin/property-sorts";
 
 export const metadata: Metadata = { title: "Submissions" };
 
-// The two-step approval as queues: the auditor verifies on site, then an admin approves.
+// The two-step approval as simple stages: new → site audit booked → pending final approval.
 const IN_REVIEW = "p.status IN ('pending', 'under_review')";
 const HAD_ISSUES = "EXISTS (SELECT 1 FROM site_verifications v WHERE v.property_id = p.id AND v.status = 'completed' AND v.result = 'issues')";
+const VISIT_BOOKED = "EXISTS (SELECT 1 FROM site_verifications v WHERE v.property_id = p.id AND v.status = 'scheduled')";
+const NOT_AUDITED = `${IN_REVIEW} AND p.verified_at IS NULL AND NOT ${HAD_ISSUES}`;
 
 const TABS = [
-  { key: "audit", label: "Needs site audit", where: `${IN_REVIEW} AND p.verified_at IS NULL AND NOT ${HAD_ISSUES}`, order: "ASC" },
-  { key: "approval", label: "Ready for final approval", where: `${IN_REVIEW} AND p.verified_at IS NOT NULL`, order: "ASC" },
-  { key: "issues", label: "Audit found issues", where: `${IN_REVIEW} AND p.verified_at IS NULL AND ${HAD_ISSUES}`, order: "ASC" },
+  { key: "new", label: "New", where: `${NOT_AUDITED} AND NOT ${VISIT_BOOKED}`, order: "ASC" },
+  { key: "audit", label: "Site audit", where: `${NOT_AUDITED} AND ${VISIT_BOOKED}`, order: "ASC" },
+  { key: "approval", label: "Pending approval", where: `${IN_REVIEW} AND p.verified_at IS NOT NULL`, order: "ASC" },
+  { key: "issues", label: "Issues", where: `${IN_REVIEW} AND p.verified_at IS NULL AND ${HAD_ISSUES}`, order: "ASC" },
   { key: "rejected", label: "Rejected", where: "p.status = 'rejected'", order: "DESC" },
+  { key: "all", label: "All", where: `(${IN_REVIEW} OR p.status = 'rejected')`, order: "DESC" },
 ] as const;
 type TabKey = (typeof TABS)[number]["key"];
 
@@ -64,7 +68,7 @@ export default async function SubmissionsPage({ searchParams }: PageProps<"/admi
       <PageHeader
         title="Submissions"
         eyebrow={desk ? deskLabel(desk) : undefined}
-        description="New properties from owners. The auditor verifies on site, then a different admin gives the final approval."
+        description="New → Site audit (visit booked) → Pending approval. The auditor verifies on site, then a different admin gives the final approval."
         actions={
           <form className="flex w-full gap-2 sm:w-auto">
             {sort && <input type="hidden" name="sort" value={sort} />}
