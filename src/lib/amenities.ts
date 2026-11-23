@@ -6,7 +6,17 @@ export function customAmenityError(name: string, existing: string[]): string | n
   const v = name.trim();
   if (v.length < 2) return "Type at least 2 characters.";
   if (v.length > CUSTOM_AMENITY_MAX) return `Keep it under ${CUSTOM_AMENITY_MAX} characters.`;
-  if ((v.match(/\d/g) ?? []).length >= 5 || /@|https?:|www\.|\.(com|in|net)\b/i.test(v)) return "No phone numbers, emails or links.";
+  if (looksLikeContact(v)) return "No phone numbers, emails or links.";
   if (existing.some((e) => e.toLowerCase() === v.toLowerCase())) return "Already in the list.";
   return null;
+}
+
+/** Phone numbers, emails, web addresses ("x.co", "wa.me/…", "x dot com") or social handles. */
+function looksLikeContact(v: string): boolean {
+  return (
+    (v.match(/\d/g) ?? []).length >= 5 ||
+    /@|https?:|www|\/\//i.test(v) ||
+    /[a-z0-9]\s*\.[a-z]{2,}/i.test(v) ||
+    /\bdot\s*(com|in|net|org|co|me|io)\b/i.test(v)
+  );
 }
