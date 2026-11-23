@@ -51,7 +51,7 @@ export default async function SubmissionsPage({ searchParams }: PageProps<"/admi
 
   const [counts, rows] = await Promise.all([
     db.one<Record<TabKey, number>>(
-      `SELECT ${TABS.map((t) => `SUM(${t.where}) AS ${t.key}`).join(", ")} FROM properties p LEFT JOIN users u ON u.id = p.owner_id WHERE 1 = 1${and}`,
+      `SELECT ${TABS.map((t) => `SUM(${t.where}) AS \`${t.key}\``).join(", ")} FROM properties p LEFT JOIN users u ON u.id = p.owner_id WHERE 1 = 1${and}`,
       values,
     ),
     db.all<PropertyRow>(`${PROPERTY_ROW_SELECT} WHERE ${tab.where}${and} ORDER BY ${sortSql(sort, `p.submitted_at ${tab.order}`)} LIMIT ? OFFSET ?`, [
