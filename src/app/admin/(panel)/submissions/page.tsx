@@ -20,7 +20,7 @@ const TABS = [
   { key: "new", label: "New", where: `${NOT_AUDITED} AND NOT ${VISIT_BOOKED}`, order: "ASC" },
   { key: "audit", label: "Site audit", where: `${NOT_AUDITED} AND ${VISIT_BOOKED}`, order: "ASC" },
   { key: "approval", label: "Pending approval", where: `${IN_REVIEW} AND p.verified_at IS NOT NULL`, order: "ASC" },
-  { key: "issues", label: "Issues", where: `${IN_REVIEW} AND p.verified_at IS NULL AND ${HAD_ISSUES}`, order: "ASC" },
+  { key: "issues", label: "List", where: `${IN_REVIEW} AND p.verified_at IS NULL AND ${HAD_ISSUES}`, order: "ASC" },
   { key: "rejected", label: "Rejected", where: "p.status = 'rejected'", order: "DESC" },
   { key: "all", label: "All", where: `(${IN_REVIEW} OR p.status = 'rejected')`, order: "DESC" },
 ] as const;
