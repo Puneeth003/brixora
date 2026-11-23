@@ -70,8 +70,8 @@ function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Sec
   // Leads = enquiries and clients in one list (/admin/clients; List / Board switch). The
   // badge counts new leads nobody has contacted yet. Trash is /admin/clients/trash.
   const leads: Item[] = [
-    { href: "/admin/clients", label: "Leads", icon: "clients", count: counts.enquiries, tone: "bad" },
     { href: "/admin/sales", label: "Sales overview", icon: "sales" },
+    { href: "/admin/clients", label: "Leads", icon: "clients", count: counts.enquiries, tone: "bad" },
     { href: "/admin/reminders", label: "My reminders", icon: "reminders", count: counts.reminders, tone: "warn" },
     { href: "/admin/inbox", label: "Inbox", icon: "inbox", count: counts.unread, tone: "bad" },
     { href: "/admin/calendar", label: "Calendar", icon: "calendar" },
