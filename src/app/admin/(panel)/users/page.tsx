@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
 import { db, likeEscape } from "@/lib/db";
-import { displayPhone, formatDate, normalizeIndianPhone } from "@/lib/format";
+import { displayPhone, normalizeIndianPhone } from "@/lib/format";
 import { Empty } from "@/components/admin/ui";
 import "@/styles/users.css";
 import { DESKS, type Desk } from "@/lib/desks";
@@ -24,18 +24,6 @@ type Row = {
   desk: Desk | null;
   is_active: boolean;
   has_password: boolean;
-  totp_enabled: boolean;
-  mfa_required: boolean | number;
-  wa_opt_out: boolean;
-  created_at: string;
-  last_seen: string | null;
-  open_clients: number;
-  referred: number;
-  listings: number;
-  live: number;
-  enquiries: number;
-  saved: number;
-  client_id: string | null;
 };
 
 const TABS = [
@@ -124,16 +112,7 @@ export default async function UsersPage({ searchParams }: PageProps<"/admin/user
 
   const rows = await db.all<Row>(
     `SELECT u.id, ${KIND_SQL} AS kind, u.name, u.email, u.phone, u.work_phone, u.company, u.desk,
-            u.is_active, (u.password_hash IS NOT NULL) AS has_password, u.totp_enabled, u.mfa_required, u.wa_opt_out, u.created_at,
-            CASE WHEN u.role = 'owner' THEN u.last_login_at
-                 ELSE (SELECT MAX(s.created_at) FROM sessions s WHERE s.user_id = u.id) END AS last_seen,
-            CASE WHEN u.role <> 'owner' THEN (SELECT COUNT(*) FROM clients c WHERE c.assigned_to = u.id AND c.status NOT IN ('won', 'lost') AND c.deleted_at IS NULL) ELSE 0 END AS open_clients,
-            CASE WHEN u.role = 'agent' THEN (SELECT COUNT(*) FROM clients c WHERE c.broker_id = u.id AND c.deleted_at IS NULL) ELSE 0 END AS referred,
-            CASE WHEN u.role = 'owner' THEN (SELECT COUNT(*) FROM properties p WHERE p.owner_id = u.id AND p.status <> 'draft') ELSE 0 END AS listings,
-            CASE WHEN u.role = 'owner' THEN (SELECT COUNT(*) FROM properties p WHERE p.owner_id = u.id AND p.status = 'approved') ELSE 0 END AS live,
-            CASE WHEN u.role = 'owner' THEN (SELECT COUNT(*) FROM enquiries e WHERE e.user_id = u.id OR e.phone = u.phone) ELSE 0 END AS enquiries,
-            CASE WHEN u.role = 'owner' THEN (SELECT COUNT(*) FROM saved_properties s WHERE s.user_id = u.id) ELSE 0 END AS saved,
-            CASE WHEN u.role = 'owner' AND u.phone IS NOT NULL THEN (SELECT c.id FROM clients c WHERE c.phone = u.phone AND c.deleted_at IS NULL LIMIT 1) END AS client_id
+            u.is_active, (u.password_hash IS NOT NULL) AS has_password
        FROM users u
       WHERE ${where.join(" AND ")}
       ORDER BY FIELD(u.role, 'admin', 'agent', 'owner'), u.is_active DESC,
@@ -224,10 +203,6 @@ export default async function UsersPage({ searchParams }: PageProps<"/admin/user
               <tr>
                 <th>User</th>
                 <th>Role</th>
-                <th>Status</th>
-                <th>Activity</th>
-                <th>Joined</th>
-                <th>Last seen</th>
                 <th>
                   <span className="sr-only">Actions</span>
                 </th>
@@ -257,38 +232,18 @@ export default async function UsersPage({ searchParams }: PageProps<"/admin/user
                       </div>
                     </td>
                     <td>
-                      <span className={`uu-pill ${badge.cls}`}>{badge.label}</span>
-                      {/* The desk an agent or auditor works; admins see every desk. */}
-                      {(u.kind === "agent" || u.kind === "auditor") && <span className="uu-desk">{DESKS.find((d) => d.value === u.desk)?.label ?? "No desk"}</span>}
-                    </td>
-                    <td>
-                      <span className="uu-status">
+                      <span className="uu-role">
+                        <span className={`uu-pill ${badge.cls}`}>{badge.label}</span>
+                        {/* The desk an agent or auditor works; admins see every desk. */}
+                        {(u.kind === "agent" || u.kind === "auditor") && u.desk && <span className="uu-desk">{DESKS.find((d) => d.value === u.desk)?.label}</span>}
+                        {/* Only what needs attention: blocked accounts and staff who haven't set a password yet. */}
                         {!u.is_active ? (
                           <span className="uu-pill uu-blocked">Blocked</span>
-                        ) : staff && u.email && !u.has_password ? (
-                          <span className="uu-pill uu-pending">Invite pending</span>
                         ) : (
-                          <span className="uu-pill uu-active">Active</span>
+                          staff && u.email && !u.has_password && <span className="uu-pill uu-pending">Invite pending</span>
                         )}
-                        {staff && u.kind !== "broker" && !Number(u.mfa_required) ? (
-                          <span className="uu-pill uu-warn">2FA off</span>
-                        ) : (
-                          u.totp_enabled && <span className="uu-pill uu-grey">2FA</span>
-                        )}
-                        {!staff && u.wa_opt_out && <span className="uu-pill uu-grey">WA opt-out</span>}
                       </span>
                     </td>
-                    <td className="uu-num">
-                      {u.kind === "broker"
-                        ? `${u.referred} referred`
-                        : staff
-                          ? `${u.open_clients} open client${u.open_clients === 1 ? "" : "s"}`
-                          : u.kind === "owner"
-                            ? `${u.listings} listing${u.listings === 1 ? "" : "s"} (${u.live} live)`
-                            : `${u.enquiries} enquir${u.enquiries === 1 ? "y" : "ies"} · ${u.saved} saved`}
-                    </td>
-                    <td className="uu-num">{formatDate(u.created_at)}</td>
-                    <td className="uu-num">{u.last_seen ? formatDate(u.last_seen) : <span className="uu-dash">—</span>}</td>
                     <td className="uu-manage-cell">
                       <span className="uu-manage">
                         Manage

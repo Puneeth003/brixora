@@ -431,3 +431,24 @@
     border-radius: 20px;
   }
 }
+
+/* Simple list: user, role (with desk and any attention tag beside it), Manage. */
+.users-ui .uu-role {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.users-ui .uu-role .uu-desk {
+  margin-top: 0;
+}
+.users-ui .uu-table {
+  min-width: 640px;
+}
+.users-ui .uu-table th:nth-child(1) {
+  width: 55%;
+}
+.users-ui .uu-table td {
+  padding-top: 14px;
+  padding-bottom: 14px;
+}
