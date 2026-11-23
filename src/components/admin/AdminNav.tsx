@@ -71,11 +71,11 @@ function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Sec
   // badge counts new leads nobody has contacted yet. Trash is /admin/clients/trash.
   const leads: Item[] = [
     { href: "/admin/clients", label: "Leads", icon: "clients", count: counts.enquiries, tone: "bad" },
+    { href: "/admin/sales", label: "Sales overview", icon: "sales" },
     { href: "/admin/reminders", label: "My reminders", icon: "reminders", count: counts.reminders, tone: "warn" },
     { href: "/admin/inbox", label: "Inbox", icon: "inbox", count: counts.unread, tone: "bad" },
     { href: "/admin/calendar", label: "Calendar", icon: "calendar" },
   ];
-  const sales: Item = { href: "/admin/sales", label: "Sales overview", icon: "sales" };
   // The admin's Sale / Rent / All switch (null or the buy desk show as All).
   const tab: "sale" | "rent" | "all" = desk === "sale" ? "sale" : desk === "rent" ? "rent" : "all";
   // Counts: the switch's side; agents get their own desk's total.
@@ -89,7 +89,7 @@ function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Sec
     // Desk agents work their own desk: their leads, then the rest.
     return [
       { items: [{ href: "/admin", label: "Dashboard", icon: "dashboard" }] },
-      { title: "Leads", items: [...leads, leadVisits, sales] },
+      { title: "Leads", items: [...leads, leadVisits] },
       { title: "More", collapsible: true, items: [audits, { href: "/admin/settings", label: "Settings", icon: "settings" }] },
     ];
   }
@@ -112,7 +112,6 @@ function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Sec
       items: [
         ...leads,
         leadVisits,
-        sales,
         { href: "/admin/insights/listings", label: "Hot & cold listings", icon: "insights" },
         { href: "/admin/deals", label: "Deals", icon: "deals" },
         { href: "/admin/partners", label: "Partners", icon: "partners" },
