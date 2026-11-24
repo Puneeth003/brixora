@@ -97,13 +97,11 @@ function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Sec
     ];
   }
   // Admins: Sale leads and Rent leads are separate pages (the Leads page with ?desk=).
+  // The switch picks the side: Sale shows Sale leads, Rent shows Rent leads, All shows both.
+  const saleLeads: Item = { href: "/admin/clients?desk=sale", label: "Sale leads", icon: "clients", count: counts.saleLeads, tone: "bad" };
+  const rentLeads: Item = { href: "/admin/clients?desk=rent", label: "Rent leads", icon: "clients", count: counts.rentLeads, tone: "bad" };
   const adminLeads: Item[] = leads.flatMap((it) =>
-    it.href === "/admin/clients"
-      ? [
-          { href: "/admin/clients?desk=sale", label: "Sale leads", icon: "clients", count: counts.saleLeads, tone: "bad" as const },
-          { href: "/admin/clients?desk=rent", label: "Rent leads", icon: "clients", count: counts.rentLeads, tone: "bad" as const },
-        ]
-      : [it],
+    it.href === "/admin/clients" ? (tab === "sale" ? [saleLeads] : tab === "rent" ? [rentLeads] : [saleLeads, rentLeads]) : [it],
   );
   return [
     { items: [{ href: "/admin", label: "Dashboard", icon: "dashboard" }] },
@@ -277,7 +275,9 @@ const COMMON_PAGES = ["/admin/settings", "/admin/users", "/admin/workload", "/ad
 function DeskTabs({ desk, pending, onNavigate }: { desk: DeskNav; pending: boolean; onNavigate?: () => void }) {
   const pathname = usePathname();
   const current = desk.current;
-  const to = COMMON_PAGES.some((p) => pathname === p || pathname.startsWith(`${p}/`)) ? "/admin/clients" : pathname;
+  // The Leads page (and shared pages) open that side's leads: Sale → Sale leads, Rent → Rent leads.
+  const onLeads = pathname === "/admin/clients" || COMMON_PAGES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+  const hrefFor = (view: "sale" | "rent" | "all") => (onLeads ? (view === "all" ? "/admin/clients" : `/admin/clients?desk=${view}`) : pathname);
   return (
     // Links that reopen the page for a side; the chosen one is marked aria-current.
     <div className={`admin-desk-switch transition-opacity ${pending ? "opacity-60" : ""}`} role="group" aria-label="Show sale, rent or all" aria-busy={pending}>
@@ -286,9 +286,10 @@ function DeskTabs({ desk, pending, onNavigate }: { desk: DeskNav; pending: boole
         return (
           <Link
             key={t.value}
-            href={to}
+            href={hrefFor(t.value)}
             onClick={(e) => {
               e.preventDefault();
+              const to = hrefFor(t.value);
               if (t.value !== desk.current || to !== pathname) desk.go(t.value, to);
               onNavigate?.();
             }}
