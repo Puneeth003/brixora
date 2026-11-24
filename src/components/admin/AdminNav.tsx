@@ -108,7 +108,6 @@ function sectionsFor({ role, isPartner, desk, perms }: NavContext, counts: Count
           { href: "/admin/insights/listings", label: "Hot & cold listings", icon: "insights" },
           { href: "/admin/deals", label: "Deals", icon: "deals" },
           { href: "/admin/partners", label: "Partners", icon: "partners" },
-          { href: "/admin/clients/trash", label: "Trash", icon: "trash" },
         ],
       },
       {
@@ -131,6 +130,7 @@ function sectionsFor({ role, isPartner, desk, perms }: NavContext, counts: Count
           { href: "/admin/activity", label: "Activity", icon: "activity" },
           { href: "/admin/reports", label: "Reports", icon: "reports" },
           { href: "/admin/broadcasts", label: "WhatsApp", icon: "messages", match: ["/admin/templates", "/admin/messages"] },
+          { href: "/admin/clients/trash", label: "Trash", icon: "trash" },
           { href: "/admin/settings", label: "Settings", icon: "settings" },
         ],
       },
@@ -167,7 +167,6 @@ function sectionsFor({ role, isPartner, desk, perms }: NavContext, counts: Count
         { href: "/admin/insights/listings", label: "Hot & cold listings", icon: "insights" },
         { href: "/admin/deals", label: "Deals", icon: "deals" },
         { href: "/admin/partners", label: "Partners", icon: "partners" },
-        { href: "/admin/clients/trash", label: "Trash", icon: "trash" },
       ],
     },
     {
@@ -182,6 +181,7 @@ function sectionsFor({ role, isPartner, desk, perms }: NavContext, counts: Count
         { href: "/admin/reports", label: "Reports", icon: "reports" },
         // Broadcasts, Templates, Message log and Opt-outs are tabs inside this one item.
         { href: "/admin/broadcasts", label: "WhatsApp", icon: "messages", count: counts.failed, tone: "bad", match: ["/admin/templates", "/admin/messages"] },
+        { href: "/admin/clients/trash", label: "Trash", icon: "trash" },
         { href: "/admin/settings", label: "Settings", icon: "settings" },
       ],
     },
@@ -221,9 +221,10 @@ function useDeskNav(desk: Desk | null) {
   return { nav: { current, go } as DeskNav, pending };
 }
 
-function NavSection({ s, leadsDesk, onNavigate }: { s: Section; leadsDesk: string; onNavigate?: () => void }) {
+function NavSection({ s, all, leadsDesk, onNavigate }: { s: Section; all: Item[]; leadsDesk: string; onNavigate?: () => void }) {
   const pathname = usePathname();
-  const activeItem = s.items.find((it) => isActive(pathname, it, s.items, leadsDesk));
+  // Specificity is checked against every item, so Trash (in More) wins over Leads on /admin/clients/trash.
+  const activeItem = s.items.find((it) => isActive(pathname, it, all, leadsDesk));
   const [open, setOpen] = useState(!s.collapsible || Boolean(activeItem));
   // Opening a page inside a folded group unfolds it.
   const [lastActive, setLastActive] = useState(activeItem?.href);
@@ -284,7 +285,7 @@ function NavList({ sections, switchDesk, onNavigate }: { sections: Section[]; sw
   return (
     <nav className="space-y-2.5">
       {sections.map((s, i) => (
-        <NavSection key={i} s={s} leadsDesk={leadsDesk} onNavigate={onNavigate} />
+        <NavSection key={i} s={s} all={sections.flatMap((x) => x.items)} leadsDesk={leadsDesk} onNavigate={onNavigate} />
       ))}
     </nav>
   );
