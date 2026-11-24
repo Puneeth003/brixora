@@ -141,10 +141,9 @@ function sectionsFor({ role, isPartner, desk, perms }: NavContext, counts: Count
   // The switch picks the side: Sale shows Sale leads, Rent shows Rent leads, All shows both.
   const saleLeads: Item = { href: "/admin/clients?desk=sale", label: "Sale leads", icon: "clients", count: counts.saleLeads, tone: "bad" };
   const rentLeads: Item = { href: "/admin/clients?desk=rent", label: "Rent leads", icon: "clients", count: counts.rentLeads, tone: "bad" };
-  // Admins always also have All leads (sale and rent together).
-  const allLeads: Item = { href: "/admin/clients?desk=all", label: "All leads", icon: "clients", count: counts.enquiries, tone: "bad" };
+  // No separate "All leads" item: the switch's All shows both (the Leads page with no desk).
   const adminLeads: Item[] = leads.flatMap((it) =>
-    it.href === "/admin/clients" ? (tab === "sale" ? [saleLeads, allLeads] : tab === "rent" ? [rentLeads, allLeads] : [allLeads, saleLeads, rentLeads]) : [it],
+    it.href === "/admin/clients" ? (tab === "sale" ? [saleLeads] : tab === "rent" ? [rentLeads] : [saleLeads, rentLeads]) : [it],
   );
   return [
     { items: [{ href: "/admin", label: "Dashboard", icon: "dashboard" }] },
