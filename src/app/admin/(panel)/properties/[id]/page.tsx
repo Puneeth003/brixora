@@ -143,7 +143,7 @@ export default async function PropertyAdminPage({ params, searchParams }: PagePr
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="font-mono text-[28px] leading-tight font-extrabold tracking-tight">{p.reference_no}</h1>
-            <PropertyStatusBadge status={p.status} />
+            <PropertyStatusBadge status={p.status} listingType={p.listing_type} />
             {p.featured && <span className="badge bg-amber-100 text-amber-800">★ Featured</span>}
           </div>
           <p className="mt-1 truncate font-semibold text-[var(--s-text-2)]">{p.title}</p>
@@ -424,7 +424,7 @@ export default async function PropertyAdminPage({ params, searchParams }: PagePr
                   </form>
                 )}
                 {["approved", "sold_pending", "expired"].includes(p.status) && (
-                  <MarkSoldButton action={markSoldByAdmin.bind(null, p.id)} reference={p.reference_no} />
+                  <MarkSoldButton action={markSoldByAdmin.bind(null, p.id)} reference={p.reference_no} rent={p.listing_type === "rent"} />
                 )}
                 {["approved", "expired", "sold_pending"].includes(p.status) && (
                   <form action={archiveProperty.bind(null, p.id)}>

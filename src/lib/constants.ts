@@ -70,6 +70,15 @@ export const STATUS_LABELS: Record<PropertyStatus, string> = {
   expired: "Expired",
 };
 
+/** Status wording for a listing: rentals are "Rented out" where sales are "Sold". */
+export function statusLabel(status: PropertyStatus, listingType?: string | null): string {
+  if (listingType === "rent") {
+    if (status === "sold") return "Rented out";
+    if (status === "sold_pending") return "Rented out – awaiting confirmation";
+  }
+  return STATUS_LABELS[status];
+}
+
 export const CHANGE_TYPE_LABELS = {
   price: "Price change",
   details: "Details update",

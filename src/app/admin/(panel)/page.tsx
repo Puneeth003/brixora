@@ -254,7 +254,7 @@ export default async function DashboardPage() {
                       <span className={`text-xs font-bold ${p.verified_at ? "text-emerald-700" : "text-amber-700"}`}>
                         {p.verified_at ? "✓ Audit passed" : "Awaiting audit"}
                       </span>
-                      <PropertyStatusBadge status={p.status} />
+                      <PropertyStatusBadge status={p.status} listingType={p.listing_type} />
                     </Link>
                   </li>
                 ))}

@@ -89,7 +89,7 @@ async function Content({ params }: Pick<PageProps<"/manage/[ref]">, "params">) {
 
       <div className="card p-5">
         <div className="flex flex-wrap items-center gap-2">
-          <PropertyStatusBadge status={p.status} />
+          <PropertyStatusBadge status={p.status} listingType={p.listing_type} />
           <span className="font-mono text-xs text-zinc-500">{p.reference_no}</span>
         </div>
         <h1 className="mt-2 text-xl font-semibold">{p.title}</h1>

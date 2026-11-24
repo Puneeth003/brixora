@@ -52,7 +52,7 @@ export default async function RequestPage({ params }: PageProps<"/admin/requests
               {p.reference_no}
             </Link>
             <span className="truncate font-semibold text-[var(--s-text-2)]">{p.title}</span>
-            <PropertyStatusBadge status={p.status} />
+            <PropertyStatusBadge status={p.status} listingType={p.listing_type} />
           </p>
           <p className="mt-1 text-sm text-[var(--s-muted)]">
             Requested {formatDateTime(req.requested_at)} by {owner?.name ?? "owner"} ({displayPhone(owner?.phone)})

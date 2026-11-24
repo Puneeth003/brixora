@@ -244,7 +244,7 @@ export default async function ClientPage({ params }: PageProps<"/admin/clients/[
                     <Link href={staff.role === "admin" ? `/admin/properties/${interest.id}` : `/properties/${interest.reference_no}`} className="font-bold text-[var(--brand)] hover:underline">
                       {interest.reference_no}
                     </Link>{" "}
-                    · {formatPrice(interest.price, interest.listing_type)} <PropertyStatusBadge status={interest.status} />
+                    · {formatPrice(interest.price, interest.listing_type)} <PropertyStatusBadge status={interest.status} listingType={interest.listing_type} />
                   </Row>
                 )}
               </dl>
@@ -274,7 +274,7 @@ export default async function ClientPage({ params }: PageProps<"/admin/clients/[
                         <Link href={staff.role === "admin" ? `/admin/properties/${p.id}` : `/properties/${p.reference_no}`} className="font-mono text-xs font-bold text-[var(--brand)] hover:underline">
                           {p.reference_no}
                         </Link>
-                        <PropertyStatusBadge status={p.status} />
+                        <PropertyStatusBadge status={p.status} listingType={p.listing_type} />
                         <span className="truncate text-[var(--s-text-2)]">{p.title}</span>
                       </li>
                     ))}

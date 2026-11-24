@@ -17,11 +17,18 @@ const TABS = [
   { key: "approved", label: "Live" },
   { key: "reaudit", label: "Live, needs re-audit" },
   { key: "expiring", label: "Expiring soon" },
-  { key: "sold_pending", label: "Sold – pending" },
-  { key: "sold", label: "Sold" },
+  { key: "sold_pending", label: "Sold / rented – pending" },
+  { key: "sold", label: "Sold / rented out" },
   { key: "expired", label: "Expired" },
   { key: "archived", label: "Archived" },
 ] as const;
+
+/** Sale view says Sold, Rent view Rented out, All both. */
+function tabLabel(key: string, label: string, desk: string | null) {
+  if (key === "sold") return desk === "rent" ? "Rented out" : desk ? "Sold" : label;
+  if (key === "sold_pending") return desk === "rent" ? "Rented out – pending" : desk ? "Sold – pending" : label;
+  return label;
+}
 
 const PER_PAGE = 50;
 
@@ -95,7 +102,7 @@ export default async function ListingsPage({ searchParams }: PageProps<"/admin/l
       )}
       <Tabs
         active={active}
-        tabs={TABS.map((t) => ({ key: t.key, label: t.label, href: `/admin/listings?tab=${t.key}${sort ? `&sort=${sort}` : ""}` }))}
+        tabs={TABS.map((t) => ({ key: t.key, label: tabLabel(t.key, t.label, desk), href: `/admin/listings?tab=${t.key}${sort ? `&sort=${sort}` : ""}` }))}
         end={
           <form>
             <input type="hidden" name="tab" value={active} />
@@ -107,7 +114,7 @@ export default async function ListingsPage({ searchParams }: PageProps<"/admin/l
       {rows.length ? (
         <>
           <h2 className="mb-3 flex items-center gap-2 text-xl font-extrabold tracking-tight">
-            {q ? `Results for “${q}”` : TABS.find((t) => t.key === active)!.label}
+            {q ? `Results for “${q}”` : tabLabel(active, TABS.find((t) => t.key === active)!.label, desk)}
             <span className="rounded-lg bg-[var(--s-seg)] px-2 py-0.5 text-xs font-bold">{total}</span>
           </h2>
           <PropertyTable rows={rows} actions dateField={active === "approved" || active === "expiring" || active === "expired" ? "expires_at" : "approved_at"} />

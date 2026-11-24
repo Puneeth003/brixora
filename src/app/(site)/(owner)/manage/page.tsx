@@ -70,7 +70,7 @@ async function Content({ searchParams }: Pick<PageProps<"/manage">, "searchParam
                   </div>
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <PropertyStatusBadge status={p.status} />
+                      <PropertyStatusBadge status={p.status} listingType={p.listing_type} />
                       <span className="font-mono text-xs text-zinc-500">{p.reference_no}</span>
                       {pending.get(p.id) ? (
                         <span className="badge bg-amber-50 text-amber-700">{pending.get(p.id)} request pending</span>

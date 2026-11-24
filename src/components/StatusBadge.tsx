@@ -1,4 +1,4 @@
-import { STATUS_LABELS } from "@/lib/constants";
+import { statusLabel } from "@/lib/constants";
 import type { MessageStatus, PropertyStatus, RequestStatus } from "@/lib/types";
 
 const PROPERTY_COLORS: Record<PropertyStatus, string> = {
@@ -18,11 +18,12 @@ function Dot() {
   return <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-current" />;
 }
 
-export function PropertyStatusBadge({ status }: { status: PropertyStatus }) {
+/** `listingType` "rent" shows Rented out instead of Sold. */
+export function PropertyStatusBadge({ status, listingType }: { status: PropertyStatus; listingType?: string | null }) {
   return (
     <span className={`badge gap-1.5 whitespace-nowrap ${PROPERTY_COLORS[status]}`}>
       <Dot />
-      {STATUS_LABELS[status]}
+      {statusLabel(status, listingType)}
     </span>
   );
 }

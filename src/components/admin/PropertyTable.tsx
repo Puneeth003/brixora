@@ -105,7 +105,7 @@ export function PropertyTable({
               <td className="font-semibold whitespace-nowrap tabular-nums">{formatPrice(p.price, p.listing_type)}</td>
               <td>
                 {/* Live but past its expiry date: already off the website, so show it as Expired. */}
-                <PropertyStatusBadge status={p.status === "approved" && p.expires_at && new Date(p.expires_at).getTime() <= now ? "expired" : p.status} />
+                <PropertyStatusBadge status={p.status === "approved" && p.expires_at && new Date(p.expires_at).getTime() <= now ? "expired" : p.status} listingType={p.listing_type} />
                 {(p.status === "pending" || p.status === "under_review") && (
                   <span className={`mt-1 block text-[11px] font-bold ${p.verified_at ? "text-emerald-700" : "text-amber-700"}`}>
                     {p.verified_at ? "✓ Audit passed" : "Awaiting site audit"}

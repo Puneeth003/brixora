@@ -23,7 +23,7 @@ export function OwnerRequests({
   const tabs: [Tab, string][] = [
     ["price", "Change price"],
     ["details", "Update details"],
-    ["sold", "Mark as sold"],
+    ["sold", property.listing_type === "rent" ? "Mark as rented out" : "Mark as sold"],
   ];
 
   return (
@@ -52,7 +52,7 @@ export function OwnerRequests({
         ) : tab === "details" ? (
           <DetailsForm property={property} images={images} />
         ) : (
-          <SoldForm propertyId={property.id} />
+          <SoldForm propertyId={property.id} rent={property.listing_type === "rent"} />
         )}
       </div>
     </div>
@@ -229,22 +229,22 @@ function DetailsForm({
   );
 }
 
-function SoldForm({ propertyId }: { propertyId: string }) {
+function SoldForm({ propertyId, rent }: { propertyId: string; rent: boolean }) {
   const [state, action, pending] = useActionState(requestSold, null);
   if (state?.ok) return <Done message={state.message} />;
   return (
     <form action={action} className="space-y-4">
       <input type="hidden" name="propertyId" value={propertyId} />
       <p className="text-sm text-zinc-600">
-        Sold or rented out? The listing will be hidden from the website straight away and our team will confirm.
+        {rent ? "Rented out?" : "Sold?"} The listing will be hidden from the website straight away and our team will confirm.
       </p>
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" name="confirm" required className="size-4 accent-brand-600" />
-        Yes, this property is sold / no longer available
+        {rent ? "Yes, this property is rented out / no longer available" : "Yes, this property is sold / no longer available"}
       </label>
       {state?.error && <p className="text-sm text-red-600">{state.error}</p>}
       <button className="btn-danger" disabled={pending}>
-        {pending ? "Sending…" : "Mark as sold"}
+        {pending ? "Sending…" : rent ? "Mark as rented out" : "Mark as sold"}
       </button>
     </form>
   );

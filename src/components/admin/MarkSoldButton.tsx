@@ -3,8 +3,9 @@
 import { useTransition } from "react";
 import { useConfirm } from "@/components/ConfirmDialog";
 
-/** "Mark sold" can't be undone and messages the owner, so it asks first. */
-export function MarkSoldButton({ action, reference }: { action: () => Promise<void>; reference: string }) {
+/** "Mark sold" ("Mark rented out" for a rental) can't be undone and messages the owner, so it asks first. */
+export function MarkSoldButton({ action, reference, rent = false }: { action: () => Promise<void>; reference: string; rent?: boolean }) {
+  const done = rent ? "rented out" : "sold";
   const [confirm, dialog] = useConfirm();
   const [pending, start] = useTransition();
   return (
@@ -15,15 +16,15 @@ export function MarkSoldButton({ action, reference }: { action: () => Promise<vo
         disabled={pending}
         onClick={async () => {
           const ok = await confirm({
-            title: `Mark ${reference} as sold?`,
+            title: `Mark ${reference} as ${done}?`,
             message: "The listing comes off the website for good, open visits are cancelled and the owner gets a WhatsApp message. This can't be undone.",
-            confirmLabel: "Mark sold",
+            confirmLabel: `Mark ${done}`,
             danger: true,
           });
           if (ok) start(() => action());
         }}
       >
-        {pending ? "Marking sold…" : "Mark sold"}
+        {pending ? `Marking ${done}…` : `Mark ${done}`}
       </button>
       {dialog}
     </>
