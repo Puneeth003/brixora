@@ -37,7 +37,7 @@ export type ClientListParams = {
   to: string;
   view: "list" | "board";
   /** Admins: "sale" | "rent" from the sidebar's Sale leads / Rent leads links, or "" (follow the switch). */
-  desk: "" | "sale" | "rent";
+  desk: "" | "sale" | "rent" | "all";
 };
 
 export type ClientListQuery = {
@@ -80,7 +80,7 @@ export async function clientListQuery(staff: Staff, desk: Desk | null, sp: Recor
     from: day(sp.from),
     to: day(sp.to),
     view: sp.view === "board" ? "board" : "list",
-    desk: sp.desk === "sale" || sp.desk === "rent" ? sp.desk : "",
+    desk: sp.desk === "sale" || sp.desk === "rent" || sp.desk === "all" ? sp.desk : "",
   };
 
   // Agents already see only their own (and their team's) clients; the desk narrows the

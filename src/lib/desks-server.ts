@@ -36,6 +36,7 @@ export async function switcherDesk(): Promise<Desk | null> {
  */
 export async function leadsDesk(staff: Pick<Staff, "role" | "desk">, sp: Record<string, string | string[] | undefined>): Promise<Desk | null> {
   if (canSwitchDesk(staff) && (sp.desk === "sale" || sp.desk === "rent")) return sp.desk;
+  if (canSwitchDesk(staff) && sp.desk === "all") return null;
   return activeDesk(staff);
 }
 

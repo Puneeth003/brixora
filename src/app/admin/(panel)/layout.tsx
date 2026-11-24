@@ -4,7 +4,8 @@ import { Suspense } from "react";
 import { requireStaff } from "@/lib/auth";
 import { activeDesk } from "@/lib/desks-server";
 import { clientDeskExpr, clientDeskFilter, ownerSideDeskFilter } from "@/lib/desks";
-import { db } from "@/lib/db";
+import { configValue, db } from "@/lib/db";
+import { parsePermissions, permissionsConfigName } from "@/lib/permissions";
 import { getSite } from "@/lib/site-settings";
 import { reminderBadgeCount } from "@/lib/reminders";
 import { fromNow, startOfTodayIstIso } from "@/lib/time";
@@ -117,6 +118,8 @@ async function Shell({ children }: { children: React.ReactNode }) {
       )
     : [];
   const displayName = staff.name ?? staff.email;
+  // Agents and auditors: the pages ticked for them (null = never ticked: the agent default).
+  const perms = isAdmin || partner ? null : parsePermissions(await configValue(permissionsConfigName(staff.userId)));
   const signOut = (
     <form action={adminSignOut}>
       <button className="w-full rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-red-600 hover:bg-red-50">Sign out</button>
@@ -126,7 +129,7 @@ async function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="admin-frame flex min-h-dvh flex-1 md:h-dvh md:max-h-dvh md:overflow-hidden" style={themeVars}>
       <AdminSidebar
-        nav={{ role: staff.role, isPartner: partner, desk }}
+        nav={{ role: staff.role, isPartner: partner, desk, perms }}
         brandName={site.name}
         counts={{
           saleSubmissions: Number(submissions?.sale ?? 0),

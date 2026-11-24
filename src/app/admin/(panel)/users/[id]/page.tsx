@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireAdmin } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { configValue, db } from "@/lib/db";
 import { mailConfigured } from "@/lib/mail";
 import { displayPhone, formatDate } from "@/lib/format";
 import { Empty, PageHeader, Table } from "@/components/admin/ui";
@@ -12,6 +12,8 @@ import { PropertyStatusBadge } from "@/components/StatusBadge";
 import { openMemberClient, setMemberActive, setStaffActive } from "../../../crm-actions";
 import type { Agent, PropertyStatus } from "@/lib/types";
 import { MfaSwitch } from "./MfaSwitch";
+import { PageAccess } from "./PageAccess";
+import { AGENT_DEFAULT, parsePermissions, permissionsConfigName } from "@/lib/permissions";
 
 export const metadata: Metadata = { title: "User" };
 
@@ -172,6 +174,7 @@ export default async function UserPage({ params, searchParams }: PageProps<"/adm
       : { label: "Active", cls: "bg-emerald-50 text-emerald-700" };
 
   const displayName = u.name ?? u.email ?? (u.phone ? displayPhone(u.phone) : "Unnamed");
+  const pagePerms = u.role === "agent" ? parsePermissions(await configValue(permissionsConfigName(u.id))) : null;
   const agent: Agent | null = staff
     ? {
         id: u.id,
@@ -304,6 +307,15 @@ export default async function UserPage({ params, searchParams }: PageProps<"/adm
                 <MfaSwitch userId={u.id} on={Boolean(Number(u.mfa_required))} enrolled={Boolean(Number(u.totp_enabled))} isMe={isMe} name={displayName} />
               )}
             </section>
+
+            {/* Tick-based page access: agents and auditors only (admins have everything, partners their portal). Real admins only. */}
+            {me.role === "admin" && u.role === "agent" && u.agent_type !== "broker" && (
+              <section className="card p-6">
+                <h2 className="mb-1 text-lg font-extrabold text-[var(--s-text)]">Page access</h2>
+                <p className="mb-4 text-sm text-[var(--s-muted)]">Tick the pages {displayName} can open. Unticked pages are hidden from their menu and blocked.</p>
+                <PageAccess userId={u.id} initial={pagePerms ?? AGENT_DEFAULT} isDefault={!pagePerms} />
+              </section>
+            )}
           </aside>
         </div>
       ) : (

@@ -226,7 +226,7 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
       <LeadsShell search={search} openId={leadId}>
         <div className="crm-head">
           <div className="crm-title">
-            <h1>{params.desk === "sale" ? "Sale leads" : params.desk === "rent" ? "Rent leads" : "Leads"}</h1>
+            <h1>{params.desk === "sale" ? "Sale leads" : params.desk === "rent" ? "Rent leads" : params.desk === "all" ? "All leads" : "Leads"}</h1>
             {desk && !params.desk && <span className="crm-desk">{deskLabel(desk)}</span>}
             <p>{isAdmin ? "Website enquiries arrive here automatically." : `Leads assigned to you${desk ? ` on the ${deskLabel(desk).toLowerCase()}` : ""}.`}</p>
           </div>

@@ -2,9 +2,10 @@ import "server-only";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { staffSideDesk } from "./desks";
+import { PAGE_GRANT_HEADER } from "./page-grant";
 import { db, dbConfigured } from "./db";
 import { ipFromHeaders } from "./client-ip";
-import { randomToken, sha256 } from "./crypto";
+import { hmac, randomToken, safeEqual, sha256 } from "./crypto";
 import { ADMIN_PATH_HEADER, nextQuery } from "./safe-next";
 import type { Desk } from "./desks";
 import type { AgentType, Profile } from "./types";
@@ -181,11 +182,36 @@ export async function requireStaff(opts: { allowPartner?: boolean } = {}): Promi
   redirect(`/admin/login${next}`);
 }
 
-/** Admin only. Agents are sent to their CRM. */
+/**
+ * Admin only, plus agents who have this page ticked (permissions.ts): proxy.ts checks the
+ * ticks and sends a grant signed with this session. Everyone else goes to their CRM.
+ */
 export async function requireAdmin(): Promise<Staff> {
+  const staff = await requireStaff();
+  if (staff.role !== "admin" && !(await hasPageGrant())) redirect("/admin/clients");
+  return staff;
+}
+
+/**
+ * A real admin only, never an agent with a ticked page: for changing staff accounts, roles and
+ * page access, so nobody can give themselves more access.
+ */
+export async function requireFullAdmin(): Promise<Staff> {
   const staff = await requireStaff();
   if (staff.role !== "admin") redirect("/admin/clients");
   return staff;
+}
+
+/** True when proxy.ts granted this request's page to the signed-in agent. */
+async function hasPageGrant() {
+  const grant = (await headers()).get(PAGE_GRANT_HEADER);
+  const token = (await cookies()).get(COOKIE.admin.name)?.value;
+  if (!grant || !token) return false;
+  try {
+    return safeEqual(grant, hmac("page-grant", sha256(token)));
+  } catch {
+    return false;
+  }
 }
 
 /** Channel partner only (partner portal pages and actions). Internal staff go to the dashboard. */

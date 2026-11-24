@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { setDeskView } from "@/app/admin/desk-actions";
 import { NAV_ICONS } from "./NavIcons";
 import { deskLabel, type Desk } from "@/lib/desks";
+import { AGENT_DEFAULT, permissionForPath, type PermissionKey } from "@/lib/permissions";
 
 type Counts = {
   saleSubmissions: number;
@@ -50,12 +51,14 @@ export type NavContext = {
   isPartner: boolean;
   /** The desk the lists are filtered by: an agent's own desk, or the admin's last choice. null = all desks. */
   desk: Desk | null;
+  /** Agents and auditors: the pages ticked for them (permissions.ts). null = admin (everything). */
+  perms?: PermissionKey[] | null;
 };
 
 // Sidebar (admins): Sale / Rent tabs on top, then that tab's listings section, Leads, and
 // everything else folded under More. Opening a More page keeps the chosen Sale / Rent / All
 // view: those pages just don't filter by it.
-function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Section[] {
+function sectionsFor({ role, isPartner, desk, perms }: NavContext, counts: Counts): Section[] {
   if (isPartner) {
     return [
       {
@@ -89,19 +92,59 @@ function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Sec
   const leadVisits: Item = { href: "/admin/visits", label: "Site visits", icon: "visits", count: counts.leadVisits, tone: "warn" };
 
   if (role !== "admin") {
-    // Desk agents work their own desk: their leads, then the rest.
-    return [
+    // Agents and auditors: only the pages ticked for them (Users → person → Page access).
+    // Leads is one item: their desk decides sale or rent. Settings (their account) always.
+    const allowed = (it: Item) => {
+      const key = permissionForPath(it.href.split("?")[0]);
+      return !key || (perms ?? AGENT_DEFAULT).includes(key);
+    };
+    const sections: Section[] = [
       { items: [{ href: "/admin", label: "Dashboard", icon: "dashboard" }] },
-      { title: "Leads", items: [...leads, leadVisits] },
-      { title: "More", collapsible: true, items: [audits, { href: "/admin/settings", label: "Settings", icon: "settings" }] },
+      {
+        title: "Leads",
+        items: [
+          ...leads,
+          leadVisits,
+          { href: "/admin/insights/listings", label: "Hot & cold listings", icon: "insights" },
+          { href: "/admin/deals", label: "Deals", icon: "deals" },
+          { href: "/admin/partners", label: "Partners", icon: "partners" },
+          { href: "/admin/clients/trash", label: "Trash", icon: "trash" },
+        ],
+      },
+      {
+        title: "Listings",
+        items: [
+          { href: "/admin/submissions", label: "Submissions", icon: "submissions", count: counts.saleSubmissions + counts.rentSubmissions, tone: "warn" },
+          audits,
+          { href: "/admin/listings", label: "Listings", icon: "listings" },
+          { href: "/admin/requests", label: "Change requests", icon: "requests", count: counts.saleRequests + counts.rentRequests, tone: "warn" },
+          { href: "/admin/builders", label: "Builders & projects", icon: "builders" },
+        ],
+      },
+      {
+        title: "More",
+        collapsible: true,
+        items: [
+          { href: "/admin/users", label: "Users", icon: "users" },
+          { href: "/admin/enquiries", label: "Enquiry log", icon: "enquiries" },
+          { href: "/admin/workload", label: "Workload", icon: "workload" },
+          { href: "/admin/activity", label: "Activity", icon: "activity" },
+          { href: "/admin/reports", label: "Reports", icon: "reports" },
+          { href: "/admin/broadcasts", label: "WhatsApp", icon: "messages", match: ["/admin/templates", "/admin/messages"] },
+          { href: "/admin/settings", label: "Settings", icon: "settings" },
+        ],
+      },
     ];
+    return sections.map((s) => ({ ...s, items: s.items.filter(allowed) })).filter((s) => s.items.length);
   }
   // Admins: Sale leads and Rent leads are separate pages (the Leads page with ?desk=).
   // The switch picks the side: Sale shows Sale leads, Rent shows Rent leads, All shows both.
   const saleLeads: Item = { href: "/admin/clients?desk=sale", label: "Sale leads", icon: "clients", count: counts.saleLeads, tone: "bad" };
   const rentLeads: Item = { href: "/admin/clients?desk=rent", label: "Rent leads", icon: "clients", count: counts.rentLeads, tone: "bad" };
+  // Admins always also have All leads (sale and rent together).
+  const allLeads: Item = { href: "/admin/clients?desk=all", label: "All leads", icon: "clients", count: counts.enquiries, tone: "bad" };
   const adminLeads: Item[] = leads.flatMap((it) =>
-    it.href === "/admin/clients" ? (tab === "sale" ? [saleLeads] : tab === "rent" ? [rentLeads] : [saleLeads, rentLeads]) : [it],
+    it.href === "/admin/clients" ? (tab === "sale" ? [saleLeads, allLeads] : tab === "rent" ? [rentLeads, allLeads] : [allLeads, saleLeads, rentLeads]) : [it],
   );
   return [
     { items: [{ href: "/admin", label: "Dashboard", icon: "dashboard" }] },
@@ -238,7 +281,7 @@ function NavSection({ s, leadsDesk, onNavigate }: { s: Section; leadsDesk: strin
 function NavList({ sections, switchDesk, onNavigate }: { sections: Section[]; switchDesk: string; onNavigate?: () => void }) {
   // Which of Sale leads / Rent leads is open: the page's ?desk=, else the Sale / Rent switch.
   const deskParam = useSearchParams().get("desk");
-  const leadsDesk = deskParam === "sale" || deskParam === "rent" ? deskParam : switchDesk;
+  const leadsDesk = deskParam === "sale" || deskParam === "rent" || deskParam === "all" ? deskParam : switchDesk;
   return (
     <nav className="space-y-2.5">
       {sections.map((s, i) => (

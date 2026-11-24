@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { endSession, recordAttempt, requireAdmin, requireStaff, tooManyAttempts, type Staff } from "@/lib/auth";
+import { endSession, recordAttempt, requireAdmin, requireFullAdmin, requireStaff, tooManyAttempts, type Staff } from "@/lib/auth";
 import { db, transaction, uuid } from "@/lib/db";
 import { hashPassword, verifyPassword } from "@/lib/crypto";
 import { advanceStage, changeClientStage, clientScope, loadClientFor, logClientActivity } from "@/lib/crm";
@@ -313,7 +313,7 @@ const agentSchema = z.object({
 });
 
 export async function saveAgent(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireFullAdmin();
   const id = opt(formData.get("id"));
   const pct = opt(formData.get("commission_pct"));
   const parsed = agentSchema.safeParse({
@@ -454,7 +454,7 @@ export type InviteState = { status: InviteResult["status"]; message: string } | 
 
 /** Re-sends the sign-in invite. The result is shown next to the button (see InviteButton). */
 export async function sendAgentWelcome(_prev: InviteState, formData: FormData): Promise<InviteState> {
-  const admin = await requireAdmin();
+  const admin = await requireFullAdmin();
   const id = String(formData.get("id") ?? "");
   if (!isUuid(id)) return { status: "failed", message: "User not found." };
   const res = await sendInvite(id);
@@ -471,7 +471,7 @@ export async function sendAgentWelcome(_prev: InviteState, formData: FormData): 
 }
 
 export async function setStaffActive(id: string, active: boolean) {
-  const admin = await requireAdmin();
+  const admin = await requireFullAdmin();
   if (!isUuid(id) || id === admin.userId) return;
   const changed = await db.update("users", { is_active: active }, "id = ? AND role IN ('admin', 'agent')", [id]);
   if (!active) await db.run("DELETE FROM sessions WHERE user_id = ?", [id]);
@@ -487,7 +487,7 @@ export async function setStaffActive(id: string, active: boolean) {
  * password are enough.
  */
 export async function setStaffMfa(id: string, on: boolean): Promise<{ ok: boolean; message?: string; error?: string }> {
-  const admin = await requireAdmin();
+  const admin = await requireFullAdmin();
   if (!isUuid(id)) return { ok: false, error: "Unknown user." };
   const changed = await db.update("users", { mfa_required: on }, "id = ? AND role IN ('admin', 'agent') AND mfa_required <> ?", [id, on]);
   if (changed) {
