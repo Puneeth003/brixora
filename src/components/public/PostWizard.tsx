@@ -42,6 +42,8 @@ const FIELD_STEP: Record<string, number> = {
   amenities: S.details,
   name: S.name,
   consent: S.name,
+  owner_name: S.verify,
+  owner_phone: S.verify,
 };
 
 type Form = {
@@ -77,14 +79,21 @@ export function PostWizard({
   brandName,
   prefill = {},
   submittedRef,
+  staffMode = false,
 }: {
   defaultCity: string;
   brandName: string;
   prefill?: PostPrefill;
   /** Reference from /post?submitted=…, the thank-you page after a submission. */
   submittedRef?: string;
+  /**
+   * Admin "Add property": staff type in the owner's name and number instead of the owner
+   * verifying on WhatsApp, nothing is kept in this browser, and it ends on the admin listing page.
+   */
+  staffMode?: boolean;
 }) {
   const router = useRouter();
+  const [ownerInfo, setOwnerInfo] = useState({ name: "", phone: "" });
   // Coming from the home page "Sell" tab: type is already chosen, so start at Location.
   const [step, setStep] = useState<number>(prefill.property_type ? S.location : S.type);
   const [form, setForm] = useState<Form>({
@@ -138,6 +147,7 @@ export function PostWizard({
 
   // Restore an unfinished listing from this browser (text from localStorage, photos from IndexedDB).
   useEffect(() => {
+    if (staffMode) return;
     let cancelled = false;
     (async () => {
       const d = loadDraft<Form>();
@@ -157,17 +167,17 @@ export function PostWizard({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [staffMode]);
 
   useEffect(() => {
-    if (!loadedRef.current || doneRef) return;
+    if (staffMode || !loadedRef.current || doneRef) return;
     saveDraft(form, Math.min(step, S.photos), "");
-  }, [form, step, doneRef]);
+  }, [form, step, doneRef, staffMode]);
 
   useEffect(() => {
-    if (!loadedRef.current || doneRef) return;
+    if (staffMode || !loadedRef.current || doneRef) return;
     savePhotos(photos.map((p) => ({ id: p.id, file: p.file })));
-  }, [photos, doneRef]);
+  }, [photos, doneRef, staffMode]);
 
   async function startOver() {
     await clearDraft();
@@ -237,11 +247,15 @@ export function PostWizard({
     if (step === S.documents && docs.length === 0 && !docsLater)
       return fail("documents", "Upload an ownership document, or choose \u201cI\u2019ll upload later\u201d.");
     if (step === S.photos && photos.length < PHOTO_LIMITS.min) return fail(null, `Add at least ${PHOTO_LIMITS.min} photos.`);
+    if (staffMode && step === S.verify) {
+      if (ownerInfo.name.trim().length < 2) return fail("owner_name", "Enter the owner's name.");
+      if (!/^(\+?91|0)?[6-9]\d{9}$/.test(ownerInfo.phone.replace(/[\s-]/g, ""))) return fail("owner_phone", "Enter the owner's 10-digit mobile number.");
+    }
     if (step === S.name) {
       if (!consent.owner || !consent.brokerage) return fail("consent", "Please tick both boxes to submit.");
     }
     return null;
-  }, [step, form, photos.length, docs.length, docsLater, residential, consent]);
+  }, [step, form, photos.length, docs.length, docsLater, residential, consent, staffMode, ownerInfo]);
 
   // Shows the step's first problem; a field problem is shown under that field, which is
   // scrolled into view and focused (it can be far above the Continue button).
@@ -268,7 +282,7 @@ export function PostWizard({
     setErrorField(null);
     // From "Confirm", skip Verify: the number is already verified and the OTP step
     // would send them straight forward again.
-    setStep((s) => (s === S.name ? S.documents : Math.max(0, s - 1)));
+    setStep((s) => (s === S.name && !staffMode ? S.documents : Math.max(0, s - 1)));
   };
 
   const onVerified = useCallback(() => setStep(S.name), []);
@@ -336,6 +350,7 @@ export function PostWizard({
           amenities: form.property_type === "plot" ? [] : form.amenities,
         },
         draft?.id ?? null,
+        staffMode ? ownerInfo : null,
       );
       if (!res.ok) {
         if (res.field && res.field in FIELD_STEP) setStep(FIELD_STEP[res.field]);
@@ -347,7 +362,7 @@ export function PostWizard({
 
       const photoIds = photos.map((p) => p.id);
       if (current.photoIds.length && !sameStart(current.photoIds, photoIds)) {
-        const reset = await resetDraftMedia(current.id, "photos");
+        const reset = await resetDraftMedia(current.id, "photos", staffMode);
         if (!reset.ok) throw new Error(reset.error);
         current = { ...current, photoIds: [] };
         keep(current);
@@ -358,6 +373,7 @@ export function PostWizard({
         const fd = new FormData();
         fd.set("propertyId", current.id);
         fd.set("file", file);
+        if (staffMode) fd.set("asStaff", "1");
         const up = await uploadDraftPhoto(fd);
         if (!up.ok) throw new Error(up.error);
         current = { ...current, photoIds: [...current.photoIds, photos[i].id] };
@@ -366,7 +382,7 @@ export function PostWizard({
 
       const docIds = docs.map((d) => d.id);
       if (current.docIds.length && !sameStart(current.docIds, docIds)) {
-        const reset = await resetDraftMedia(current.id, "documents");
+        const reset = await resetDraftMedia(current.id, "documents", staffMode);
         if (!reset.ok) throw new Error(reset.error);
         current = { ...current, docIds: [] };
         keep(current);
@@ -377,6 +393,7 @@ export function PostWizard({
         const fd = new FormData();
         fd.set("propertyId", current.id);
         fd.set("docType", d.type);
+        if (staffMode) fd.set("asStaff", "1");
         fd.set("file", d.file.type.startsWith("image/") ? await compressImage(d.file) : d.file);
         const up = await uploadDraftDocument(fd);
         if (!up.ok) {
@@ -388,8 +405,13 @@ export function PostWizard({
       }
 
       setProgress("Submitting…");
-      const fin = await finalizeSubmission(current.id, consent);
+      const fin = await finalizeSubmission(current.id, consent, staffMode);
       if (!fin.ok) throw new Error(fin.error);
+      if (staffMode) {
+        // Straight to the new listing, which waits in Submissions for the usual audit.
+        router.push(`/admin/properties/${current.id}`);
+        return;
+      }
       setDoneRef(fin.ref);
       void clearDraft();
       // The thank-you lives at its own address, so any link to /post (the header's Sell,
@@ -444,7 +466,7 @@ export function PostWizard({
         </div>
       )}
       <ol className="flex gap-1">
-        {STEPS.map((label, i) => (
+        {STEPS.map((l) => (staffMode && l === "Verify" ? "Owner" : l)).map((label, i) => (
           <li key={label} className="flex-1">
             <div className={`h-1.5 rounded-full ${i <= step ? "bg-brand-600" : "bg-zinc-200"}`} />
             <span className={`mt-1.5 hidden text-xs sm:block ${i === step ? "font-medium text-zinc-900" : "text-zinc-500"}`}>
@@ -740,7 +762,7 @@ export function PostWizard({
 
         {step === S.documents && (
           <>
-            <OwnerOnlyNotice brandName={brandName} />
+            {!staffMode && <OwnerOnlyNotice brandName={brandName} />}
             <div>
               <p className="font-medium">
                 Ownership documents <span className="font-normal text-zinc-500">({docs.length}/{DOCUMENT_LIMITS.max})</span>
@@ -834,7 +856,43 @@ export function PostWizard({
           </>
         )}
 
-        {step === S.verify && (
+        {step === S.verify && staffMode && (
+          <div className="space-y-4">
+            <p className="text-sm text-zinc-600">Who owns this property? They get the reference number on WhatsApp and can manage it from their account.</p>
+            <div data-field="owner_name">
+              <label className="label" htmlFor="owner_name">
+                Owner&apos;s name
+              </label>
+              <input
+                id="owner_name"
+                value={ownerInfo.name}
+                onChange={(e) => setOwnerInfo((o) => ({ ...o, name: e.target.value }))}
+                maxLength={80}
+                autoComplete="off"
+                className="input"
+              />
+              {errorFor("owner_name") && <p className="mt-1 text-sm text-red-600">{errorFor("owner_name")}</p>}
+            </div>
+            <div data-field="owner_phone">
+              <label className="label" htmlFor="owner_phone">
+                Owner&apos;s WhatsApp number
+              </label>
+              <input
+                id="owner_phone"
+                value={ownerInfo.phone}
+                onChange={(e) => setOwnerInfo((o) => ({ ...o, phone: e.target.value }))}
+                inputMode="tel"
+                maxLength={16}
+                placeholder="98450 12345"
+                autoComplete="off"
+                className="input"
+              />
+              {errorFor("owner_phone") && <p className="mt-1 text-sm text-red-600">{errorFor("owner_phone")}</p>}
+            </div>
+          </div>
+        )}
+
+        {step === S.verify && !staffMode && (
           <PhoneOtp
             onVerified={onVerified}
             intro="Verify your WhatsApp number. We'll send updates about this listing here. Your number is never shown publicly."
@@ -843,7 +901,7 @@ export function PostWizard({
 
         {step === S.name && (
           <>
-            <OwnerOnlyNotice brandName={brandName} />
+            {!staffMode && <OwnerOnlyNotice brandName={brandName} />}
             <div className="space-y-2" data-field="consent">
               <label className="flex items-start gap-2.5 text-sm">
                 <input
@@ -852,9 +910,15 @@ export function PostWizard({
                   onChange={(e) => setConsent((c) => ({ ...c, owner: e.target.checked }))}
                   className="mt-0.5 size-4 shrink-0 accent-brand-600"
                 />
-                <span>
-                  <strong>I am the owner of this property.</strong> I am not a broker or agent listing it for someone else.
-                </span>
+                {staffMode ? (
+                  <span>
+                    <strong>The owner confirmed they own this property</strong> and asked us to list it.
+                  </span>
+                ) : (
+                  <span>
+                    <strong>I am the owner of this property.</strong> I am not a broker or agent listing it for someone else.
+                  </span>
+                )}
               </label>
               <label className="flex items-start gap-2.5 text-sm">
                 <input
@@ -863,21 +927,31 @@ export function PostWizard({
                   onChange={(e) => setConsent((c) => ({ ...c, brokerage: e.target.checked }))}
                   className="mt-0.5 size-4 shrink-0 accent-brand-600"
                 />
+                {staffMode ? (
+                  <span>
+                    <strong>The owner agreed to {brandName}&apos;s real estate fees</strong> when it is sold or rented through {brandName}.
+                  </span>
+                ) : (
                 <span>
                   <strong>I agree to pay {brandName}&apos;s real estate fees</strong> when this property is sold or rented through{" "}
                   {brandName}. {brandName} lists it for me and handles every buyer or tenant enquiry; my number and address are not
                   shared with them.
                 </span>
+                )}
               </label>
               {errorFor("consent") && <p className="text-sm text-red-600">{errorFor("consent")}</p>}
             </div>
-            <p className="text-sm text-zinc-500">
-              By submitting you agree that {brandName} may contact you on WhatsApp about this listing. See our{" "}
-              <Link href="/privacy" className="underline">
-                privacy policy
-              </Link>
-              .
-            </p>
+            {staffMode ? (
+              <p className="text-sm text-zinc-500">The owner gets the reference number on WhatsApp. The listing then waits in Submissions for its site audit and approval.</p>
+            ) : (
+              <p className="text-sm text-zinc-500">
+                By submitting you agree that {brandName} may contact you on WhatsApp about this listing. See our{" "}
+                <Link href="/privacy" className="underline">
+                  privacy policy
+                </Link>
+                .
+              </p>
+            )}
           </>
         )}
 
@@ -892,7 +966,7 @@ export function PostWizard({
           ) : (
             <span />
           )}
-          {step < S.verify && (
+          {(step < S.verify || (staffMode && step === S.verify)) && (
             <button type="button" onClick={next} className="btn-primary">
               Continue
             </button>

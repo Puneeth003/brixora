@@ -5,6 +5,7 @@ import { deskLabel, propertyDeskFilter } from "@/lib/desks";
 import { activeDesk } from "@/lib/desks-server";
 import { daysFromNowIso } from "@/lib/time";
 import { db, likeEscape } from "@/lib/db";
+import { AddPropertyButtons } from "@/components/admin/AddPropertyButtons";
 import { Empty, PageHeader, Pagination, Tabs, pageFrom } from "@/components/admin/ui";
 import { PROPERTY_ROW_SELECT, PropertyTable, type PropertyRow } from "@/components/admin/PropertyTable";
 import { SortSelect } from "@/components/admin/SortSelect";
@@ -76,12 +77,15 @@ export default async function ListingsPage({ searchParams }: PageProps<"/admin/l
         title={desk === "rent" ? "Rent listings" : desk ? "Sale listings" : "Listings"}
         eyebrow={desk ? deskLabel(desk) : undefined}
         actions={
-          <form className="flex w-full gap-2 sm:w-auto">
+          <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+            <form className="flex w-full gap-2 sm:w-auto">
             {sort && <input type="hidden" name="sort" value={sort} />}
             <input type="hidden" name="tab" value={active} />
             <input name="q" defaultValue={q} placeholder="Search ref, title, locality, owner" className="input w-full sm:w-72" />
             <button className="btn-secondary">Search</button>
           </form>
+            <AddPropertyButtons desk={desk} />
+          </div>
         }
       />
       {typeof sp.removed === "string" && (
