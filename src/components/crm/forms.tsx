@@ -7,7 +7,7 @@ import { addClientActivity, changeClientStatus, changeOwnPassword, replyToEnquir
 import { ACTIVITY_TYPES, AGENT_TYPES, CLIENT_SOURCES, CLIENT_TYPES } from "@/lib/crm-constants";
 import { stageBadgeStyle, type LeadStage } from "@/lib/lead-stages-shared";
 import { PROPERTY_TYPES } from "@/lib/constants";
-import { DESKS, deskForClientType, isDesk } from "@/lib/desks";
+import { DESKS, deskForClientType, isDesk, STAFF_DESKS, staffSideDesk } from "@/lib/desks";
 import { ClientFormDeskContext } from "@/components/crm/fields/desk-context";
 import type { ActionState, Agent, AgentType, Client } from "@/lib/types";
 import { DatePicker } from "@/components/DatePicker";
@@ -384,8 +384,8 @@ export function AgentForm({ agent, mailReady, defaultAgentType = "agent" }: { ag
             variant="field"
             name="desk"
             label="Desk"
-            defaultValue={agent?.desk ?? ""}
-            options={[{ value: "", label: "No desk – sees every desk" }, ...DESKS.map((d) => ({ value: d.value, label: d.label, hint: d.description }))]}
+            defaultValue={staffSideDesk(agent?.desk) ?? ""}
+            options={[{ value: "", label: "No desk – sees every desk" }, ...STAFF_DESKS.map((d) => ({ value: d.value, label: d.label, hint: d.description }))]}
           />
         </Field>
       )}

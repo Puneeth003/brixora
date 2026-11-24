@@ -5,7 +5,7 @@ import { db, likeEscape } from "@/lib/db";
 import { displayPhone, normalizeIndianPhone } from "@/lib/format";
 import { Empty } from "@/components/admin/ui";
 import "@/styles/users.css";
-import { DESKS, type Desk } from "@/lib/desks";
+import { STAFF_DESKS, staffSideDesk, type Desk } from "@/lib/desks";
 
 export const metadata: Metadata = { title: "Users" };
 
@@ -235,7 +235,7 @@ export default async function UsersPage({ searchParams }: PageProps<"/admin/user
                       <span className="uu-role">
                         <span className={`uu-pill ${badge.cls}`}>{badge.label}</span>
                         {/* The desk an agent or auditor works; admins see every desk. */}
-                        {(u.kind === "agent" || u.kind === "auditor") && u.desk && <span className="uu-desk">{DESKS.find((d) => d.value === u.desk)?.label}</span>}
+                        {(u.kind === "agent" || u.kind === "auditor") && u.desk && <span className="uu-desk">{STAFF_DESKS.find((d) => d.value === staffSideDesk(u.desk))?.label}</span>}
                         {/* Only what needs attention: blocked accounts and staff who haven't set a password yet. */}
                         {!u.is_active ? (
                           <span className="uu-pill uu-blocked">Blocked</span>

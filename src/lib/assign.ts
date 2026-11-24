@@ -55,11 +55,12 @@ export async function nextAssignee(desk: Desk) {
     `SELECT u.id, u.name, u.email
        FROM users u
        LEFT JOIN clients c ON c.assigned_to = u.id AND c.status NOT IN ('won', 'lost') AND c.deleted_at IS NULL
-      WHERE u.is_active = 1 AND u.role = 'agent' AND (u.desk = ? OR u.desk IS NULL) AND (u.agent_type IS NULL OR u.agent_type = 'agent')
+      WHERE u.is_active = 1 AND u.role = 'agent' AND (u.desk IN (?) OR u.desk IS NULL) AND (u.agent_type IS NULL OR u.agent_type = 'agent')
       GROUP BY u.id, u.name, u.email, u.desk, u.last_assigned_at, u.created_at
       ORDER BY u.desk IS NULL ASC, COUNT(c.id) ASC, u.last_assigned_at IS NOT NULL, u.last_assigned_at ASC, u.created_at ASC
       LIMIT 1`,
-    [desk],
+    // Two desks for people: sale and buy leads go to the Sale desk, rent leads to Rent.
+    [desk === "rent" ? ["rent"] : ["sale", "buy"]],
   );
 }
 

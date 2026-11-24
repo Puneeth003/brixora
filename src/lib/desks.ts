@@ -18,6 +18,20 @@ export const DESKS: { value: Desk; label: string; short: string; description: st
   { value: "buy", label: "Buy desk", short: "Buy", description: "Buyers and investors looking for sale property" },
 ];
 
+/**
+ * The desks a staff member can be put on: just Sale and Rent. The sale side covers the buy
+ * desk too (owners selling, and buyers and investors), so an old "buy" desk counts as Sale.
+ */
+export const STAFF_DESKS: { value: "sale" | "rent"; label: string; description: string }[] = [
+  { value: "sale", label: "Sale desk", description: "Owners selling, buyers and investors, sale listings" },
+  { value: "rent", label: "Rent desk", description: "Landlords, tenants and rent listings" },
+];
+
+/** A staff member's desk as Sale or Rent (the old buy desk is part of Sale). */
+export function staffSideDesk(desk: Desk | null | undefined): "sale" | "rent" | null {
+  return desk === "rent" ? "rent" : desk === "sale" || desk === "buy" ? "sale" : null;
+}
+
 /** Admin desk switcher cookie: "sale" | "rent" | "buy" | "all" (missing = all). Scoped to /admin. */
 export const DESK_COOKIE = "brx_desk";
 

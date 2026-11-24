@@ -9,7 +9,7 @@ import { staffOptions } from "@/lib/crm";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { CLIENT_TYPES } from "@/lib/crm-constants";
 import { fromNow, nowMs } from "@/lib/time";
-import { activeDesk } from "@/lib/desks-server";
+import { leadsDesk } from "@/lib/desks-server";
 import { clientDesk, deskLabel, DESKS, type Desk } from "@/lib/desks";
 import { clientListQuery, clientListSearch, type ClientListParams } from "@/lib/client-filters";
 import { activeSources, allSources, sourceLabel, sourceOptions } from "@/lib/lead-sources";
@@ -84,7 +84,7 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
   const now = nowMs();
   const isAdmin = staff.role === "admin";
   // The desk the list is for (null = all desks): sellers, rent clients, or buyers and investors.
-  const desk = await activeDesk(staff);
+  const desk = await leadsDesk(staff, sp);
   // Filters, tabs (the desk's stages) and scope in one place, shared with the board and export.
   const query = await clientListQuery(staff, desk, sp);
   const { params, stages } = query;
@@ -152,6 +152,7 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
     ...(params.tab !== "open" ? { tab: params.tab } : {}),
     ...(board ? { view: "board" } : {}),
     ...(per !== PER_PAGE[0] ? { per: String(per) } : {}),
+    ...(params.desk ? { desk: params.desk } : {}),
   };
   const exportSearch = clientListSearch({ ...params, view: "list" });
   const agentOptions = staffList.filter((s) => s.agent_type !== "broker").map((s) => ({ value: String(s.id), label: s.name ?? s.email ?? "" }));
@@ -225,8 +226,8 @@ export default async function ClientsPage({ searchParams }: PageProps<"/admin/cl
       <LeadsShell search={search} openId={leadId}>
         <div className="crm-head">
           <div className="crm-title">
-            <h1>Leads</h1>
-            {desk && <span className="crm-desk">{deskLabel(desk)}</span>}
+            <h1>{params.desk === "sale" ? "Sale leads" : params.desk === "rent" ? "Rent leads" : "Leads"}</h1>
+            {desk && !params.desk && <span className="crm-desk">{deskLabel(desk)}</span>}
             <p>{isAdmin ? "Website enquiries arrive here automatically." : `Leads assigned to you${desk ? ` on the ${deskLabel(desk).toLowerCase()}` : ""}.`}</p>
           </div>
           {board && viewToggle}

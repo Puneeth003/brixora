@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { mailConfigured } from "@/lib/mail";
 import { displayPhone, formatDate } from "@/lib/format";
 import { Empty, PageHeader, Table } from "@/components/admin/ui";
-import { deskLabel } from "@/lib/desks";
+import { deskLabel, staffSideDesk } from "@/lib/desks";
 import { AgentForm, InviteButton } from "@/components/crm/forms";
 import { PropertyStatusBadge } from "@/components/StatusBadge";
 import { openMemberClient, setMemberActive, setStaffActive } from "../../../crm-actions";
@@ -227,7 +227,7 @@ export default async function UserPage({ params, searchParams }: PageProps<"/adm
               {isMe && <span className="text-xs font-semibold text-[var(--s-muted)]">(you)</span>}
               <span className={`badge ${roleCls[roleLabel]}`}>{roleLabel}</span>
               {u.role === "agent" && u.agent_type !== "broker" && (
-                <span className="badge bg-[var(--s-brand-soft)] text-[var(--brand)]">{u.desk ? deskLabel(u.desk) : "No desk"}</span>
+                <span className="badge bg-[var(--s-brand-soft)] text-[var(--brand)]">{u.desk ? deskLabel(staffSideDesk(u.desk)) : "No desk"}</span>
               )}
               <span className={`badge ${status.cls}`}>{status.label}</span>
               {staff && !Number(u.mfa_required) ? (

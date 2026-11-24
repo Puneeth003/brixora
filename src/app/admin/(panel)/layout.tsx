@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { requireStaff } from "@/lib/auth";
 import { activeDesk } from "@/lib/desks-server";
-import { clientDeskFilter, ownerSideDeskFilter } from "@/lib/desks";
+import { clientDeskExpr, clientDeskFilter, ownerSideDeskFilter } from "@/lib/desks";
 import { db } from "@/lib/db";
 import { getSite } from "@/lib/site-settings";
 import { reminderBadgeCount } from "@/lib/reminders";
@@ -84,10 +84,12 @@ async function Shell({ children }: { children: React.ReactNode }) {
         ),
     // New leads nobody has contacted yet (the "New" marker on the Leads page): an admin's
     // across every desk, an agent's own.
+    // Split Sale (sellers, buyers) / Rent for the admin's Sale leads and Rent leads links.
     partner
-      ? 0
-      : db.count(
-          `SELECT COUNT(*) FROM clients c WHERE c.status = 'new' AND c.first_contact_at IS NULL AND c.deleted_at IS NULL${mine("c.assigned_to")}`,
+      ? null
+      : db.one<{ sale: number | null; rent: number | null }>(
+          `SELECT SUM(${clientDeskExpr("c")} IN ('sale', 'buy')) AS sale, SUM(${clientDeskExpr("c")} = 'rent') AS rent
+             FROM clients c WHERE c.status = 'new' AND c.first_contact_at IS NULL AND c.deleted_at IS NULL${mine("c.assigned_to")}`,
           me,
         ),
     getSite(),
@@ -137,7 +139,9 @@ async function Shell({ children }: { children: React.ReactNode }) {
           leadVisits,
           saleVisits: Number(visits?.sale ?? 0),
           rentVisits: Number(visits?.rent ?? 0),
-          enquiries,
+          enquiries: Number(enquiries?.sale ?? 0) + Number(enquiries?.rent ?? 0),
+          saleLeads: Number(enquiries?.sale ?? 0),
+          rentLeads: Number(enquiries?.rent ?? 0),
           reminders,
         }}
         footer={<UserCard name={displayName} email={staff.email} role={partner ? "partner" : staff.role} signOut={signOut} />}

@@ -30,6 +30,15 @@ export async function switcherDesk(): Promise<Desk | null> {
  * or for admins the switcher choice (null = all desks). Agents without a desk see all
  * desks, limited as before to their own clients by clientScope().
  */
+/**
+ * The desk for the Leads page (and its export): an admin's ?desk=sale|rent (the sidebar's
+ * Sale leads / Rent leads links) wins over the switch; everyone else as activeDesk().
+ */
+export async function leadsDesk(staff: Pick<Staff, "role" | "desk">, sp: Record<string, string | string[] | undefined>): Promise<Desk | null> {
+  if (canSwitchDesk(staff) && (sp.desk === "sale" || sp.desk === "rent")) return sp.desk;
+  return activeDesk(staff);
+}
+
 export async function activeDesk(staff: Pick<Staff, "role" | "desk">): Promise<Desk | null> {
   return canSwitchDesk(staff) ? switcherDesk() : staffDesk(staff);
 }

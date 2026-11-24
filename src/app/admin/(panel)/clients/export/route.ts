@@ -5,7 +5,7 @@ import { clientListQuery } from "@/lib/client-filters";
 import { CLIENT_TYPES } from "@/lib/crm-constants";
 import { PROPERTY_TYPES } from "@/lib/constants";
 import { clientDesk, deskLabel, type Desk } from "@/lib/desks";
-import { activeDesk } from "@/lib/desks-server";
+import { leadsDesk } from "@/lib/desks-server";
 import { fieldsFor } from "@/lib/lead-fields";
 import { allSources, sourceLabel } from "@/lib/lead-sources";
 import { stageLabel, stageMap } from "@/lib/lead-stages";
@@ -45,9 +45,9 @@ export async function GET(request: Request) {
   if (check.isPartner) return new Response("Forbidden", { status: 403 });
   const staff = check;
 
-  const desk = await activeDesk(staff);
   const url = new URL(request.url);
   const sp = Object.fromEntries(url.searchParams.entries());
+  const desk = await leadsDesk(staff, sp);
   const template = url.searchParams.get("template") === "1";
 
   // Custom fields of the desk (or every desk's, once each, when none is picked).

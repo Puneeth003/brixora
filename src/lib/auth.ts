@@ -1,6 +1,7 @@
 import "server-only";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { staffSideDesk } from "./desks";
 import { db, dbConfigured } from "./db";
 import { ipFromHeaders } from "./client-ip";
 import { randomToken, sha256 } from "./crypto";
@@ -147,7 +148,8 @@ export async function checkStaff(): Promise<StaffCheck> {
     name: s.name,
     role: s.role,
     agentType,
-    desk: s.desk ?? null,
+    // Two desks for people: Sale (which covers buyers) and Rent.
+    desk: staffSideDesk(s.desk),
     isPartner: s.role === "agent" && agentType === "broker",
   };
 }

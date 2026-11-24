@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { setDeskView } from "@/app/admin/desk-actions";
 import { NAV_ICONS } from "./NavIcons";
@@ -22,6 +22,9 @@ type Counts = {
   saleVisits: number;
   rentVisits: number;
   enquiries: number;
+  /** New leads per side, for the admin's Sale leads / Rent leads links. */
+  saleLeads: number;
+  rentLeads: number;
   /** The signed-in person's open reminders due by the end of today (Leads → My reminders). */
   reminders: number;
 };
@@ -93,6 +96,15 @@ function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Sec
       { title: "More", collapsible: true, items: [audits, { href: "/admin/settings", label: "Settings", icon: "settings" }] },
     ];
   }
+  // Admins: Sale leads and Rent leads are separate pages (the Leads page with ?desk=).
+  const adminLeads: Item[] = leads.flatMap((it) =>
+    it.href === "/admin/clients"
+      ? [
+          { href: "/admin/clients?desk=sale", label: "Sale leads", icon: "clients", count: counts.saleLeads, tone: "bad" as const },
+          { href: "/admin/clients?desk=rent", label: "Rent leads", icon: "clients", count: counts.rentLeads, tone: "bad" as const },
+        ]
+      : [it],
+  );
   return [
     { items: [{ href: "/admin", label: "Dashboard", icon: "dashboard" }] },
     {
@@ -108,9 +120,9 @@ function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Sec
     },
     {
       // Buyers and tenants, through to the deal.
-      title: tab === "sale" ? "Sale leads" : tab === "rent" ? "Rent leads" : "Leads",
+      title: "Leads",
       items: [
-        ...leads,
+        ...adminLeads,
         leadVisits,
         { href: "/admin/insights/listings", label: "Hot & cold listings", icon: "insights" },
         { href: "/admin/deals", label: "Deals", icon: "deals" },
@@ -137,11 +149,15 @@ function sectionsFor({ role, isPartner, desk }: NavContext, counts: Counts): Sec
 }
 
 /** Exact or nested path match; the most specific item wins (My leads vs Submit a lead). */
-function isActive(pathname: string, it: Item, siblings: Item[]) {
+function isActive(pathname: string, it: Item, siblings: Item[], leadsDesk: string) {
   if (it.href === "/admin" || it.href === "/admin/partner") return pathname === it.href;
-  const hit = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
-  if (![it.href, ...(it.match ?? [])].some(hit)) return false;
-  return !siblings.some((o) => o !== it && o.href.length > it.href.length && o.href.startsWith(it.href) && hit(o.href));
+  // A link like /admin/clients?desk=sale is active only for that desk.
+  const [itPath, itQuery] = it.href.split("?");
+  if (itQuery && new URLSearchParams(itQuery).get("desk") !== leadsDesk) return false;
+  const path = (href: string) => href.split("?")[0];
+  const hit = (href: string) => pathname === path(href) || pathname.startsWith(`${path(href)}/`);
+  if (![itPath, ...(it.match ?? [])].some(hit)) return false;
+  return !siblings.some((o) => o !== it && path(o.href).length > itPath.length && path(o.href).startsWith(itPath) && hit(o.href));
 }
 
 type DeskNav = { current: "sale" | "rent" | "all"; go: (view: "sale" | "rent" | "all", href: string) => void };
@@ -165,9 +181,9 @@ function useDeskNav(desk: Desk | null) {
   return { nav: { current, go } as DeskNav, pending };
 }
 
-function NavSection({ s, onNavigate }: { s: Section; onNavigate?: () => void }) {
+function NavSection({ s, leadsDesk, onNavigate }: { s: Section; leadsDesk: string; onNavigate?: () => void }) {
   const pathname = usePathname();
-  const activeItem = s.items.find((it) => isActive(pathname, it, s.items));
+  const activeItem = s.items.find((it) => isActive(pathname, it, s.items, leadsDesk));
   const [open, setOpen] = useState(!s.collapsible || Boolean(activeItem));
   // Opening a page inside a folded group unfolds it.
   const [lastActive, setLastActive] = useState(activeItem?.href);
@@ -221,11 +237,14 @@ function NavSection({ s, onNavigate }: { s: Section; onNavigate?: () => void }) 
   );
 }
 
-function NavList({ sections, onNavigate }: { sections: Section[]; onNavigate?: () => void }) {
+function NavList({ sections, switchDesk, onNavigate }: { sections: Section[]; switchDesk: string; onNavigate?: () => void }) {
+  // Which of Sale leads / Rent leads is open: the page's ?desk=, else the Sale / Rent switch.
+  const deskParam = useSearchParams().get("desk");
+  const leadsDesk = deskParam === "sale" || deskParam === "rent" ? deskParam : switchDesk;
   return (
     <nav className="space-y-2.5">
       {sections.map((s, i) => (
-        <NavSection key={i} s={s} onNavigate={onNavigate} />
+        <NavSection key={i} s={s} leadsDesk={leadsDesk} onNavigate={onNavigate} />
       ))}
     </nav>
   );
@@ -337,7 +356,7 @@ export function AdminSidebar({
         </div>
         {tabs()}
         <div className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3 transition-opacity ${pending ? "opacity-60" : ""}`} aria-busy={pending}>
-          <NavList sections={sections} />
+          <NavList sections={sections} switchDesk={deskNav.current} />
         </div>
         <div className="px-3 pt-1.5 pb-2.5">{footer}</div>
       </aside>
@@ -358,7 +377,7 @@ export function AdminSidebar({
             </div>
             {tabs(() => setOpen(false))}
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3">
-              <NavList sections={sections} onNavigate={() => setOpen(false)} />
+              <NavList sections={sections} switchDesk={deskNav.current} onNavigate={() => setOpen(false)} />
             </div>
             <div className="px-3 pt-1.5 pb-2.5">{footer}</div>
           </aside>
