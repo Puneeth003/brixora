@@ -55,7 +55,7 @@ export const TEMPLATES: { key: TemplateName; category: "Authentication" | "Utili
 export type TemplateSetting = { name: string; lang: string; enabled: boolean; added: boolean };
 
 /**
- * Settings → WhatsApp templates: which Meta template (name + language) each website
+ * Automations → WhatsApp notifications: which Meta template (name + language) each website
  * message uses. Stored in app_config as "tpl:<key>" (JSON). A message is only sent once
  * a template has been added for it, except the login code, which falls back to
  * "otp_login" so sign-in never breaks.
@@ -371,7 +371,7 @@ export function recentOtpCount(phone: string) {
   );
 }
 
-/** Settings → WhatsApp templates "Send test": the template with its sample values, logged like any message. */
+/** Automations → WhatsApp notifications "Send test": the template with its sample values, logged like any message. */
 export async function sendTemplateTest(template: TemplateName, phone: string) {
   const t = TEMPLATES.find((x) => x.key === template);
   if (!t) return { ok: false, error: "Unknown template" } as Result;

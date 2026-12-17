@@ -998,8 +998,8 @@ export function TemplateBuilder({
                 Back to templates
               </Link>
               {done.linked && (
-                <Link href="/admin/settings?section=templates" className="btn-secondary px-5 py-2 text-sm">
-                  WhatsApp templates settings
+                <Link href="/admin/automations/whatsapp-notifications" className="btn-secondary px-5 py-2 text-sm">
+                  WhatsApp notifications
                 </Link>
               )}
               <button type="button" onClick={createAnother} className="btn-secondary px-5 py-2 text-sm">

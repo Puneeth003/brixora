@@ -9,6 +9,8 @@ const TABS = [
   { href: "/admin/templates", label: "Templates" },
   { href: "/admin/messages", label: "Message log" },
   { href: "/admin/broadcasts/opt-outs", label: "Opt-outs" },
+  // Auto-replies, notifications and WhatsApp journeys are managed in Automations.
+  { href: "/admin/automations/whatsapp-replies", label: "Automations" },
 ];
 
 /** Sub-navigation for the WhatsApp screens (the sidebar has a single WhatsApp item). */

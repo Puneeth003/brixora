@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { requireStaff } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { envOverview, envs } from "@/lib/env";
@@ -8,7 +9,7 @@ import { site } from "@/lib/site";
 import { PageHeader } from "@/components/admin/ui";
 import { ChangePasswordForm } from "@/components/crm/forms";
 import { signOutAllStaff } from "@/app/admin/settings-actions";
-import { brokeragePhone, graphVersion, metaTemplates, normalizePhone, phoneProfile, templateSettings, TEMPLATES, whatsappConnection, whatsappEnvProblems } from "@/lib/whatsapp";
+import { brokeragePhone, graphVersion, normalizePhone, phoneProfile, whatsappConnection, whatsappEnvProblems } from "@/lib/whatsapp";
 import { formatDateTime } from "@/lib/format";
 import { nowMs } from "@/lib/time";
 import { OrganizationForm, ProfileForm, SiteDetailsForm, TestEmailForm } from "./SettingsForms";
@@ -16,7 +17,6 @@ import { SITE_FIELDS, savedSiteDetails } from "@/lib/site-settings";
 import { EnvVariables } from "./EnvVariables";
 import { WhatsAppConnect } from "./WhatsAppConnect";
 import { CopyText, WhatsAppHealth } from "./WhatsAppHealth";
-import { WhatsAppTemplates } from "./WhatsAppTemplates";
 import { SETTINGS_SECTIONS, SettingsNav, type SettingsSectionKey } from "./SettingsNav";
 import { TwoFactorPolicy, type MfaGroupStats } from "./TwoFactorPolicy";
 import { MFA_GROUPS, mfaGroupOf, mfaLock, mfaRequiredFor } from "@/lib/mfa-groups";
@@ -35,6 +35,8 @@ export default async function SettingsPage({ searchParams }: PageProps<"/admin/s
   const sp = await searchParams;
   const visible = SECTIONS.filter((s) => isAdmin || !s.adminOnly);
   const requested = typeof sp.section === "string" ? sp.section : "profile";
+  // WhatsApp templates (the automatic messages) moved to Automations.
+  if (requested === "templates" && isAdmin) redirect("/admin/automations/whatsapp-notifications");
   const active: SectionKey = visible.find((s) => s.key === requested)?.key ?? "profile";
 
   return (
@@ -47,7 +49,6 @@ export default async function SettingsPage({ searchParams }: PageProps<"/admin/s
           {active === "organization" && <OrganizationSection />}
           {active === "users" && <UsersSection />}
           {active === "whatsapp" && <WhatsAppSection />}
-          {active === "templates" && <TemplatesSection />}
           {active === "env" && <EnvSection />}
           {active === "security" && <SecuritySection email={staff.email} />}
         </div>
@@ -303,27 +304,6 @@ async function WhatsAppSection() {
             )}
           </div>
         </details>
-      )}
-    </>
-  );
-}
-
-async function TemplatesSection() {
-  const [settings, meta] = await Promise.all([templateSettings(), metaTemplates()]);
-  const templates = TEMPLATES.map((t) => ({ ...t, ...settings[t.key] }));
-  return (
-    <>
-      <Card
-        title="WhatsApp templates"
-        description="Each message the website sends, shown with the wording you designed and Meta approved. Create or edit the wording in Meta (WhatsApp Manager → Message templates), then choose it here."
-      >
-        <WhatsAppTemplates templates={templates} meta={meta} />
-      </Card>
-      {meta === null && (
-        <p className="px-1 text-xs text-[var(--s-muted)]">
-          Your Meta templates and their previews appear here once a number is connected, or once WHATSAPP_TOKEN and WHATSAPP_WABA_ID are set in{" "}
-          <Link href="/admin/settings?section=env" className="underline">Environment variables</Link>. Until then, type the name and language.
-        </p>
       )}
     </>
   );

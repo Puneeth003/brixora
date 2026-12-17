@@ -9,7 +9,7 @@ import { Dropdown } from "@/components/Dropdown";
 import type { ActionState } from "@/lib/types";
 import type { MetaTemplate } from "@/lib/whatsapp";
 
-// Settings → WhatsApp templates. The templates designed in Meta (WhatsApp Manager) are
+// Automations → WhatsApp notifications (was Settings → WhatsApp templates). The templates designed in Meta (WhatsApp Manager) are
 // fetched automatically; the admin adds one per website message, and only added ones are
 // listed (and sent). Without access to Meta the name and language are typed instead.
 

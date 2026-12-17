@@ -21,7 +21,7 @@ export default async function NewTemplatePage({ searchParams }: PageProps<"/admi
 
   const existing = (meta ?? []).map((t) => ({ name: t.name, language: t.language }));
 
-  // "?for=<website message key>" (Settings → WhatsApp templates → Create in Meta): start
+  // "?for=<website message key>" (Automations → WhatsApp notifications → Create in Meta): start
   // from the suggested template for that message. It wins over "?from".
   let suggestion: BuilderSuggestion | null = null;
   const forKey = typeof forParam === "string" ? forParam : null;

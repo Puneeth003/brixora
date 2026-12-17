@@ -110,7 +110,7 @@ export async function createTemplate(raw: unknown, forKey?: string): Promise<Act
       linked = true;
       revalidatePath("/admin/settings");
     }
-    const link = linked ? ` It's linked to "${website!.purpose}" and is used as soon as Meta approves it.` : website?.key === "otp_login" ? " Once approved, link it to the login code in Settings → WhatsApp templates." : "";
+    const link = linked ? ` It's linked to "${website!.purpose}" and is used as soon as Meta approves it.` : website?.key === "otp_login" ? " Once approved, link it to the login code in Automations → WhatsApp notifications." : "";
     const changed = json.category && json.category !== draft.category ? ` Meta filed it as ${String(json.category).toLowerCase()}.` : "";
     return {
       ok: true,

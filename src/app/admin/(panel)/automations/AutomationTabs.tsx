@@ -4,16 +4,18 @@ import Link from "next/link";
 //   Journeys            the drag-and-click builder (lib/automations)
 //   Lead routing        auto-assign on / off and the assignment rules (lib/assign, assign-rules)
 //   WhatsApp replies    welcome, away and keyword auto-replies (lib/wa-inbox settings)
+//   WhatsApp notifications  the messages the website sends on events, and their templates
 //   New-lead messages   thank-you, auto-picked matches, auto-send (lib/lead-matches settings)
 //   Matches to approve  the matches waiting for someone to send (/admin/matches)
 // The sidebar has one Automations item for all of them.
 
-export type AutomationTab = "journeys" | "routing" | "replies" | "new-leads" | "matches";
+export type AutomationTab = "journeys" | "routing" | "replies" | "notifications" | "new-leads" | "matches";
 
 const TABS: { key: AutomationTab; href: string; label: string }[] = [
   { key: "journeys", href: "/admin/automations", label: "Journeys" },
   { key: "routing", href: "/admin/automations/routing", label: "Lead routing" },
   { key: "replies", href: "/admin/automations/whatsapp-replies", label: "WhatsApp auto-replies" },
+  { key: "notifications", href: "/admin/automations/whatsapp-notifications", label: "WhatsApp notifications" },
   { key: "new-leads", href: "/admin/automations/new-leads", label: "New-lead messages" },
   { key: "matches", href: "/admin/matches", label: "Matches to approve" },
 ];

@@ -86,6 +86,7 @@ export async function connectWhatsApp(input: { code: string; wabaId: string; pho
     });
 
     revalidatePath("/admin/settings");
+    revalidatePath("/admin/automations/whatsapp-notifications");
     return { ok: true, message: `Connected ${number.display_phone_number ?? ""}. Existing contacts and chat history were not synced.` };
   } catch (e) {
     return { ok: false, error: `Meta: ${e instanceof Error ? e.message : String(e)}` };
@@ -110,13 +111,14 @@ export async function disconnectWhatsApp(): Promise<ActionState> {
     diff: { number: conn?.displayPhone ?? null },
   });
   revalidatePath("/admin/settings");
+  revalidatePath("/admin/automations/whatsapp-notifications");
   return { ok: true, message: "WhatsApp disconnected." };
 }
 
 const TEMPLATE_NAME = /^[a-z0-9_]{1,512}$/;
 const LANG = /^[a-z]{2,3}(_[A-Z]{2})?$/;
 
-/** Settings → WhatsApp templates → Add / Change: use this Meta template for a website message. */
+/** Automations → WhatsApp notifications → Add / Change: use this Meta template for a website message. */
 export async function addTemplate(input: { key: string; name: string; lang: string }): Promise<ActionState> {
   const admin = await requireAdmin();
   const t = TEMPLATES.find((x) => x.key === input?.key);
@@ -128,10 +130,11 @@ export async function addTemplate(input: { key: string; name: string; lang: stri
   await setConfig(`tpl:${t.key}`, JSON.stringify({ name, lang }));
   await logActivity({ entityType: "settings", entityId: SETTINGS_ENTITY_ID, action: "templates_changed", actorType: "admin", actorId: admin.userId, diff: { [t.key]: `${name} (${lang})` } });
   revalidatePath("/admin/settings");
+  revalidatePath("/admin/automations/whatsapp-notifications");
   return { ok: true, message: `${t.purpose} now uses ${name} (${lang}).` };
 }
 
-/** Settings → WhatsApp templates → Remove: the website stops sending this message. */
+/** Automations → WhatsApp notifications → Remove: the website stops sending this message. */
 export async function removeTemplate(key: string): Promise<ActionState> {
   const admin = await requireAdmin();
   const t = TEMPLATES.find((x) => x.key === key);
@@ -139,6 +142,7 @@ export async function removeTemplate(key: string): Promise<ActionState> {
   await db.run("DELETE FROM app_config WHERE name = ?", [`tpl:${t.key}`]);
   await logActivity({ entityType: "settings", entityId: SETTINGS_ENTITY_ID, action: "templates_changed", actorType: "admin", actorId: admin.userId, diff: { [t.key]: "removed" } });
   revalidatePath("/admin/settings");
+  revalidatePath("/admin/automations/whatsapp-notifications");
   return {
     ok: true,
     message: t.key === "otp_login" ? "Removed. Login codes go back to the default otp_login template." : `Removed. The website no longer sends "${t.purpose}".`,
