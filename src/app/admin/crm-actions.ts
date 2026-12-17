@@ -409,7 +409,7 @@ async function sendInvite(userId: string): Promise<InviteResult> {
   );
   // Staff sign in with email + password, so without an email there's nothing to invite to.
   if (!u?.email) return { ok: false, status: "failed", message: "This user has no email address, so they can't sign in and no invite was sent." };
-  const link = `${site.url}/admin/forgot-password?email=${encodeURIComponent(u.email)}`;
+  const link = `${site.url}/admin/join?email=${encodeURIComponent(u.email)}`;
   const done: string[] = [];
   const failed: string[] = [];
   /** Channels that were skipped for a known reason; not a failure of this invite. */

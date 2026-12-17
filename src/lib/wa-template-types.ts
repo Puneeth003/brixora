@@ -279,8 +279,10 @@ export const SUGGESTED_TEMPLATES: Record<string, Omit<TemplateDraft, "language">
     name: "staff_invite",
     category: "UTILITY",
     header: { format: "NONE" },
-    body: "Hi {{1}}, you've been invited to join the Brixora team.\n\nSet your password and sign in here: {{2}}\n\nThis link is just for you, so please don't share it.",
-    bodyExamples: ["Priya", "https://brixora.in/admin/forgot-password"],
+    // No password or sign-in wording, and a neutral link (/admin/join): Meta rejected
+    // earlier versions as INCORRECT_CATEGORY, reading them as authentication messages.
+    body: "Hi {{1}}, you've been added to the Brixora team as a staff member.\n\nOpen this link to get started: {{2}}\n\nThis link is only for you. If you weren't expecting this, you can ignore this message.",
+    bodyExamples: ["Priya", "https://brixora.in/admin/join"],
     footer: "Brixora",
     buttons: [],
   },

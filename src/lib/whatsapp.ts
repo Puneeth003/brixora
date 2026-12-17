@@ -39,7 +39,7 @@ export const TEMPLATES: { key: TemplateName; category: "Authentication" | "Utili
   { key: "enquiry_forward", category: "Utility", purpose: "New enquiry to the team", params: ["ref", "name", "phone", "message", "link"], sample: ["BRX-2026-0042", "Anita", "+91 98450 12345", "Is this still available?", "https://brixora.in/properties/BRX-2026-0042"] },
   { key: "enquiry_reply", category: "Utility", purpose: "Team replied to an enquiry", params: ["name", "ref", "link"], sample: ["Anita", "BRX-2026-0042", "https://brixora.in/account/enquiries"] },
   { key: "site_visit_scheduled", category: "Utility", purpose: "Site visit booked", params: ["ref", "date & time"], sample: ["BRX-2026-0042", "12 Nov 2026, 11:00 AM"] },
-  { key: "staff_invite", category: "Utility", purpose: "New staff member invited", params: ["name", "link"], sample: ["Priya", "https://brixora.in/admin/forgot-password"] },
+  { key: "staff_invite", category: "Utility", purpose: "New staff member invited", params: ["name", "link"], sample: ["Priya", "https://brixora.in/admin/join"] },
 ];
 
 export type TemplateSetting = { name: string; lang: string; enabled: boolean; added: boolean };
