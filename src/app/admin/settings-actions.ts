@@ -2,7 +2,10 @@
 
 import { revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireAdmin, requireStaff } from "@/lib/auth";
+import { requireAdmin, requireFullAdmin, requireStaff } from "@/lib/auth";
+import { authSecretConfigured } from "@/lib/crypto";
+import { isMfaGroup, MFA_GROUPS, type MfaPolicy } from "@/lib/mfa-groups";
+import { getMfaPolicy, saveMfaPolicy } from "@/lib/mfa-policy";
 import { diffFields, logActivity, SETTINGS_ENTITY_ID } from "@/lib/activity";
 import { db } from "@/lib/db";
 import { normalizeIndianPhone } from "@/lib/format";
@@ -58,6 +61,42 @@ export async function saveOrganization(_prev: ActionState, formData: FormData): 
   }
   revalidatePath("/admin", "layout");
   return { ok: true, message: "Organization settings saved." };
+}
+
+/**
+ * Workspace two-factor sign-in (Settings → Security): the master switch and which groups
+ * must use it. Real admins only, so nobody with a ticked page can loosen sign-in.
+ */
+export async function saveMfaSettings(next: MfaPolicy): Promise<ActionState> {
+  const admin = await requireFullAdmin();
+  const policy: MfaPolicy = {
+    on: next?.on === true,
+    required: MFA_GROUPS.map((g) => g.key).filter((k) => Array.isArray(next?.required) && next.required.some((r) => isMfaGroup(r) && r === k)),
+  };
+  if (policy.on && policy.required.length && !authSecretConfigured()) {
+    return { ok: false, error: "AUTH_SECRET isn't set on the server, so authenticator codes can't work yet. Add it in the hosting panel and redeploy first." };
+  }
+  const before = await getMfaPolicy();
+  await saveMfaPolicy(policy);
+  const label = (p: MfaPolicy) => (p.on ? `on · compulsory for ${p.required.length ? p.required.join(", ") : "nobody (per person)"}` : "off");
+  if (label(before) !== label(policy)) {
+    await logActivity({
+      entityType: "settings",
+      entityId: SETTINGS_ENTITY_ID,
+      action: "mfa_policy_changed",
+      actorType: "admin",
+      actorId: admin.userId,
+      diff: { two_factor: { from: label(before), to: label(policy) } },
+    });
+  }
+  revalidatePath("/admin", "layout");
+  if (!policy.on) return { ok: true, message: "Two-factor sign-in is off for the whole workspace. A password alone is enough for everyone." };
+  return {
+    ok: true,
+    message: policy.required.length
+      ? "Saved. Anyone in a compulsory group who hasn't set up an authenticator will be asked to on their next page."
+      : "Saved. Two-factor sign-in now follows each person's own switch (Users → name → Access).",
+  };
 }
 
 /** Ends every staff session (including the caller's) and sends the caller to the login page. */

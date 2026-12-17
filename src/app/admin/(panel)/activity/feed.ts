@@ -437,6 +437,7 @@ const BROADCAST_VERBS: Record<string, string> = {
 const SETTINGS_VERBS: Record<string, string> = {
   settings_changed: "changed the organization settings",
   signed_out_all: "signed out all staff",
+  mfa_policy_changed: "changed the two-factor sign-in policy",
   whatsapp_connected: "connected WhatsApp",
   whatsapp_disconnected: "disconnected WhatsApp",
   env_changed: "changed environment variables",

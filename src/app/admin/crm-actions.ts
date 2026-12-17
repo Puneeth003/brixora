@@ -23,7 +23,9 @@ import { parseIstInput } from "@/lib/time";
 import { site } from "@/lib/site";
 import { notify, whatsappConnection } from "@/lib/whatsapp";
 import { diffFields, logActivity } from "@/lib/activity";
-import type { ActionState } from "@/lib/types";
+import type { ActionState, AgentType } from "@/lib/types";
+import { mfaGroupOf, mfaLock } from "@/lib/mfa-groups";
+import { getMfaPolicy } from "@/lib/mfa-policy";
 
 // CRM actions. Every action re-checks the session; agents can only touch clients
 // assigned to them (loadClientFor), and only admins manage agents and members.
@@ -541,6 +543,12 @@ export async function binStaff(id: string): Promise<{ ok: false; error: string }
 export async function setStaffMfa(id: string, on: boolean): Promise<{ ok: boolean; message?: string; error?: string }> {
   const admin = await requireFullAdmin();
   if (!isUuid(id)) return { ok: false, error: "Unknown user." };
+  const target = await db.one<{ role: string; agent_type: AgentType | null }>("SELECT role, agent_type FROM users WHERE id = ? AND role IN ('admin', 'agent')", [id]);
+  if (!target) return { ok: false, error: "Unknown user." };
+  const lock = mfaLock(await getMfaPolicy(), mfaGroupOf(target.role, target.agent_type));
+  if (lock) {
+    return { ok: false, error: lock === "off" ? "Two-factor sign-in is switched off for the whole workspace. Change it in Settings → Security." : "Two-factor sign-in is compulsory for this group. Change it in Settings → Security." };
+  }
   const changed = await db.update("users", { mfa_required: on }, "id = ? AND role IN ('admin', 'agent') AND mfa_required <> ?", [id, on]);
   if (changed) {
     await logActivity({ entityType: "user", entityId: id, action: on ? "mfa_on" : "mfa_off", actorType: "admin", actorId: admin.userId });

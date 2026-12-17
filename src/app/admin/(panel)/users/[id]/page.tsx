@@ -12,6 +12,8 @@ import { PropertyStatusBadge } from "@/components/StatusBadge";
 import { openMemberClient, setMemberActive, setStaffActive } from "../../../crm-actions";
 import type { Agent, PropertyStatus } from "@/lib/types";
 import { MfaSwitch } from "./MfaSwitch";
+import { mfaGroupOf, mfaLock, mfaRequiredFor } from "@/lib/mfa-groups";
+import { getMfaPolicy } from "@/lib/mfa-policy";
 import { DeleteStaffButton } from "./DeleteStaffButton";
 import { PageAccess } from "./PageAccess";
 import { AGENT_DEFAULT, parsePermissions, permissionsConfigName } from "@/lib/permissions";
@@ -91,6 +93,7 @@ export default async function UserPage({ params, searchParams }: PageProps<"/adm
     [id],
   );
   if (!u) notFound();
+  const mfaPolicy = await getMfaPolicy();
   if (u.deleted_at) {
     return (
       <div className="card mx-auto mt-10 max-w-lg p-8 text-center">
@@ -254,7 +257,7 @@ export default async function UserPage({ params, searchParams }: PageProps<"/adm
                 <span className="badge bg-[var(--s-brand-soft)] text-[var(--brand)]">{u.desk ? deskLabel(staffSideDesk(u.desk)) : "No desk"}</span>
               )}
               <span className={`badge ${status.cls}`}>{status.label}</span>
-              {staff && !Number(u.mfa_required) ? (
+              {staff && !mfaRequiredFor(mfaPolicy, u) ? (
                 <span className="badge bg-amber-50 text-amber-800">2FA off</span>
               ) : (
                 Boolean(Number(u.totp_enabled)) && <span className="badge bg-zinc-100 text-zinc-700">2FA</span>
@@ -328,7 +331,14 @@ export default async function UserPage({ params, searchParams }: PageProps<"/adm
                 )}
               </div>
               {u.email && (
-                <MfaSwitch userId={u.id} on={Boolean(Number(u.mfa_required))} enrolled={Boolean(Number(u.totp_enabled))} isMe={isMe} name={displayName} />
+                <MfaSwitch
+                  userId={u.id}
+                  on={Boolean(Number(u.mfa_required))}
+                  enrolled={Boolean(Number(u.totp_enabled))}
+                  isMe={isMe}
+                  name={displayName}
+                  lock={mfaLock(mfaPolicy, mfaGroupOf(u.role, u.agent_type))}
+                />
               )}
             </section>
 

@@ -3,10 +3,29 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { setStaffMfa } from "@/app/admin/crm-actions";
+import Link from "next/link";
 import { useConfirm } from "@/components/ConfirmDialog";
 
-/** Admin-only on/off switch for one staff user's two-factor sign-in. */
-export function MfaSwitch({ userId, on, enrolled, isMe, name }: { userId: string; on: boolean; enrolled: boolean; isMe: boolean; name: string }) {
+/**
+ * Admin-only on/off switch for one staff user's two-factor sign-in. `lock`: the workspace
+ * policy (Settings → Security) decides for this person's group, so the switch is fixed.
+ */
+export function MfaSwitch({
+  userId,
+  on: ownSwitch,
+  enrolled,
+  isMe,
+  name,
+  lock = null,
+}: {
+  userId: string;
+  on: boolean;
+  enrolled: boolean;
+  isMe: boolean;
+  name: string;
+  lock?: "compulsory" | "off" | null;
+}) {
+  const on = lock === "compulsory" ? true : lock === "off" ? false : ownSwitch;
   const router = useRouter();
   const [confirm, dialog] = useConfirm();
   const [pending, startTransition] = useTransition();
@@ -45,6 +64,15 @@ export function MfaSwitch({ userId, on, enrolled, isMe, name }: { userId: string
           <p className="text-xs text-[var(--s-muted)]">
             {on ? (enrolled ? "On · authenticator set up" : "On · will set up the authenticator at next sign-in") : "Off · password only"}
           </p>
+          {lock && (
+            <p className="text-xs text-[var(--s-muted)]">
+              {lock === "compulsory" ? "Compulsory for this group" : "Switched off for the whole workspace"} in{" "}
+              <Link href="/admin/settings?section=security" className="font-bold text-[var(--brand)] hover:underline">
+                Settings → Security
+              </Link>
+              .
+            </p>
+          )}
         </div>
         <button
           type="button"
@@ -52,7 +80,7 @@ export function MfaSwitch({ userId, on, enrolled, isMe, name }: { userId: string
           aria-checked={on}
           aria-label="Two-factor sign-in"
           onClick={toggle}
-          disabled={pending}
+          disabled={pending || lock !== null}
           className={`relative h-7 w-12 shrink-0 rounded-full transition-colors disabled:opacity-60 ${on ? "bg-[var(--brand)]" : "bg-zinc-300"}`}
         >
           <span className={`absolute top-1 left-1 size-5 rounded-full bg-white shadow transition-transform ${on ? "translate-x-5" : ""}`} />

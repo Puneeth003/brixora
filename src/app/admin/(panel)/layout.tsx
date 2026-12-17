@@ -5,6 +5,7 @@ import { requireStaff } from "@/lib/auth";
 import { activeDesk } from "@/lib/desks-server";
 import { clientDeskExpr, clientDeskFilter, ownerSideDeskFilter } from "@/lib/desks";
 import { configValue, db } from "@/lib/db";
+import { getMfaPolicy, staffWithoutMfa } from "@/lib/mfa-policy";
 import { parsePermissions, permissionsConfigName } from "@/lib/permissions";
 import { getSite } from "@/lib/site-settings";
 import { reminderBadgeCount } from "@/lib/reminders";
@@ -115,11 +116,8 @@ async function Shell({ children }: { children: React.ReactNode }) {
   const themeVars = { "--brand": color("brand_color"), "--sidebar-bg": color("sidebar_color") } as React.CSSProperties;
 
   // Admins see which staff accounts sign in with a password only.
-  const mfaOff = isAdmin
-    ? await db.all<{ name: string | null; email: string }>(
-        "SELECT name, email FROM users WHERE role IN ('admin', 'agent') AND is_active = 1 AND mfa_required = 0 ORDER BY name",
-      )
-    : [];
+  const mfaPolicy = isAdmin ? await getMfaPolicy() : null;
+  const mfaOff = isAdmin && mfaPolicy?.on ? await staffWithoutMfa() : [];
   const displayName = staff.name ?? staff.email;
   // Agents and auditors: the pages ticked for them (null = never ticked: the agent default).
   const perms = isAdmin || partner ? null : parsePermissions(await configValue(permissionsConfigName(staff.userId)));
@@ -170,10 +168,17 @@ async function Shell({ children }: { children: React.ReactNode }) {
             )}
           </header>
           <main className="min-w-0 flex-1 px-4 pt-3 pb-10 sm:px-8 md:pt-8">
+            {mfaPolicy && !mfaPolicy.on && (
+              <p role="alert" className="mb-5 rounded-2xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900 ring-1 ring-amber-200">
+                Two-factor sign-in is switched off for the whole workspace: a password alone gets anyone in.{" "}
+                <Link href="/admin/settings?section=security" className="underline">Switch it on in Settings → Security</Link>.
+              </p>
+            )}
             {mfaOff.length > 0 && (
               <p role="alert" className="mb-5 rounded-2xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900 ring-1 ring-amber-200">
                 Two-factor sign-in is off for {mfaOff.map((u) => u.name || u.email).join(", ")}: a password alone gets {mfaOff.length === 1 ? "that account" : "those accounts"} in.
-                Switch it on from <Link href="/admin/users" className="underline">Users</Link> → the person → Access.
+                Switch it on from <Link href="/admin/users" className="underline">Users</Link> → the person → Access, or make it compulsory in{" "}
+                <Link href="/admin/settings?section=security" className="underline">Settings → Security</Link>.
               </p>
             )}
             {children}

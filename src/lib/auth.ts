@@ -5,6 +5,8 @@ import { staffSideDesk } from "./desks";
 import { PAGE_GRANT_HEADER } from "./page-grant";
 import { db, dbConfigured } from "./db";
 import { ipFromHeaders } from "./client-ip";
+import { mfaRequiredFor } from "./mfa-groups";
+import { getMfaPolicy } from "./mfa-policy";
 import { hmac, randomToken, safeEqual, sha256 } from "./crypto";
 import { ADMIN_PATH_HEADER, nextQuery } from "./safe-next";
 import type { Desk } from "./desks";
@@ -28,7 +30,7 @@ type SessionRow = Profile & {
   mfa_verified: boolean;
   email: string | null;
   totp_enabled: boolean;
-  /** Admins switch two-factor sign-in on or off per staff user (Users → user). */
+  /** Per-person two-factor switch (Users → user); the workspace policy can override it (mfa-groups.ts). */
   mfa_required: boolean | number;
   phone_verified_at: string | null;
   email_verified_at: string | null;
@@ -153,7 +155,7 @@ export async function checkStaff(): Promise<StaffCheck> {
   const s = await readSession("admin");
   if (!s?.email) return { status: "signed_out" };
   if (s.role !== "admin" && s.role !== "agent") return { status: "not_admin" };
-  if (Number(s.mfa_required) && (!s.mfa_verified || !s.totp_enabled)) {
+  if (mfaRequiredFor(await getMfaPolicy(), s) && (!s.mfa_verified || !s.totp_enabled)) {
     return { status: "needs_mfa", enrolled: s.totp_enabled, userId: s.id, email: s.email };
   }
   const agentType = s.role === "admin" ? null : (s.agent_type ?? null);

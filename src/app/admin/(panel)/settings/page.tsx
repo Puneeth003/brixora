@@ -19,6 +19,10 @@ import { CopyText, WhatsAppHealth } from "./WhatsAppHealth";
 import { WhatsAppTemplates } from "./WhatsAppTemplates";
 import { LeadAssignmentSettings } from "@/components/admin/LeadAssignmentSettings";
 import { SETTINGS_SECTIONS, SettingsNav, type SettingsSectionKey } from "./SettingsNav";
+import { TwoFactorPolicy, type MfaGroupStats } from "./TwoFactorPolicy";
+import { MFA_GROUPS, mfaGroupOf, mfaLock, mfaRequiredFor } from "@/lib/mfa-groups";
+import { getMfaPolicy } from "@/lib/mfa-policy";
+import type { AgentType } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -82,10 +86,13 @@ function StatusRow({ label, on, detail }: { label: string; on: boolean; detail?:
 }
 
 async function ProfileSection({ userId, email }: { userId: string; email: string }) {
-  const user = await db.one<{ name: string | null; work_phone: string | null; totp_enabled: boolean; mfa_required: boolean | number }>(
-    "SELECT name, work_phone, totp_enabled, mfa_required FROM users WHERE id = ?",
+  const user = await db.one<{ name: string | null; work_phone: string | null; totp_enabled: boolean; mfa_required: boolean | number; role: string; agent_type: AgentType | null }>(
+    "SELECT name, work_phone, totp_enabled, mfa_required, role, agent_type FROM users WHERE id = ?",
     [userId],
   );
+  const policy = await getMfaPolicy();
+  const lock = user ? mfaLock(policy, mfaGroupOf(user.role, user.agent_type)) : null;
+  const required = user ? mfaRequiredFor(policy, user) : false;
   return (
     <>
       <Card title="Profile" description="How you appear to the team and to clients.">
@@ -96,7 +103,17 @@ async function ProfileSection({ userId, email }: { userId: string; email: string
       </Card>
       <Card title="Two-factor authentication">
         <ul className="divide-y divide-[var(--s-border)]">
-          <StatusRow label="Required for your account" on={Boolean(Number(user?.mfa_required))} detail="Admins switch this per person in Users → name → Access." />
+          <StatusRow
+            label="Required for your account"
+            on={required}
+            detail={
+              lock === "off"
+                ? "Switched off for the whole workspace (Settings → Security)."
+                : lock === "compulsory"
+                  ? "Compulsory for your group (Settings → Security)."
+                  : "Admins switch this per person in Users → name → Access."
+            }
+          />
           <StatusRow label="Authenticator set up on your account" on={Boolean(user?.totp_enabled)} />
         </ul>
       </Card>
@@ -351,20 +368,31 @@ async function EnvSection() {
 
 async function SecuritySection({ email }: { email: string }) {
   const sessions = await db.count("SELECT COUNT(*) FROM sessions WHERE kind = 'admin' AND expires_at > UTC_TIMESTAMP(3)");
-  const mfaOff = await db.count("SELECT COUNT(*) FROM users WHERE role IN ('admin', 'agent') AND is_active = 1 AND mfa_required = 0");
+  const policy = await getMfaPolicy();
+  const staffRows = await db.all<{ role: string; agent_type: AgentType | null; totp_enabled: boolean | number; mfa_required: boolean | number }>(
+    "SELECT role, agent_type, totp_enabled, mfa_required FROM users WHERE role IN ('admin', 'agent') AND is_active = 1 AND email IS NOT NULL",
+  );
+  const stats = Object.fromEntries(MFA_GROUPS.map((g) => [g.key, { total: 0, enrolled: 0, personalOff: 0 }])) as MfaGroupStats;
+  for (const u of staffRows) {
+    const g = stats[mfaGroupOf(u.role, u.agent_type)];
+    g.total++;
+    if (Number(u.totp_enabled)) g.enrolled++;
+    if (!Number(u.mfa_required)) g.personalOff++;
+  }
   const whatsappOn = Boolean(await whatsappConnection());
   const envProblems = await whatsappEnvProblems();
   const mailOn = await mailConfigured();
   const mail = await mailSummary();
   return (
     <>
-      <Card title="Security" description="Read-only. These are configured through environment variables.">
+      <Card
+        title="Two-factor authentication"
+        description="After their password, people enter a 6-digit code from an authenticator app (Google Authenticator, Microsoft Authenticator…). Switch it on or off for the workspace and choose who must use it."
+      >
+        <TwoFactorPolicy policy={policy} stats={stats} />
+      </Card>
+      <Card title="Connections" description="Read-only. These are configured through environment variables.">
         <ul className="divide-y divide-[var(--s-border)]">
-          <StatusRow
-            label="Two-factor authentication"
-            on={mfaOff === 0}
-            detail={mfaOff ? `Off for ${mfaOff} staff account${mfaOff === 1 ? "" : "s"}: Users → name → Access` : "On for every staff account"}
-          />
           <StatusRow label="Email" on={mailOn} detail={mailOn ? `${mail.host} · from ${mail.from || "(no sender set)"}` : "SMTP_HOST"} />
           <StatusRow label="WhatsApp" on={whatsappOn}
             detail={!whatsappOn && envProblems.length ? `${envProblems.join(", ")}: placeholder text, not a real value` : "Settings → WhatsApp, or WHATSAPP_TOKEN"}
