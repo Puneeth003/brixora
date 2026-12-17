@@ -14,7 +14,17 @@ export type TriggerType =
   | "visit_booked"
   | "visit_updated"
   | "lead_quiet"
-  | "follow_up_due";
+  | "follow_up_due"
+  | "reminder_overdue"
+  | "enquiry_received"
+  | "schedule"
+  | "wa_opted_out"
+  | "broadcast_replied"
+  | "wa_failed"
+  | "visit_upcoming"
+  | "listing_event"
+  | "listing_expiring"
+  | "deal_event";
 
 export type StepType =
   | "send_template"
@@ -36,7 +46,8 @@ export type StepType =
   | "prepare_matches"
   | "send_email"
   | "email_staff"
-  | "webhook";
+  | "webhook"
+  | "offer_listing";
 
 /** Step settings. Every value is a string or a string list, so forms stay simple. */
 export type StepConfig = Record<string, string | string[] | undefined>;
@@ -46,17 +57,75 @@ export type Trigger = { type: TriggerType; config: StepConfig };
 
 export type ConditionField = "replied" | "stage" | "source" | "tag" | "owner" | "desk" | "hours" | "window" | "temperature" | "email" | "visit" | "random";
 
-export const TRIGGERS: { type: TriggerType; label: string; hint: string; icon: string }[] = [
-  { type: "lead_created", label: "New lead arrives", hint: "Any new lead: website, WhatsApp, Facebook, portals, added by the team", icon: "✨" },
-  { type: "stage_changed", label: "Lead moves stage", hint: "A lead is moved to a stage (by anyone, or by another automation)", icon: "🔀" },
-  { type: "whatsapp_received", label: "WhatsApp message received", hint: "A customer writes to your WhatsApp number (optionally containing a word)", icon: "💬" },
-  { type: "tag_added", label: "Tag added to a lead", hint: "Someone tags a lead, e.g. Hot or NRI", icon: "🏷️" },
-  { type: "lead_assigned", label: "Lead assigned", hint: "A lead gets an owner (automatically or by hand), optionally a particular person", icon: "👤" },
-  { type: "visit_booked", label: "Site visit booked", hint: "A site visit is requested or scheduled for a lead", icon: "📅" },
-  { type: "visit_updated", label: "Site visit done / missed / cancelled", hint: "A visit is marked done, no-show or cancelled", icon: "🏠" },
-  { type: "lead_quiet", label: "Lead goes quiet", hint: "An open lead nobody has contacted for some days", icon: "🌙" },
-  { type: "follow_up_due", label: "Follow-up date reached", hint: "The lead's next follow-up date and time arrives", icon: "📌" },
+export type TriggerGroup = "Leads" | "WhatsApp" | "Site visits" | "Listings & owners" | "Deals" | "Schedule";
+export const TRIGGER_GROUPS: TriggerGroup[] = ["Leads", "WhatsApp", "Site visits", "Listings & owners", "Deals", "Schedule"];
+
+export const TRIGGERS: { type: TriggerType; label: string; hint: string; icon: string; group: TriggerGroup }[] = [
+  { type: "lead_created", label: "New lead arrives", hint: "Website, WhatsApp, Facebook, portals, partners, imports, added by the team", icon: "✨", group: "Leads" },
+  { type: "stage_changed", label: "Lead moves stage", hint: "Moved to a stage by anyone, or by another automation", icon: "🔀", group: "Leads" },
+  { type: "lead_assigned", label: "Lead assigned", hint: "A lead gets an owner (automatically or by hand)", icon: "👤", group: "Leads" },
+  { type: "tag_added", label: "Tag added to a lead", hint: "Someone tags a lead, e.g. Hot or NRI", icon: "🏷️", group: "Leads" },
+  { type: "enquiry_received", label: "Lead enquires about a property", hint: "A lead (new or existing) sends an enquiry on a listing", icon: "🏠", group: "Leads" },
+  { type: "lead_quiet", label: "Lead goes quiet", hint: "An open lead nobody has contacted for some days", icon: "🌙", group: "Leads" },
+  { type: "follow_up_due", label: "Follow-up date reached", hint: "The lead's next follow-up date and time arrives", icon: "📌", group: "Leads" },
+  { type: "reminder_overdue", label: "Reminder overdue", hint: "A reminder on a lead is still not done some hours after it was due", icon: "⏰", group: "Leads" },
+  { type: "whatsapp_received", label: "WhatsApp message received", hint: "A customer writes to your number (any, a word, a button, a photo…)", icon: "💬", group: "WhatsApp" },
+  { type: "broadcast_replied", label: "Replied to a broadcast", hint: "Someone answers one of your broadcasts (any, or a particular one)", icon: "📢", group: "WhatsApp" },
+  { type: "wa_opted_out", label: "Opted out (STOP)", hint: "A number replies STOP or is opted out by the team", icon: "🚫", group: "WhatsApp" },
+  { type: "wa_failed", label: "WhatsApp message failed", hint: "A message from the chat or a journey couldn't be delivered", icon: "⚠️", group: "WhatsApp" },
+  { type: "visit_booked", label: "Site visit booked", hint: "A visit is requested on the website or scheduled by the team", icon: "📅", group: "Site visits" },
+  { type: "visit_upcoming", label: "Site visit coming up", hint: "Some hours before a booked visit (reminders, directions)", icon: "🕑", group: "Site visits" },
+  { type: "visit_updated", label: "Site visit done / missed / cancelled", hint: "A visit is marked done, no-show or cancelled", icon: "🏠", group: "Site visits" },
+  { type: "listing_event", label: "Something happens to a listing", hint: "Submitted, approved, rejected, sold, expired, change requests, enquiries, site audit… (runs for the owner)", icon: "🏢", group: "Listings & owners" },
+  { type: "listing_expiring", label: "Listing about to expire", hint: "Some days before a live listing expires (runs for the owner)", icon: "⌛", group: "Listings & owners" },
+  { type: "deal_event", label: "Deal created / closed / paid", hint: "A deal is created, closed, cancelled or its commission is paid (runs for the deal's lead)", icon: "🤝", group: "Deals" },
+  { type: "schedule", label: "On a schedule", hint: "Every day or chosen weekdays at a time, for all leads matching your filters", icon: "🗓️", group: "Schedule" },
 ];
+
+/** Triggers whose journey is about a lead (the "Only for leads where…" filters apply). */
+export const OWNER_TRIGGERS: TriggerType[] = ["listing_event", "listing_expiring"];
+export const isLeadTrigger = (t: TriggerType) => !OWNER_TRIGGERS.includes(t);
+
+export const LISTING_EVENTS = [
+  { value: "submitted", label: "Submitted by the owner" },
+  { value: "review_started", label: "Review started" },
+  { value: "approved", label: "Approved (live)" },
+  { value: "rejected", label: "Rejected" },
+  { value: "sold", label: "Sold / rented out" },
+  { value: "withdrawn_by_owner", label: "Withdrawn by the owner" },
+  { value: "expired", label: "Expired" },
+  { value: "expiry_extended", label: "Expiry extended" },
+  { value: "change_requested", label: "Owner asked for a change" },
+  { value: "change_approved", label: "Change approved" },
+  { value: "change_rejected", label: "Change rejected" },
+  { value: "enquiry_received", label: "Got an enquiry" },
+  { value: "verification_scheduled", label: "Site audit scheduled" },
+  { value: "verified_on_site", label: "Verified on site" },
+  { value: "verification_issues", label: "Site audit found issues" },
+  { value: "edited", label: "Edited by the team" },
+];
+
+export const DEAL_EVENTS = [
+  { value: "created", label: "Deal created" },
+  { value: "closed", label: "Deal closed" },
+  { value: "cancelled", label: "Deal cancelled" },
+  { value: "paid", label: "Commission fully received" },
+];
+
+export const WA_KINDS = [
+  { value: "any", label: "Any kind" },
+  { value: "text", label: "Text" },
+  { value: "button", label: "Button tap (template quick reply)" },
+  { value: "media", label: "Photo, video, voice note or document" },
+  { value: "location", label: "Location" },
+];
+
+export const LISTING_TYPES = [
+  { value: "sale", label: "For sale" },
+  { value: "rent", label: "For rent" },
+];
+
+export const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 export type StepGroup = "WhatsApp" | "Messages" | "Timing" | "Logic" | "Lead";
 
@@ -81,6 +150,7 @@ export const STEPS: { type: StepType; label: string; hint: string; icon: string;
   { type: "send_email", label: "Email the lead", hint: "Only leads with an email address", icon: "✉️", group: "Messages", color: "#0ea5e9" },
   { type: "email_staff", label: "Email the team", hint: "Tell the owner or a colleague by email", icon: "📣", group: "Messages", color: "#0ea5e9" },
   { type: "webhook", label: "Send to another app (webhook)", hint: "POST the lead's details to a URL (Zapier, Make, Sheets…)", icon: "🔗", group: "Messages", color: "#0ea5e9" },
+  { type: "offer_listing", label: "Offer the listing to matching leads", hint: "Listing journeys: prepare it for every lead it suits, to approve and send", icon: "🏘️", group: "Lead", color: "#3b82f6" },
 ];
 
 export const STEP_GROUPS: StepGroup[] = ["WhatsApp", "Messages", "Timing", "Logic", "Lead"];
@@ -132,7 +202,12 @@ export const VARIABLES: { token: string; label: string }[] = [
   { token: "{stage}", label: "Stage" },
   { token: "{locality}", label: "Areas wanted" },
   { token: "{budget}", label: "Budget" },
-  { token: "{property}", label: "Enquired property" },
+  { token: "{property}", label: "Property" },
+  { token: "{property_ref}", label: "Property ref" },
+  { token: "{property_link}", label: "Property link" },
+  { token: "{price}", label: "Price" },
+  { token: "{visit_time}", label: "Visit time" },
+  { token: "{deal_value}", label: "Deal value" },
 ];
 
 export const UNITS = [
@@ -314,6 +389,8 @@ export function stepProblem(s: Step): string | null {
     case "send_email":
     case "email_staff":
       return str(c.subject).trim() && str(c.text).trim() ? null : "Write the subject and the message.";
+    case "offer_listing":
+      return null;
     case "webhook":
       return /^https:\/\/[^\s/]+\.[^\s]+$/i.test(str(c.url).trim()) ? null : "Paste the https:// address to send to.";
     default:
@@ -326,6 +403,16 @@ export function triggerProblem(t: Trigger): string | null {
   if (t.type === "tag_added" && !str(t.config.tag)) return "Pick the tag that starts this journey.";
   if (t.type === "lead_quiet" && !(Number(str(t.config.days)) >= 1 && Number(str(t.config.days)) <= 90)) return "Set after how many days (1–90).";
   if (t.type === "visit_updated" && !list(t.config.statuses).length) return "Tick at least one: done, no-show or cancelled.";
+  if (t.type === "listing_event" && !list(t.config.events).length) return "Tick at least one listing event.";
+  if (t.type === "deal_event" && !list(t.config.events).length) return "Tick at least one deal event.";
+  const num = (k: string, lo: number, hi: number) => Number(str(t.config[k])) >= lo && Number(str(t.config[k])) <= hi;
+  if (t.type === "visit_upcoming" && !num("hours", 1, 168)) return "Set how many hours before the visit (1–168).";
+  if (t.type === "reminder_overdue" && !num("hours", 1, 720)) return "Set how many hours overdue (1–720).";
+  if (t.type === "listing_expiring" && !num("days", 1, 60)) return "Set how many days before expiry (1–60).";
+  if (t.type === "schedule") {
+    if (!list(t.config.days).length) return "Tick at least one day.";
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(str(t.config.time))) return "Pick the time.";
+  }
   if (t.type === "whatsapp_received" && str(t.config.match) && str(t.config.match) !== "any" && !str(t.config.keyword).trim()) return "Type the word to look for, or choose Any message.";
   return null;
 }
@@ -339,6 +426,76 @@ export type Recipe = { key: string; name: string; description: string; trigger: 
 const s = (type: StepType, config: StepConfig = {}, branches?: { yes?: Step[]; no?: Step[] }): Step => ({ ...blankStep(type), config: { ...blankStep(type).config, ...config }, ...(branches ?? {}) });
 
 export const RECIPES: Recipe[] = [
+  {
+    key: "visit_tomorrow",
+    name: "Site visit tomorrow: send a reminder",
+    description: "24 hours before a booked visit, send the lead a WhatsApp reminder with the time ({visit_time}) and the property, and remind the owner.",
+    trigger: { type: "visit_upcoming", config: { hours: "24" } },
+    steps: () => [s("send_template"), s("reminder", { inHours: "0", who: "owner", message: "{first_name}'s visit is tomorrow at {visit_time}: confirm with the owner of {property}." })],
+  },
+  {
+    key: "listing_live",
+    name: "Listing approved: tell the owner, offer to leads",
+    description: "When a listing goes live, send the owner a template with the link and prepare it for every lead it suits.",
+    trigger: { type: "listing_event", config: { events: ["approved"] } },
+    steps: () => [s("send_template"), s("offer_listing")],
+  },
+  {
+    key: "listing_expiring",
+    name: "Listing expiring in 7 days: ask the owner",
+    description: "A week before a live listing expires, ask the owner on WhatsApp if it's still available.",
+    trigger: { type: "listing_expiring", config: { days: "7" } },
+    steps: () => [s("send_template")],
+  },
+  {
+    key: "listing_rejected",
+    name: "Listing rejected: help the owner fix it",
+    description: "When a listing is rejected, email the team and send the owner a template explaining what to change.",
+    trigger: { type: "listing_event", config: { events: ["rejected"] } },
+    steps: () => [s("send_template"), s("email_staff", { who: "owner", subject: "{property_ref} was rejected", text: "Help the owner fix {property} ({property_ref})." })],
+  },
+  {
+    key: "deal_closed",
+    name: "Deal closed: thank you and review",
+    description: "When a deal closes, mark the lead, wait 3 days and send a thank-you template asking for a review.",
+    trigger: { type: "deal_event", config: { events: ["closed"] } },
+    steps: () => [s("note", { text: "Deal closed ({deal_value})." }), s("wait", { amount: "3", unit: "days" }), s("send_template")],
+  },
+  {
+    key: "reminder_overdue",
+    name: "Overdue reminders: escalate to a manager",
+    description: "A reminder still not done 4 hours after it was due is emailed to a manager.",
+    trigger: { type: "reminder_overdue", config: { hours: "4" } },
+    steps: () => [s("email_staff", { who: "", subject: "Overdue: {name}", text: "A reminder on {name} ({phone}) is 4 hours overdue. Owner: {agent_name}." })],
+  },
+  {
+    key: "weekly_cold",
+    name: "Every Monday: re-engage cold leads",
+    description: "Each Monday at 11 AM, cold open leads get a WhatsApp template with new options.",
+    trigger: { type: "schedule", config: { days: ["1"], time: "11:00", fOpen: "1", fTemp: "cold" } },
+    steps: () => [s("send_template"), s("wait_reply", { amount: "2", unit: "days" }), s("condition", { field: "replied", op: "yes" }, { yes: [s("set_temperature", { temperature: "warm" }), s("reminder", { inHours: "0", who: "owner", message: "{first_name} replied to the Monday message." })] })],
+  },
+  {
+    key: "failed_call",
+    name: "WhatsApp failed: call instead",
+    description: "When a WhatsApp message can't be delivered, remind the owner to call.",
+    trigger: { type: "wa_failed", config: {} },
+    steps: () => [s("reminder", { inHours: "0", who: "owner", message: "WhatsApp to {first_name} didn't go through: call {phone}." })],
+  },
+  {
+    key: "opted_out",
+    name: "Opted out: tag and tell the owner",
+    description: "When someone replies STOP, mark them cold, add a note and remind the owner to call instead of messaging.",
+    trigger: { type: "wa_opted_out", config: {} },
+    steps: () => [s("set_temperature", { temperature: "cold" }), s("note", { text: "Opted out of WhatsApp messages." })],
+  },
+  {
+    key: "broadcast_reply",
+    name: "Broadcast reply: hand to the owner",
+    description: "When someone replies to a broadcast, open their chat, mark them warm and remind the owner.",
+    trigger: { type: "broadcast_replied", config: {} },
+    steps: () => [s("chat_status", { status: "open" }), s("set_temperature", { temperature: "warm" }), s("reminder", { inHours: "0", who: "owner", message: "{first_name} replied to a broadcast: follow up." })],
+  },
   {
     key: "visit_booked",
     name: "Site visit booked: confirm and remind",

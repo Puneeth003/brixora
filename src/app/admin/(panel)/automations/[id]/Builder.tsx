@@ -10,9 +10,16 @@ import {
   CONDITIONS,
   STEPS,
   STEP_GROUPS,
+  DEAL_EVENTS,
+  LISTING_EVENTS,
+  LISTING_TYPES,
   TEMPERATURES,
   TRIGGERS,
+  TRIGGER_GROUPS,
   VISIT_OUTCOMES,
+  WA_KINDS,
+  WEEKDAYS,
+  isLeadTrigger,
   UNITS,
   VARIABLES,
   blankStep,
@@ -39,7 +46,7 @@ import {
 } from "@/lib/automation-types";
 
 type Opt = { value: string; label: string; color?: string };
-export type BuilderLookups = { stages: Opt[]; sources: Opt[]; tags: Opt[]; staff: Opt[] };
+export type BuilderLookups = { stages: Opt[]; sources: Opt[]; tags: Opt[]; staff: Opt[]; broadcasts: Opt[] };
 
 type Initial = { id: string | null; name: string; description: string; trigger: Trigger; steps: Step[]; oncePerLead: boolean; enabled: boolean };
 type Flow = { trigger: Trigger; steps: Step[] };
@@ -112,6 +119,8 @@ function describe(s: Step, L: BuilderLookups): string {
       const who = str(c.who) === "owner" || !str(c.who) ? "the owner" : labelOf(L.staff, str(c.who));
       return `To ${who}: ${cut(str(c.subject), 50)}`;
     }
+    case "offer_listing":
+      return "Prepare the listing for every lead it suits";
     case "webhook":
       return str(c.url) ? cut(str(c.url).replace(/^https:\/\//, ""), 50) : "Paste the address";
   }
@@ -120,11 +129,8 @@ function describe(s: Step, L: BuilderLookups): string {
 function describeTrigger(t: Trigger, L: BuilderLookups) {
   const c = t.config;
   switch (t.type) {
-    case "lead_created": {
-      const src = list(c.sources);
-      const parts = [src.length ? `from ${src.map((s) => labelOf(L.sources, s)).join(", ")}` : "from any source", str(c.desk) ? `on the ${labelOf(DESKS, str(c.desk))} desk` : ""];
-      return parts.filter(Boolean).join(" ");
-    }
+    case "lead_created":
+      return "Any new lead";
     case "stage_changed":
       return str(c.to) ? `${str(c.from) ? `From ${labelOf(L.stages, str(c.from))} ` : ""}to ${labelOf(L.stages, str(c.to))}` : "Choose the stage";
     case "whatsapp_received":
@@ -141,7 +147,45 @@ function describeTrigger(t: Trigger, L: BuilderLookups) {
       return `No contact for ${str(c.days) || "?"} days${str(c.stage) ? ` in ${labelOf(L.stages, str(c.stage))}` : ""}`;
     case "follow_up_due":
       return "When the lead's next follow-up time arrives";
+    case "reminder_overdue":
+      return `Not done ${str(c.hours) || "?"} h after it was due`;
+    case "enquiry_received":
+      return str(c.listingType) ? `On a listing ${labelOf(LISTING_TYPES, str(c.listingType)).toLowerCase()}` : "On any listing";
+    case "schedule": {
+      const days = list(c.days).map(Number).sort();
+      const when = days.length === 7 ? "Every day" : days.length ? days.map((d) => WEEKDAYS[d]).join(", ") : "No days";
+      return `${when} at ${str(c.time) || "?"}`;
+    }
+    case "wa_opted_out":
+      return "STOP or opted out by the team";
+    case "broadcast_replied":
+      return str(c.broadcast) ? labelOf(L.broadcasts, str(c.broadcast)) : "Any broadcast";
+    case "wa_failed":
+      return "Any undelivered message";
+    case "visit_upcoming":
+      return `${str(c.hours) || "?"} h before the visit`;
+    case "listing_event":
+      return list(c.events).length ? list(c.events).map((x) => labelOf(LISTING_EVENTS, x)).join(" / ") : "Choose what happens";
+    case "listing_expiring":
+      return `${str(c.days) || "?"} days before it expires`;
+    case "deal_event":
+      return list(c.events).length ? list(c.events).map((x) => labelOf(DEAL_EVENTS, x)).join(" / ") : "Choose which";
   }
+}
+
+/** One line for the "Only for leads where…" filters on the trigger card. */
+function describeFilters(t: Trigger, L: BuilderLookups) {
+  const c = t.config;
+  if (!isLeadTrigger(t.type)) return "";
+  const parts: string[] = [];
+  if (str(c.fDesk)) parts.push(labelOf(DESKS, str(c.fDesk)));
+  if (list(c.fSources).length) parts.push(list(c.fSources).map((x) => labelOf(L.sources, x)).join("/"));
+  if (list(c.fStages).length) parts.push(list(c.fStages).map((x) => labelOf(L.stages, x)).join("/"));
+  if (str(c.fTemp)) parts.push(str(c.fTemp) === "none" ? "no temperature" : labelOf(TEMPERATURES, str(c.fTemp)));
+  if (list(c.fTags).length) parts.push(`tag ${list(c.fTags).map((x) => labelOf(L.tags, x)).join("/")}`);
+  if (str(c.fOwner)) parts.push(str(c.fOwner) === "none" ? "no owner" : `owner ${labelOf(L.staff, str(c.fOwner))}`);
+  if (str(c.fOpen) === "1" && t.type !== "schedule") parts.push("open leads");
+  return parts.length ? `Only: ${parts.join(" · ")}` : "";
 }
 
 // ---------------------------------------------------------------------------
@@ -155,7 +199,7 @@ export function Builder({ initial, lookups }: { initial: Initial; lookups: Build
   const [description, setDescription] = useState(initial.description);
   const [enabled, setEnabled] = useState(initial.enabled);
   const [oncePerLead, setOncePerLead] = useState(initial.oncePerLead);
-  const [flow, setFlow] = useState<Flow>({ trigger: initial.trigger, steps: initial.steps });
+  const [flow, setFlow] = useState<Flow>({ trigger: upgradeTrigger(initial.trigger), steps: initial.steps });
   const [history, setHistory] = useState<Flow[]>([]);
   const [dirty, setDirty] = useState(!initial.id);
   const [selected, setSelected] = useState<string | null>(initial.id ? null : "trigger");
@@ -406,6 +450,13 @@ export function Builder({ initial, lookups }: { initial: Initial; lookups: Build
   );
 }
 
+/** Early "New lead" journeys kept source / desk on the trigger; they're the shared filters now. */
+function upgradeTrigger(t: Trigger): Trigger {
+  if (t.type !== "lead_created" || (!list(t.config.sources).length && !str(t.config.desk))) return t;
+  const { sources, desk, ...rest } = t.config;
+  return { ...t, config: { ...rest, fSources: list(t.config.fSources).length ? t.config.fSources : sources, fDesk: str(t.config.fDesk) || desk } };
+}
+
 function Switch({ on, small }: { on: boolean; small?: boolean }) {
   return (
     <span className={`inline-flex shrink-0 items-center rounded-full p-0.5 transition-colors ${small ? "h-5 w-9" : "h-6 w-11"} ${on ? "bg-emerald-500" : "bg-[var(--s-border-strong)]"}`}>
@@ -497,6 +548,7 @@ function TriggerCard({ trigger, ctx }: { trigger: Trigger; ctx: CanvasCtx }) {
         <span className="min-w-0">
           <span className="block font-extrabold">{t.label}</span>
           <span className="block text-sm text-[var(--s-muted)]">{describeTrigger(trigger, ctx.lookups)}</span>
+          {describeFilters(trigger, ctx.lookups) && <span className="mt-1 block text-xs font-semibold text-[var(--brand)]">{describeFilters(trigger, ctx.lookups)}</span>}
         </span>
       </div>
       {problem && <p className="mt-2 text-xs font-semibold text-amber-700">{problem}</p>}
@@ -709,33 +761,11 @@ function TriggerPanel({ trigger, lookups, description, setDescription, onChange,
   const t = triggerMeta(trigger.type);
   return (
     <div className="space-y-4">
-      <PanelHead icon={t.icon} color="#10b981" title="Trigger" hint="What starts this journey for a lead." onClose={onClose} />
-      <div className="grid gap-2">
-        {TRIGGERS.map((x) => (
-          <button
-            key={x.type}
-            type="button"
-            onClick={() => x.type !== trigger.type && onChange({ type: x.type as TriggerType, config: {} })}
-            className={`flex items-start gap-3 rounded-2xl p-3 text-left ring-2 ${x.type === trigger.type ? "bg-[var(--s-brand-soft)] ring-[var(--brand)]" : "ring-[var(--s-border)] hover:ring-[var(--s-border-strong)]"}`}
-          >
-            <span className="text-lg">{x.icon}</span>
-            <span>
-              <span className="block text-sm font-extrabold">{x.label}</span>
-              <span className="block text-xs text-[var(--s-muted)]">{x.hint}</span>
-            </span>
-          </button>
-        ))}
-      </div>
+      <PanelHead icon={t.icon} color="#10b981" title="Trigger" hint="What starts this journey." onClose={onClose} />
+      <TriggerPicker current={trigger.type} onPick={(type) => onChange({ type, config: type === "schedule" ? { days: ["1", "2", "3", "4", "5", "6"], time: "10:00", fOpen: "1" } : {} })} />
+      <p className="text-[11px] font-extrabold tracking-wide text-[var(--s-muted)] uppercase">Options</p>
 
-      {trigger.type === "lead_created" && (
-        <>
-          <div>
-            <span className={labelCls}>Only leads from (none ticked = every source)</span>
-            <Chips options={lookups.sources} value={list(c.sources)} onChange={(v) => set({ sources: v })} />
-          </div>
-          <Dropdown label="Desk" variant="field" value={str(c.desk)} onChange={(v) => set({ desk: v })} options={[{ value: "", label: "Any desk" }, ...DESKS]} />
-        </>
-      )}
+      {trigger.type === "lead_created" && <p className="text-xs text-[var(--s-muted)]">Pick sources, desk and more under “Only for leads where…” below.</p>}
       {trigger.type === "stage_changed" && (
         <>
           <Dropdown label="Moved to" variant="field" value={str(c.to)} onChange={(v) => set({ to: v })} options={lookups.stages} placeholder="Choose a stage" searchable />
@@ -761,6 +791,11 @@ function TriggerPanel({ trigger, lookups, description, setDescription, onChange,
               <input value={str(c.keyword)} onChange={(e) => set({ keyword: e.target.value })} maxLength={60} className={input} placeholder="e.g. price, brochure, visit" />
             </label>
           )}
+          <Dropdown label="Kind of message" variant="field" value={str(c.kind) || "any"} onChange={(v) => set({ kind: v })} options={WA_KINDS} />
+          <button type="button" role="switch" aria-checked={str(c.first) === "1"} onClick={() => set({ first: str(c.first) === "1" ? "" : "1" })} className="flex items-center gap-2 text-sm font-bold">
+            <Switch on={str(c.first) === "1"} small />
+            Only their first message ever
+          </button>
           <p className="text-xs text-[var(--s-muted)]">STOP / START replies never trigger it. Turn on “Once per lead” above unless every message should start it again.</p>
         </>
       )}
@@ -786,11 +821,161 @@ function TriggerPanel({ trigger, lookups, description, setDescription, onChange,
         </>
       )}
       {trigger.type === "follow_up_due" && <p className="text-xs text-[var(--s-muted)]">Uses the lead&apos;s next follow-up date (set on the lead, or by the “Set follow-up date” step).</p>}
+      {trigger.type === "reminder_overdue" && (
+        <NumberField label="Hours overdue" value={str(c.hours)} onChange={(v) => set({ hours: v })} min={1} max={720} placeholder="2" hint="E.g. 2 = still not ticked off 2 hours after it was due. Good for escalating to a manager." />
+      )}
+      {trigger.type === "enquiry_received" && (
+        <Dropdown label="Listing" variant="field" value={str(c.listingType)} onChange={(v) => set({ listingType: v })} options={[{ value: "", label: "Any listing" }, ...LISTING_TYPES]} />
+      )}
+      {trigger.type === "schedule" && (
+        <>
+          <div>
+            <span className={labelCls}>Days</span>
+            <Chips options={WEEKDAYS.map((d, i) => ({ value: String(i), label: d }))} value={list(c.days)} onChange={(v) => set({ days: v })} />
+          </div>
+          <Dropdown label="Time (India)" variant="field" value={str(c.time)} onChange={(v) => set({ time: v })} options={TIMES} searchable />
+          <p className="text-xs text-[var(--s-muted)]">Runs once on each ticked day for every lead the filters below allow (up to 500 a day). Use filters, or it runs for every open lead.</p>
+        </>
+      )}
+      {trigger.type === "broadcast_replied" && (
+        <Dropdown label="Broadcast" variant="field" value={str(c.broadcast)} onChange={(v) => set({ broadcast: v })} options={[{ value: "", label: "Any broadcast" }, ...lookups.broadcasts]} searchable />
+      )}
+      {trigger.type === "wa_opted_out" && <p className="text-xs text-[var(--s-muted)]">WhatsApp can&apos;t be sent to them any more; use this to tag the lead, tell the owner or mark it cold.</p>}
+      {trigger.type === "wa_failed" && <p className="text-xs text-[var(--s-muted)]">E.g. not on WhatsApp, or outside the 24-hour window. Good for calling instead.</p>}
+      {trigger.type === "visit_upcoming" && (
+        <NumberField label="Hours before the visit" value={str(c.hours)} onChange={(v) => set({ hours: v })} min={1} max={168} placeholder="24" hint="E.g. 24 for a day-before reminder, 2 for directions on the day. Requested and confirmed visits." />
+      )}
+      {(trigger.type === "listing_event" || trigger.type === "listing_expiring") && (
+        <>
+          {trigger.type === "listing_event" && (
+            <div>
+              <span className={labelCls}>When a listing is</span>
+              <Chips options={LISTING_EVENTS} value={list(c.events)} onChange={(v) => set({ events: v })} />
+            </div>
+          )}
+          {trigger.type === "listing_expiring" && <NumberField label="Days before it expires" value={str(c.days)} onChange={(v) => set({ days: v })} min={1} max={60} placeholder="7" />}
+          <Dropdown label="Listing type" variant="field" value={str(c.listingType)} onChange={(v) => set({ listingType: v })} options={[{ value: "", label: "Sale and rent" }, ...LISTING_TYPES]} />
+          <label className="block">
+            <span className={labelCls}>Area contains (optional)</span>
+            <input value={str(c.locality)} onChange={(e) => set({ locality: e.target.value })} maxLength={60} className={input} placeholder="e.g. Kadri" />
+          </label>
+          <p className="text-xs text-[var(--s-muted)]">The journey runs for the listing&apos;s owner: WhatsApp and email go to them, and {"{property}"}, {"{property_ref}"}, {"{property_link}"} and {"{price}"} fill in. Lead steps work if the owner is also a lead.</p>
+        </>
+      )}
+      {trigger.type === "deal_event" && (
+        <>
+          <div>
+            <span className={labelCls}>When a deal is</span>
+            <Chips options={DEAL_EVENTS} value={list(c.events)} onChange={(v) => set({ events: v })} />
+          </div>
+          <Dropdown label="Deal type" variant="field" value={str(c.dealType)} onChange={(v) => set({ dealType: v })} options={[{ value: "", label: "Sale and rent" }, ...LISTING_TYPES]} />
+        </>
+      )}
+
+      {isLeadTrigger(trigger.type) && <LeadFilters c={c} set={set} lookups={lookups} schedule={trigger.type === "schedule"} />}
 
       <label className="block border-t border-[var(--s-border)] pt-4">
         <span className={labelCls}>Notes for the team (optional)</span>
         <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} maxLength={300} className={input} placeholder="What this automation is for" />
       </label>
+    </div>
+  );
+}
+
+const TIMES = Array.from({ length: 48 }, (_, i) => {
+  const h = Math.floor(i / 2);
+  const m = i % 2 ? "30" : "00";
+  return { value: `${String(h).padStart(2, "0")}:${m}`, label: `${h % 12 || 12}:${m} ${h < 12 ? "AM" : "PM"}` };
+});
+
+function NumberField({ label, value, onChange, min, max, placeholder, hint }: { label: string; value: string; onChange: (v: string) => void; min: number; max: number; placeholder?: string; hint?: string }) {
+  return (
+    <label className="block">
+      <span className={labelCls}>{label}</span>
+      <input type="number" min={min} max={max} inputMode="numeric" value={value} onChange={(e) => onChange(e.target.value)} className={input} placeholder={placeholder} />
+      {hint && <span className="mt-1 block text-xs text-[var(--s-muted)]">{hint}</span>}
+    </label>
+  );
+}
+
+/** The trigger list, grouped (Leads, WhatsApp, Site visits, Listings & owners, Deals, Schedule). Folds to the chosen one. */
+function TriggerPicker({ current, onPick }: { current: TriggerType; onPick: (t: TriggerType) => void }) {
+  const [open, setOpen] = useState(false);
+  const cur = triggerMeta(current);
+  if (!open)
+    return (
+      <div className="flex items-start gap-3 rounded-2xl bg-[var(--s-brand-soft)] p-3 ring-2 ring-[var(--brand)]">
+        <span className="text-lg">{cur.icon}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[11px] font-bold text-[var(--brand)]">{cur.group}</span>
+          <span className="block text-sm font-extrabold">{cur.label}</span>
+          <span className="block text-xs text-[var(--s-muted)]">{cur.hint}</span>
+        </span>
+        <button type="button" onClick={() => setOpen(true)} className="btn-secondary shrink-0 px-3 text-xs">
+          Change
+        </button>
+      </div>
+    );
+  return (
+    <div className="space-y-3">
+      {TRIGGER_GROUPS.map((g) => (
+        <div key={g}>
+          <p className="mb-1.5 text-[11px] font-extrabold tracking-wide text-[var(--s-muted)] uppercase">{g}</p>
+          <div className="grid gap-1.5">
+            {TRIGGERS.filter((x) => x.group === g).map((x) => (
+              <button
+                key={x.type}
+                type="button"
+                onClick={() => {
+                  if (x.type !== current) onPick(x.type);
+                  setOpen(false);
+                }}
+                className={`flex items-start gap-3 rounded-2xl p-2.5 text-left ring-2 ${x.type === current ? "bg-[var(--s-brand-soft)] ring-[var(--brand)]" : "ring-[var(--s-border)] hover:ring-[var(--s-border-strong)]"}`}
+              >
+                <span className="text-lg">{x.icon}</span>
+                <span>
+                  <span className="block text-sm font-extrabold">{x.label}</span>
+                  <span className="block text-xs text-[var(--s-muted)]">{x.hint}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** "Only for leads where…": desk, source, stage, temperature, tags, owner, open only. */
+function LeadFilters({ c, set, lookups, schedule }: { c: StepConfig; set: (p: StepConfig) => void; lookups: BuilderLookups; schedule: boolean }) {
+  const openOnly = schedule ? str(c.fOpen) !== "0" : str(c.fOpen) === "1";
+  return (
+    <div className="space-y-3 rounded-2xl bg-[var(--s-bg)] p-4 ring-1 ring-[var(--s-border)]">
+      <div>
+        <p className="text-sm font-extrabold">Only for leads where…</p>
+        <p className="text-xs text-[var(--s-muted)]">Leave empty for every lead. All the filters you set must match.</p>
+      </div>
+      <Dropdown label="Desk" variant="field" value={str(c.fDesk)} onChange={(v) => set({ fDesk: v })} options={[{ value: "", label: "Any desk" }, ...DESKS]} />
+      <div>
+        <span className={labelCls}>Source is any of</span>
+        <Chips options={lookups.sources} value={list(c.fSources)} onChange={(v) => set({ fSources: v })} />
+      </div>
+      <div>
+        <span className={labelCls}>Stage is any of</span>
+        <Chips options={lookups.stages} value={list(c.fStages)} onChange={(v) => set({ fStages: v })} />
+      </div>
+      <Dropdown label="Temperature" variant="field" value={str(c.fTemp)} onChange={(v) => set({ fTemp: v })} options={[{ value: "", label: "Any" }, ...TEMPERATURES, { value: "none", label: "Not set" }]} />
+      {lookups.tags.length > 0 && (
+        <div>
+          <span className={labelCls}>Has any of these tags</span>
+          <Chips options={lookups.tags} value={list(c.fTags)} onChange={(v) => set({ fTags: v })} />
+        </div>
+      )}
+      <Dropdown label="Owner" variant="field" value={str(c.fOwner)} onChange={(v) => set({ fOwner: v })} options={[{ value: "", label: "Anyone (or nobody)" }, { value: "none", label: "No owner yet" }, ...lookups.staff]} searchable />
+      <button type="button" role="switch" aria-checked={openOnly} onClick={() => set({ fOpen: openOnly ? "0" : "1" })} className="flex items-center gap-2 text-sm font-bold">
+        <Switch on={openOnly} small />
+        Open leads only (not won or lost)
+      </button>
     </div>
   );
 }
@@ -969,6 +1154,9 @@ function StepPanel({ step, lookups, onChange, onDelete, onClose }: { step: Step;
           <p className="text-xs text-[var(--s-muted)]">A link to the lead is added at the end.</p>
         </>
       );
+      break;
+    case "offer_listing":
+      body = <p className="text-sm text-[var(--s-muted)]">For listing journeys (e.g. “Approved (live)”): finds every open lead the listing suits and puts it in Matches to approve for them. Skipped in journeys that aren&apos;t about a listing.</p>;
       break;
     case "webhook":
       body = (

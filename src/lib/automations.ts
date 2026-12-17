@@ -3,10 +3,10 @@ import { lookup } from "node:dns/promises";
 import { after } from "next/server";
 import { db, uuid } from "./db";
 import { changeClientStage, logClientActivity } from "./crm";
-import { clientDesk } from "./desks";
+import { clientDesk, clientDeskExpr } from "./desks";
 import { formatPrice } from "./format";
 import { sendMail } from "./mail";
-import { draftMatches } from "./lead-matches";
+import { draftMatches, listingWentLive } from "./lead-matches";
 import { nextAssignee } from "./assign";
 import { stageMap } from "./lead-stages";
 import { mergedStages, stageLabel } from "./lead-stages-shared";
@@ -18,6 +18,7 @@ import {
   findStep,
   flatten,
   isStepType,
+  isLeadTrigger,
   isTriggerType,
   list,
   nextAfter,
@@ -175,8 +176,8 @@ const BATCH = 300;
 const STOP_WORDS = ["STOP", "UNSUBSCRIBE", "STOP PROMOTIONS", "START", "SUBSCRIBE"];
 
 /** How far each event source has been read: timestamps, except stage changes (row id). */
-type Marks = { lead?: string; stage?: number; wa?: string; tag?: string; asg?: string; visit?: string; visitUpd?: string };
-type DateMark = "lead" | "wa" | "tag" | "asg" | "visit" | "visitUpd";
+type Marks = { lead?: string; stage?: number; wa?: string; tag?: string; asg?: string; visit?: string; visitUpd?: string; enq?: string; optout?: string; bcr?: string; waf?: string; lst?: string; deal?: string };
+type DateMark = "lead" | "wa" | "tag" | "asg" | "visit" | "visitUpd" | "enq" | "optout" | "bcr" | "waf" | "lst" | "deal";
 /** Triggers read from a table in order (the others are checked per automation: quiet, follow-up). */
 const SCANNED: { type: TriggerType; mark: DateMark | "stage" }[] = [
   { type: "lead_created", mark: "lead" },
@@ -186,7 +187,15 @@ const SCANNED: { type: TriggerType; mark: DateMark | "stage" }[] = [
   { type: "lead_assigned", mark: "asg" },
   { type: "visit_booked", mark: "visit" },
   { type: "visit_updated", mark: "visitUpd" },
+  { type: "enquiry_received", mark: "enq" },
+  { type: "wa_opted_out", mark: "optout" },
+  { type: "broadcast_replied", mark: "bcr" },
+  { type: "wa_failed", mark: "waf" },
+  { type: "listing_event", mark: "lst" },
+  { type: "deal_event", mark: "deal" },
 ];
+/** Checked per automation each pass (their own hours / days). */
+const TIMED: TriggerType[] = ["lead_quiet", "follow_up_due", "visit_upcoming", "reminder_overdue", "listing_expiring", "schedule"];
 
 type Event = { key: string; at: string; clientId: string | null; phone: string | null; data: Record<string, string> };
 
@@ -215,6 +224,9 @@ function matches(a: Automation, e: Event): boolean {
     case "whatsapp_received": {
       const text = (e.data.body ?? "").trim().toLowerCase();
       if (STOP_WORDS.includes(text.toUpperCase())) return false;
+      const kind = str(c.kind) || "any";
+      if (kind !== "any" && (kind === "media" ? !["image", "video", "audio", "document"].includes(e.data.kind) : kind === "button" ? !["button", "interactive"].includes(e.data.kind) : e.data.kind !== kind)) return false;
+      if (str(c.first) === "1" && e.data.first !== "1") return false;
       const kw = str(c.keyword).trim().toLowerCase();
       const mode = str(c.match) || "any";
       if (mode === "any" || !kw) return true;
@@ -231,7 +243,25 @@ function matches(a: Automation, e: Event): boolean {
     case "lead_quiet":
       return !str(c.stage) || str(c.stage) === e.data.stage;
     case "follow_up_due":
+    case "visit_upcoming":
+    case "reminder_overdue":
+    case "schedule":
+    case "wa_opted_out":
+    case "wa_failed":
       return true;
+    case "enquiry_received":
+      return !str(c.listingType) || str(c.listingType) === e.data.listing_type;
+    case "broadcast_replied":
+      return !str(c.broadcast) || str(c.broadcast) === e.data.broadcast_id;
+    case "listing_event":
+    case "listing_expiring": {
+      if (a.trigger.type === "listing_event" && !list(c.events).includes(e.data.event)) return false;
+      if (str(c.listingType) && str(c.listingType) !== e.data.listing_type) return false;
+      const area = str(c.locality).trim().toLowerCase();
+      return !area || (e.data.locality ?? "").toLowerCase().includes(area);
+    }
+    case "deal_event":
+      return list(c.events).includes(e.data.event) && (!str(c.dealType) || str(c.dealType) === e.data.deal_type);
   }
 }
 
@@ -256,14 +286,16 @@ async function eventsFor(type: TriggerType, marks: Marks): Promise<Event[]> {
       return rows.map((r) => ({ key: `stage:${r.id}`, at: r.changed_at, clientId: r.client_id, phone: r.phone, data: { from: r.from_stage ?? "", to: r.to_stage } }));
     }
     case "whatsapp_received": {
-      const rows = await db.all<{ id: string; phone: string; body: string | null; created_at: string; client_id: string | null }>(
-        `SELECT m.id, m.phone, m.body, m.created_at, COALESCE(w.client_id, (SELECT c.id FROM clients c WHERE c.phone = m.phone AND c.deleted_at IS NULL LIMIT 1)) AS client_id
+      const rows = await db.all<{ id: string; phone: string; body: string | null; kind: string; first: number; created_at: string; client_id: string | null }>(
+        `SELECT m.id, m.phone, m.body, m.kind, m.created_at,
+                NOT EXISTS (SELECT 1 FROM wa_chat_messages e WHERE e.phone = m.phone AND e.direction = 'in' AND e.created_at < m.created_at) AS first,
+                COALESCE(w.client_id, (SELECT c.id FROM clients c WHERE c.phone = m.phone AND c.deleted_at IS NULL LIMIT 1)) AS client_id
            FROM wa_chat_messages m LEFT JOIN wa_conversations w ON w.phone = m.phone
           WHERE m.direction = 'in' AND m.created_at >= ? ORDER BY m.created_at LIMIT ?`,
         [since(marks.wa!), BATCH],
       );
       if (rows.length) marks.wa = iso(rows[rows.length - 1].created_at);
-      return rows.map((r) => ({ key: `wa:${r.id}`, at: r.created_at, clientId: r.client_id, phone: r.phone, data: { body: r.body ?? "" } }));
+      return rows.map((r) => ({ key: `wa:${r.id}`, at: r.created_at, clientId: r.client_id, phone: r.phone, data: { body: r.body ?? "", kind: r.kind, first: Number(r.first) ? "1" : "0" } }));
     }
     case "tag_added": {
       const rows = await db.all<{ client_id: string; tag_id: number; created_at: string; phone: string }>(
@@ -302,10 +334,87 @@ async function eventsFor(type: TriggerType, marks: Marks): Promise<Event[]> {
       if (rows.length) marks.visitUpd = iso(rows[rows.length - 1].updated_at);
       return rows.map((r) => ({ key: `visitupd:${r.id}:${r.status}`, at: r.updated_at, clientId: r.client_id, phone: r.phone, data: { status: r.status } }));
     }
-    case "lead_quiet":
-    case "follow_up_due":
+    case "enquiry_received": {
+      const rows = await db.all<{ id: string; client_id: string; created_at: string; phone: string; property_id: string | null; listing_type: string | null }>(
+        `SELECT a.id, a.client_id, a.created_at, c.phone, a.property_id, p.listing_type FROM client_activities a JOIN clients c ON c.id = a.client_id
+           LEFT JOIN properties p ON p.id = a.property_id
+          WHERE a.type = 'enquiry' AND a.created_at >= ? AND c.deleted_at IS NULL ORDER BY a.created_at LIMIT ?`,
+        [since(marks.enq!), BATCH],
+      );
+      if (rows.length) marks.enq = iso(rows[rows.length - 1].created_at);
+      return rows.map((r) => ({ key: `enq:${r.id}`, at: r.created_at, clientId: r.client_id, phone: r.phone, data: { property_id: r.property_id ?? "", listing_type: r.listing_type ?? "" } }));
+    }
+    case "wa_opted_out": {
+      const rows = await db.all<{ phone: string; created_at: string; client_id: string | null }>(
+        `SELECT o.phone, o.created_at, (SELECT c.id FROM clients c WHERE c.phone = o.phone AND c.deleted_at IS NULL LIMIT 1) AS client_id
+           FROM wa_optouts o WHERE o.created_at >= ? ORDER BY o.created_at LIMIT ?`,
+        [since(marks.optout!), BATCH],
+      );
+      if (rows.length) marks.optout = iso(rows[rows.length - 1].created_at);
+      return rows.map((r) => ({ key: `optout:${r.phone}:${new Date(r.created_at).getTime()}`, at: r.created_at, clientId: r.client_id, phone: r.phone, data: {} }));
+    }
+    case "broadcast_replied": {
+      const rows = await db.all<{ broadcast_id: string; phone: string; replied_at: string; client_id: string | null }>(
+        `SELECT r.broadcast_id, r.phone, r.replied_at, (SELECT c.id FROM clients c WHERE c.phone = r.phone AND c.deleted_at IS NULL LIMIT 1) AS client_id
+           FROM broadcast_recipients r WHERE r.replied_at >= ? ORDER BY r.replied_at LIMIT ?`,
+        [since(marks.bcr!), BATCH],
+      );
+      if (rows.length) marks.bcr = iso(rows[rows.length - 1].replied_at);
+      return rows.map((r) => ({ key: `bcr:${r.broadcast_id}:${r.phone}`, at: r.replied_at, clientId: r.client_id, phone: r.phone, data: { broadcast_id: r.broadcast_id } }));
+    }
+    case "wa_failed": {
+      const rows = await db.all<{ id: string; phone: string; updated_at: string; error: string | null; client_id: string | null }>(
+        `SELECT m.id, m.phone, m.updated_at, m.error, (SELECT c.id FROM clients c WHERE c.phone = m.phone AND c.deleted_at IS NULL LIMIT 1) AS client_id
+           FROM wa_chat_messages m WHERE m.direction = 'out' AND m.status = 'failed' AND m.updated_at >= ? ORDER BY m.updated_at LIMIT ?`,
+        [since(marks.waf!), BATCH],
+      );
+      if (rows.length) marks.waf = iso(rows[rows.length - 1].updated_at);
+      return rows.map((r) => ({ key: `waf:${r.id}`, at: r.updated_at, clientId: r.client_id, phone: r.phone, data: { error: (r.error ?? "").slice(0, 200) } }));
+    }
+    case "listing_event": {
+      // The listing's history (activity_log): every status change, change request, enquiry and audit.
+      const rows = await db.all<{ id: string; entity_id: string; action: string; created_at: string } & OwnerRow>(
+        `SELECT l.id, l.entity_id, l.action, l.created_at, ${OWNER_COLS}
+           FROM activity_log l JOIN properties p ON p.id = l.entity_id LEFT JOIN users o ON o.id = p.owner_id
+          WHERE l.entity_type = 'property' AND l.created_at >= ? ORDER BY l.created_at LIMIT ?`,
+        [since(marks.lst!), BATCH],
+      );
+      if (rows.length) marks.lst = iso(rows[rows.length - 1].created_at);
+      const out: Event[] = [];
+      for (const r of rows) out.push({ ...(await ownerEvent(r, `lst:${r.id}`, r.created_at)), data: { ...ownerData(r), event: r.action.split(":")[0], change: r.action.split(":")[1] ?? "" } });
+      return out;
+    }
+    case "deal_event": {
+      const mark = since(marks.deal!);
+      const rows = await db.all<{ id: string; client_id: string | null; phone: string | null; deal_type: string; status: string; fee_status: string; created_at: string; updated_at: string }>(
+        `SELECT d.id, d.client_id, c.phone, d.deal_type, d.status, d.fee_status, d.created_at, d.updated_at
+           FROM deals d LEFT JOIN clients c ON c.id = d.client_id
+          WHERE d.updated_at >= ? ORDER BY d.updated_at LIMIT ?`,
+        [mark, BATCH],
+      );
+      if (rows.length) marks.deal = iso(rows[rows.length - 1].updated_at);
+      const out: Event[] = [];
+      for (const r of rows) {
+        const base = { clientId: r.client_id, phone: r.phone };
+        const data = { deal_id: r.id, deal_type: r.deal_type };
+        if (new Date(r.created_at) >= mark) out.push({ ...base, key: `deal:${r.id}:created`, at: r.created_at, data: { ...data, event: "created" } });
+        if (r.status === "closed" || r.status === "cancelled") out.push({ ...base, key: `deal:${r.id}:${r.status}`, at: r.updated_at, data: { ...data, event: r.status } });
+        if (r.fee_status === "paid") out.push({ ...base, key: `deal:${r.id}:paid`, at: r.updated_at, data: { ...data, event: "paid" } });
+      }
+      return out;
+    }
+    default:
       return [];
   }
+}
+
+// Listing journeys run for the owner: their phone, and their lead record if they have one.
+type OwnerRow = { property_id: string; listing_type: string; locality: string; owner_phone: string | null; owner_name: string | null };
+const OWNER_COLS = "p.id AS property_id, p.listing_type, p.locality, o.phone AS owner_phone, o.name AS owner_name";
+const ownerData = (r: OwnerRow) => ({ property_id: r.property_id, listing_type: r.listing_type, locality: r.locality, name: r.owner_name ?? "" });
+async function ownerEvent(r: OwnerRow, key: string, at: string): Promise<Omit<Event, "data">> {
+  const client = r.owner_phone ? await db.one<{ id: string }>("SELECT id FROM clients WHERE phone = ? AND deleted_at IS NULL LIMIT 1", [r.owner_phone]) : null;
+  return { key, at, clientId: client?.id ?? null, phone: r.owner_phone };
 }
 
 const DAY_MS = 86_400_000;
@@ -338,7 +447,120 @@ async function timedEvents(a: Automation, now: Date): Promise<Event[]> {
     );
     return rows.map((r) => ({ key: `fu:${r.id}:${new Date(r.next_follow_up).getTime()}`, at: r.next_follow_up, clientId: r.id, phone: r.phone, data: {} }));
   }
+  if (a.trigger.type === "visit_upcoming") {
+    const hours = Math.min(168, Math.max(1, Number(str(a.trigger.config.hours)) || 24));
+    const rows = await db.all<{ id: string; client_id: string; phone: string; scheduled_at: string; property_id: string | null }>(
+      `SELECT v.id, v.client_id, c.phone, v.scheduled_at, v.property_id FROM lead_visits v JOIN clients c ON c.id = v.client_id
+        WHERE v.status IN ('requested', 'confirmed') AND c.deleted_at IS NULL AND v.scheduled_at > ? AND v.scheduled_at <= ? AND v.scheduled_at >= ?
+        ORDER BY v.scheduled_at LIMIT ?`,
+      [now, new Date(now.getTime() + hours * 3_600_000), new Date(from.getTime() + hours * 3_600_000), BATCH],
+    );
+    return rows.map((r) => {
+      const t = new Date(r.scheduled_at).getTime();
+      return { key: `vup:${r.id}:${t}:${hours}`, at: new Date(Math.max(t - hours * 3_600_000, from.getTime())).toISOString(), clientId: r.client_id, phone: r.phone, data: { visit_id: r.id, property_id: r.property_id ?? "" } };
+    });
+  }
+  if (a.trigger.type === "reminder_overdue") {
+    const hours = Math.min(720, Math.max(1, Number(str(a.trigger.config.hours)) || 2));
+    const rows = await db.all<{ id: string; client_id: string; phone: string; remind_at: string; message: string; user_id: string | null }>(
+      `SELECT r.id, r.client_id, c.phone, r.remind_at, r.message, r.user_id FROM lead_reminders r JOIN clients c ON c.id = r.client_id
+        WHERE r.done_at IS NULL AND c.deleted_at IS NULL AND r.remind_at <= ? AND r.remind_at >= ? ORDER BY r.remind_at LIMIT ?`,
+      [new Date(now.getTime() - hours * 3_600_000), new Date(from.getTime() - hours * 3_600_000), BATCH],
+    );
+    return rows.map((r) => ({
+      key: `rem:${r.id}:${new Date(r.remind_at).getTime()}:${hours}`,
+      at: new Date(new Date(r.remind_at).getTime() + hours * 3_600_000).toISOString(),
+      clientId: r.client_id,
+      phone: r.phone,
+      data: { reminder: r.message.slice(0, 200), reminder_user: r.user_id ?? "" },
+    }));
+  }
+  if (a.trigger.type === "listing_expiring") {
+    const days = Math.min(60, Math.max(1, Number(str(a.trigger.config.days)) || 7));
+    const rows = await db.all<{ id: string; expires_at: string } & OwnerRow>(
+      `SELECT p.id, p.expires_at, ${OWNER_COLS} FROM properties p LEFT JOIN users o ON o.id = p.owner_id
+        WHERE p.status = 'approved' AND p.expires_at > ? AND p.expires_at <= ? AND p.expires_at >= ? ORDER BY p.expires_at LIMIT ?`,
+      [now, new Date(now.getTime() + days * DAY_MS), new Date(from.getTime() + days * DAY_MS), BATCH],
+    );
+    const out: Event[] = [];
+    for (const r of rows) {
+      const t = new Date(r.expires_at).getTime();
+      out.push({ ...(await ownerEvent(r, `exp:${r.id}:${t}:${days}`, new Date(Math.max(t - days * DAY_MS, from.getTime())).toISOString())), data: ownerData(r) });
+    }
+    return out;
+  }
+  if (a.trigger.type === "schedule") return scheduledEvents(a, now);
   return [];
+}
+
+const IST_MS = 5.5 * 3_600_000;
+
+/**
+ * "On a schedule": on the ticked weekdays at the time (India time), once per day, for every
+ * lead the filters allow (open leads only unless the filter says otherwise; at most 500).
+ */
+async function scheduledEvents(a: Automation, now: Date): Promise<Event[]> {
+  const c = a.trigger.config;
+  const ist = new Date(now.getTime() + IST_MS);
+  const day = ist.toISOString().slice(0, 10);
+  if (!list(c.days).includes(String(ist.getUTCDay()))) return [];
+  const [h, m] = str(c.time).split(":").map(Number);
+  const due = Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate(), h || 0, m || 0) - IST_MS;
+  if (now.getTime() < due || due < new Date(a.enabled_at ?? now).getTime()) return [];
+  // Today's batch already started?
+  if (await db.one("SELECT 1 AS x FROM automation_runs WHERE automation_id = ? AND event_key LIKE ? LIMIT 1", [a.id, `sch:${day}:%`])) return [];
+  const f = leadFilterSql(c);
+  const rows = await db.all<{ id: string; phone: string }>(`SELECT c.id, c.phone FROM clients c WHERE c.deleted_at IS NULL AND ${f.sql} ORDER BY c.created_at DESC LIMIT 500`, f.values);
+  const at = new Date(due).toISOString();
+  return rows.map((r) => ({ key: `sch:${day}:${r.id}`, at, clientId: r.id, phone: r.phone, data: {} }));
+}
+
+/** The "Only for leads where…" filters as SQL on clients c. */
+function leadFilterSql(c: StepConfig): { sql: string; values: unknown[] } {
+  const parts: string[] = [];
+  const values: unknown[] = [];
+  if (str(c.fOpen) !== "0") parts.push("c.status NOT IN ('won', 'lost')");
+  if (str(c.fDesk)) {
+    parts.push(`(${clientDeskExpr("c")}) = ?`);
+    values.push(str(c.fDesk));
+  }
+  for (const [key, col] of [
+    ["fSources", "c.source"],
+    ["fStages", "c.status"],
+  ] as const) {
+    const v = list(c[key]);
+    if (v.length) {
+      parts.push(`${col} IN (?)`);
+      values.push(v);
+    }
+  }
+  if (str(c.fTemp)) {
+    parts.push(str(c.fTemp) === "none" ? "c.temperature IS NULL" : "c.temperature = ?");
+    if (str(c.fTemp) !== "none") values.push(str(c.fTemp));
+  }
+  const tags = list(c.fTags).map(Number).filter((n) => n > 0);
+  if (tags.length) {
+    parts.push("EXISTS (SELECT 1 FROM client_tags ct WHERE ct.client_id = c.id AND ct.tag_id IN (?))");
+    values.push(tags);
+  }
+  if (str(c.fOwner) === "none") parts.push("c.assigned_to IS NULL");
+  else if (str(c.fOwner)) {
+    parts.push("c.assigned_to = ?");
+    values.push(str(c.fOwner));
+  }
+  return { sql: parts.length ? parts.join(" AND ") : "1 = 1", values };
+}
+
+const FILTER_KEYS = ["fOpen", "fDesk", "fSources", "fStages", "fTemp", "fTags", "fOwner"];
+
+/** Does the lead pass the automation's "Only for leads where…" filters? (No filters = yes.) */
+async function passesLeadFilters(a: Automation, clientId: string | null) {
+  const c = a.trigger.config;
+  const used = FILTER_KEYS.some((k) => (k === "fOpen" ? str(c.fOpen) === "1" : list(c[k]).length > 0));
+  if (!used) return true;
+  if (!clientId) return false;
+  const f = leadFilterSql(str(c.fOpen) === "1" ? c : { ...c, fOpen: "0" });
+  return Boolean(await db.one(`SELECT 1 AS x FROM clients c WHERE c.id = ? AND c.deleted_at IS NULL AND ${f.sql}`, [clientId, ...f.values]));
 }
 
 /** Wakes journeys waiting for a reply from numbers that just wrote. */
@@ -375,6 +597,16 @@ function startText(t: TriggerType, e: Event) {
   if (t === "visit_updated") return `Site visit ${e.data.status === "no_show" ? "no-show" : e.data.status}`;
   if (t === "lead_quiet") return `No contact for ${e.data.days} days`;
   if (t === "follow_up_due") return "Follow-up date reached";
+  if (t === "reminder_overdue") return `Reminder overdue: ${e.data.reminder ?? ""}`;
+  if (t === "enquiry_received") return "Enquiry on a property";
+  if (t === "schedule") return "Scheduled run";
+  if (t === "wa_opted_out") return "Opted out of WhatsApp";
+  if (t === "broadcast_replied") return "Replied to a broadcast";
+  if (t === "wa_failed") return `WhatsApp message failed: ${e.data.error ?? ""}`;
+  if (t === "visit_upcoming") return "Site visit coming up";
+  if (t === "listing_event") return `Listing: ${e.data.event.replace(/_/g, " ")}${e.data.change ? ` (${e.data.change})` : ""}`;
+  if (t === "listing_expiring") return "Listing about to expire";
+  if (t === "deal_event") return `Deal ${e.data.event}`;
   return `New lead (${e.data.source || "unknown source"})`;
 }
 
@@ -415,6 +647,8 @@ async function pass() {
   const waBefore = marks.wa;
   const start = async (a: Automation, e: Event) => {
     if (!a.enabled_at || new Date(e.at) < new Date(a.enabled_at) || !matches(a, e)) return;
+    // The "Only for leads where…" filters (schedule runs already applied them).
+    if (isLeadTrigger(a.trigger.type) && a.trigger.type !== "schedule" && !(await passesLeadFilters(a, e.clientId))) return;
     await startRun(a, e).catch((err) => console.error(`[automations] start ${a.id} failed`, err));
   };
 
@@ -429,7 +663,7 @@ async function pass() {
     for (const e of events) for (const a of automations) if (a.trigger.type === type) await start(a, e);
   }
   for (const a of automations) {
-    if (a.trigger.type !== "lead_quiet" && a.trigger.type !== "follow_up_due") continue;
+    if (!TIMED.includes(a.trigger.type)) continue;
     for (const e of await timedEvents(a, now)) await start(a, e);
   }
   await wakeOnReplies({ wa: waBefore });
@@ -471,20 +705,32 @@ async function loadLead(clientId: string | null, phone: string | null): Promise<
   );
 }
 
-async function fill(text: string, lead: Lead | null, phone: string | null) {
+async function fill(text: string, lead: Lead | null, phone: string | null, ctx: Record<string, string> = {}) {
   const stages = lead ? mergedStages(await stageMap()) : [];
-  const first = (lead?.name ?? "").trim().split(/\s+/)[0] ?? "";
+  const who = lead?.name ?? (ctx.name || null);
+  const first = (who ?? "").trim().split(/\s+/)[0] ?? "";
+  const propertyId = ctx.property_id || lead?.property_id || null;
+  const p = propertyId && /\{(property|property_ref|property_link|price)\}/.test(text)
+    ? await db.one<{ title: string; reference_no: string; price: number; listing_type: "sale" | "rent" }>("SELECT title, reference_no, price, listing_type FROM properties WHERE id = ?", [propertyId])
+    : null;
+  const visit = ctx.visit_id && text.includes("{visit_time}") ? await db.one<{ scheduled_at: string }>("SELECT scheduled_at FROM lead_visits WHERE id = ?", [ctx.visit_id]) : null;
+  const deal = ctx.deal_id && text.includes("{deal_value}") ? await db.one<{ deal_value: number; deal_type: "sale" | "rent" }>("SELECT deal_value, deal_type FROM deals WHERE id = ?", [ctx.deal_id]) : null;
   const budget = lead?.budget_max ? formatPrice(Number(lead.budget_max), lead.listing_type ?? undefined) : lead?.budget_min ? formatPrice(Number(lead.budget_min), lead.listing_type ?? undefined) : "";
   const values: Record<string, string> = {
     first_name: first || "there",
-    name: lead?.name ?? "there",
+    name: who ?? "there",
     phone: lead?.phone ?? phone ?? "",
     agent_name: lead?.owner_name ?? "our team",
     agent_phone: lead?.owner_phone ? `+${lead.owner_phone}` : "",
     stage: lead ? stageLabel(stages, lead.status) : "",
     locality: lead?.localities ?? "",
     budget,
-    property: lead?.property_title ?? "",
+    property: p?.title ?? lead?.property_title ?? "",
+    property_ref: p?.reference_no ?? "",
+    property_link: p ? `${await siteUrl()}/properties/${p.reference_no}` : "",
+    price: p ? formatPrice(Number(p.price), p.listing_type) : "",
+    visit_time: visit ? new Date(visit.scheduled_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "",
+    deal_value: deal ? formatPrice(Number(deal.deal_value), deal.deal_type) : "",
   };
   return text.replace(/\{(\w+)\}/g, (m, k: string) => (k in values ? values[k] : m));
 }
@@ -494,6 +740,8 @@ async function runStep(a: Automation, run: RunRow, step: Step, log: RunLogEntry[
   const label = stepMeta(step.type).label;
   const lead = await loadLead(run.client_id, run.phone);
   const phone = lead?.phone ?? run.phone;
+  const ctx = json<Record<string, string>>(run.context, {});
+  const f = (text: string) => fill(text, lead, phone, ctx);
   const ok = (text: string) => log.push(entry(step, label, true, text));
   const fail = (text: string) => log.push(entry(step, label, false, text));
   const by = `automation “${a.name}”`;
@@ -513,8 +761,8 @@ async function runStep(a: Automation, run: RunRow, step: Step, log: RunLogEntry[
   switch (step.type) {
     case "send_template": {
       if (!phone) return skip("Skipped: no phone number.");
-      const body = await Promise.all(list(c.body).map((v) => fill(v, lead, phone)));
-      const header = await Promise.all(list(c.header).map((v) => fill(v, lead, phone)));
+      const body = await Promise.all(list(c.body).map((v) => f(v)));
+      const header = await Promise.all(list(c.header).map((v) => f(v)));
       const mediaType = str(c.mediaType);
       const media = ["image", "video", "document"].includes(mediaType) && str(c.mediaLink) ? { type: mediaType as "image" | "video" | "document", link: str(c.mediaLink) } : null;
       const preview = (str(c.bodyText) || `Template ${str(c.name)}`).replace(/\{\{(\d+)\}\}/g, (m, n: string) => body[Number(n) - 1] ?? m);
@@ -525,7 +773,7 @@ async function runStep(a: Automation, run: RunRow, step: Step, log: RunLogEntry[
     }
     case "send_text": {
       if (!phone) return skip("Skipped: no phone number.");
-      const r = await sendChatText(phone, await fill(str(c.text), lead, phone), null, "auto");
+      const r = await sendChatText(phone, await f(str(c.text)), null, "auto");
       if (r.ok) ok("Message sent.");
       else fail(`Not sent: ${r.error}`);
       return { next: "continue" };
@@ -616,7 +864,7 @@ async function runStep(a: Automation, run: RunRow, step: Step, log: RunLogEntry[
         client_id: lead.id,
         user_id: userId ?? null,
         remind_at: new Date(Date.now() + hours * 3_600_000),
-        message: (await fill(str(c.message), lead, phone)).slice(0, 500),
+        message: (await f(str(c.message))).slice(0, 500),
         created_by: null,
       });
       ok(userId ? `Reminder set${hours ? ` for ${hours} h from now` : ""}.` : "Reminder set (the lead has no owner, so nobody in particular).");
@@ -624,7 +872,7 @@ async function runStep(a: Automation, run: RunRow, step: Step, log: RunLogEntry[
     }
     case "note": {
       if (!needLead() || !lead) return { next: "continue" };
-      await logClientActivity({ clientId: lead.id, type: "note", body: `${await fill(str(c.text), lead, phone)}\n(${by})` });
+      await logClientActivity({ clientId: lead.id, type: "note", body: `${await f(str(c.text))}\n(${by})` });
       ok("Note added.");
       return { next: "continue" };
     }
@@ -657,8 +905,8 @@ async function runStep(a: Automation, run: RunRow, step: Step, log: RunLogEntry[
     case "send_email": {
       if (!needLead() || !lead) return { next: "continue" };
       if (!lead.email) return done("Skipped: the lead has no email address.");
-      const subject = (await fill(str(c.subject), lead, phone)).slice(0, 200);
-      const text = await fill(str(c.text), lead, phone);
+      const subject = (await f(str(c.subject))).slice(0, 200);
+      const text = await f(str(c.text));
       await sendMail({ to: lead.email, subject, text, html: htmlOf(text) });
       return done(`Emailed ${lead.email}.`);
     }
@@ -667,11 +915,16 @@ async function runStep(a: Automation, run: RunRow, step: Step, log: RunLogEntry[
       const userId = who === "owner" ? (lead?.assigned_to ?? null) : who;
       const u = userId ? await db.one<{ email: string | null; name: string | null }>("SELECT email, name FROM users WHERE id = ? AND is_active = 1", [userId]) : null;
       if (!u?.email) return skip(who === "owner" ? "Not sent: the lead has no owner with an email address." : "Not sent: that person has no email address.");
-      const subject = (await fill(str(c.subject), lead, phone)).slice(0, 200);
+      const subject = (await f(str(c.subject))).slice(0, 200);
       const link = lead ? `\n\nOpen the lead: ${await siteUrl()}/admin/clients/${lead.id}` : "";
-      const text = `${await fill(str(c.text), lead, phone)}${link}\n\n(${by})`;
+      const text = `${await f(str(c.text))}${link}\n\n(${by})`;
       await sendMail({ to: u.email, subject, text, html: htmlOf(text) });
       return done(`Emailed ${u.name ?? u.email}.`);
+    }
+    case "offer_listing": {
+      if (!ctx.property_id) return skip("Skipped: this journey isn't about a listing.");
+      const n = await listingWentLive(ctx.property_id);
+      return done(n ? `Prepared for ${n} matching lead${n === 1 ? "" : "s"} (Matches to approve).` : "No open leads suit it right now (or match drafts are off).");
     }
     case "webhook": {
       const url = str(c.url).trim();
@@ -684,6 +937,7 @@ async function runStep(a: Automation, run: RunRow, step: Step, log: RunLogEntry[
         automation: a.name,
         sent_at: new Date().toISOString(),
         trigger: a.trigger.type,
+        context: ctx,
         lead: lead
           ? {
               id: lead.id,

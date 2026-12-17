@@ -8,6 +8,7 @@ import { mergedStages } from "@/lib/lead-stages-shared";
 import { allSources } from "@/lib/lead-sources";
 import { allTags } from "@/lib/lead-tags";
 import { staffOptions } from "@/lib/crm";
+import { db } from "@/lib/db";
 import { Builder, type BuilderLookups } from "./Builder";
 
 export const metadata: Metadata = { title: "Automation" };
@@ -32,11 +33,18 @@ export default async function AutomationPage({ params, searchParams }: { params:
     initial = { id: a.id, name: a.name, description: a.description ?? "", trigger: a.trigger, steps: a.stepList, oncePerLead: a.once_per_lead, enabled: a.enabled };
   }
 
-  const [stages, sources, tags, staff] = await Promise.all([stageMap(), allSources(), allTags(), staffOptions()]);
+  const [stages, sources, tags, staff, broadcasts] = await Promise.all([
+    stageMap(),
+    allSources(),
+    allTags(),
+    staffOptions(),
+    db.all<{ id: string; name: string }>("SELECT id, name FROM broadcasts ORDER BY created_at DESC LIMIT 60"),
+  ]);
   const lookups: BuilderLookups = {
     stages: mergedStages(stages).map((s) => ({ value: s.key, label: s.label, color: s.color })),
     sources: sources.map((s) => ({ value: s.key, label: s.label })),
     tags: tags.filter((t) => t.isActive).map((t) => ({ value: String(t.id), label: t.label, color: t.color })),
+    broadcasts: broadcasts.map((b) => ({ value: b.id, label: b.name })),
     staff: staff.filter((u) => u.agent_type !== "broker").map((u) => ({ value: u.id, label: `${u.name ?? u.email ?? "Unnamed"}${u.role === "admin" ? " (admin)" : ""}` })),
   };
 
