@@ -136,14 +136,9 @@ function sectionsFor({ role, isPartner, desk, perms }: NavContext, counts: Count
     ];
     return sections.map((s) => ({ ...s, items: s.items.filter(allowed) })).filter((s) => s.items.length);
   }
-  // Admins: Sale leads and Rent leads are separate pages (the Leads page with ?desk=).
-  // The switch picks the side: Sale shows Sale leads, Rent shows Rent leads, All shows both.
-  const saleLeads: Item = { href: "/admin/clients?desk=sale", label: "Sale leads", icon: "clients", count: counts.saleLeads, tone: "bad" };
-  const rentLeads: Item = { href: "/admin/clients?desk=rent", label: "Rent leads", icon: "clients", count: counts.rentLeads, tone: "bad" };
-  // No separate "All leads" item: the switch's All shows both (the Leads page with no desk).
-  const adminLeads: Item[] = leads.flatMap((it) =>
-    it.href === "/admin/clients" ? (tab === "sale" ? [saleLeads] : tab === "rent" ? [rentLeads] : [saleLeads, rentLeads]) : [it],
-  );
+  // Admins: one Leads item. The Sale / Rent / All switch at the top picks which leads it
+  // shows (and which count the badge carries).
+  const adminLeads: Item[] = leads.map((it) => (it.href === "/admin/clients" ? { ...it, count: forTab(counts.saleLeads, counts.rentLeads) } : it));
   return [
     { items: [{ href: "/admin", label: "Dashboard", icon: "dashboard" }] },
     {
