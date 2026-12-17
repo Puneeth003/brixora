@@ -1,5 +1,6 @@
 "use server";
 
+import { createInviteToken } from "@/lib/staff-invite";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -409,7 +410,8 @@ async function sendInvite(userId: string): Promise<InviteResult> {
   );
   // Staff sign in with email + password, so without an email there's nothing to invite to.
   if (!u?.email) return { ok: false, status: "failed", message: "This user has no email address, so they can't sign in and no invite was sent." };
-  const link = `${site.url}/admin/join?email=${encodeURIComponent(u.email)}`;
+  // One-time link: works once, for INVITE_MINUTES; a new invite retires the old one.
+  const link = `${site.url}/admin/join?t=${await createInviteToken(userId)}`;
   const done: string[] = [];
   const failed: string[] = [];
   /** Channels that were skipped for a known reason; not a failure of this invite. */

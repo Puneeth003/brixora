@@ -178,13 +178,13 @@ export async function welcomeEmail({ name, email, link }: { name: string | null;
   const hi = name || "there";
   return {
     subject: `Your ${site.name} account is ready`,
-    text: `Hi ${hi},\n\nAn account has been created for you on ${site.name} (${email}).\nSet your password here: ${link}\n\n— ${site.name}`,
+    text: `Hi ${hi},\n\nAn account has been created for you on ${site.name} (${email}).\nSet your password here: ${link}\nThis link works once and expires 10 minutes after it was sent.\n\n— ${site.name}`,
     html: layout(
       site,
       `<p style="margin:0 0 12px">Hi <strong>${esc(hi)}</strong>,</p>
 <p style="margin:0 0 20px">An account has been created for you on ${esc(site.name)} (<strong>${esc(email)}</strong>). Choose your password to sign in.</p>
 <p style="margin:0 0 20px"><a href="${esc(link)}" style="display:inline-block;background:#2f7d5f;color:#ffffff;text-decoration:none;font-weight:600;padding:11px 20px;border-radius:9px">Set my password</a></p>
-<p style="margin:0;color:#71717a;font-size:13px">You'll get a 6-digit code by email to confirm it's you.</p>`,
+<p style="margin:0;color:#71717a;font-size:13px">This link works once and expires 10 minutes after it was sent. If it has expired, ask your administrator to send a new invite.</p>`,
     ),
   };
 }
