@@ -435,6 +435,8 @@ async function sendInvite(userId: string): Promise<InviteResult> {
     } else {
       const wa = await notify(phone, "staff_invite", [u.name?.split(" ")[0] || "there", link]);
       if (!wa.ok) failed.push(`WhatsApp to +${phone}: ${wa.error ?? "not sent"} (see Admin → WhatsApp log)`);
+      // Template not added in Settings → WhatsApp templates (or the number opted out): nothing went out.
+      else if (wa.suppressed) failed.push("WhatsApp: the staff invite template isn't added in Settings → WhatsApp templates, so nothing was sent");
       else if (!live) failed.push("WhatsApp: not set up here, so it was only printed in the dev server terminal");
       else done.push(`WhatsApp to +${phone}`);
     }
