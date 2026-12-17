@@ -364,8 +364,8 @@ export function describe(r: FeedRow, count = 1, fullText = false): Entry {
     if (exists) href = `/admin/properties/${r.target_id}`;
   } else if (entity === "builder" || entity === "project") {
     target ||= savedText("name");
+    // Builders & projects were removed from the admin; old log entries stay, without a link.
     target = target ? `${entity} ${target}` : `a ${entity}`;
-    href = "/admin/builders";
   } else if (entity === "message" && r.kind.startsWith("broadcast_")) {
     verb = BROADCAST_VERBS[r.kind] ?? verb;
     target = savedText("name") ? `broadcast "${savedText("name")}"` : "a broadcast";

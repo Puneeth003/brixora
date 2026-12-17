@@ -23,7 +23,7 @@ import { MarkSoldButton } from "@/components/admin/MarkSoldButton";
 import { DOCUMENT_ROW_SELECT, PropertyDocuments, type DocumentRow } from "@/components/admin/PropertyDocuments";
 import { mapsLink } from "@/lib/geo";
 import { ListingPerformance } from "@/components/perf/ListingPerformance";
-import type { ActivityLog, Builder, ChangeRequest, Profile, Project, Property, PropertyImage, SiteVerification } from "@/lib/types";
+import type { ActivityLog, ChangeRequest, Profile, Property, PropertyImage, SiteVerification } from "@/lib/types";
 import {
   archiveProperty,
   claimForReview,
@@ -77,11 +77,9 @@ export default async function PropertyAdminPage({ params, searchParams }: PagePr
   type VisitRow = Pick<SiteVerification, "id" | "status" | "result" | "scheduled_at" | "assigned_to" | "visited_at" | "notes"> & {
     assignee_name: string | null;
   };
-  const [owner, images, builders, projects, activity, requests, visits, verifier, staff, matchingClients, documents] = await Promise.all([
+  const [owner, images, activity, requests, visits, verifier, staff, matchingClients, documents] = await Promise.all([
     db.one<Profile>("SELECT id, role, name, phone, wa_opt_out, created_at FROM users WHERE id = ?", [p.owner_id]),
     db.all<PropertyImage>("SELECT * FROM property_images WHERE property_id = ? ORDER BY sort_order, created_at", [id]),
-    db.all<Builder>("SELECT * FROM builders ORDER BY name"),
-    db.all<Project>("SELECT * FROM projects ORDER BY name"),
     db.all<ActivityLog>(
       "SELECT * FROM activity_log WHERE entity_type = 'property' AND entity_id = ? ORDER BY created_at DESC LIMIT 100",
       [id],
@@ -255,7 +253,7 @@ export default async function PropertyAdminPage({ params, searchParams }: PagePr
             </div>
           </section>
 
-          <PropertyForm p={p} builders={builders} projects={projects} />
+          <PropertyForm p={p} />
 
           {original && (
             <section className="card overflow-x-auto p-6">

@@ -40,13 +40,6 @@ export const NAV_ICONS: Record<string, React.ReactNode> = {
       <P d="m12 13-4 4 4 4" />
     </Svg>
   ),
-  builders: (
-    <Svg>
-      <P d="M4 21V8l6-4v17" />
-      <P d="M10 21V10l10 4v7" />
-      <P d="M3 21h18" />
-    </Svg>
-  ),
   clients: (
     <Svg>
       <circle cx="9" cy="8" r="3.5" />

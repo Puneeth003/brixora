@@ -4,16 +4,14 @@ import { useActionState, useState } from "react";
 import { savePropertyEdits } from "@/app/admin/actions";
 import { Dropdown } from "@/components/Dropdown";
 import { AMENITIES, FURNISHING, PROPERTY_TYPES } from "@/lib/constants";
-import type { Builder, Project, Property } from "@/lib/types";
+import type { Property } from "@/lib/types";
 import { DatePicker } from "@/components/DatePicker";
 import { AddAmenity } from "@/components/AddAmenity";
 
-export function PropertyForm({ p, builders, projects }: { p: Property; builders: Builder[]; projects: Project[] }) {
+export function PropertyForm({ p }: { p: Property }) {
   const [state, action, pending] = useActionState(savePropertyEdits, null);
-  const [builderId, setBuilderId] = useState(p.builder_id ?? "");
   const [amenityOptions, setAmenityOptions] = useState(() => Array.from(new Set([...AMENITIES, ...p.amenities])));
   const [added, setAdded] = useState<string[]>([]);
-  const builderProjects = projects.filter((pr) => !builderId || pr.builder_id === builderId);
 
   return (
     <form action={action} className="card p-6">
@@ -152,30 +150,8 @@ export function PropertyForm({ p, builders, projects }: { p: Property; builders:
           </div>
         </Group>
 
-        <Group legend="Builder & project">
+        <Group legend="RERA">
           <div className="grid gap-4 sm:grid-cols-3">
-            <F label="Builder">
-              <Dropdown
-                name="builder_id"
-                label="Builder"
-                variant="field"
-                value={builderId}
-                onChange={setBuilderId}
-                searchable={builders.length > 8}
-                options={[{ value: "", label: "—" }, ...builders.map((b) => ({ value: b.id, label: b.name }))]}
-              />
-            </F>
-            <F label="Project">
-              <Dropdown
-                key={builderId}
-                name="project_id"
-                label="Project"
-                variant="field"
-                defaultValue={builderProjects.some((pr) => pr.id === p.project_id) ? (p.project_id ?? "") : ""}
-                searchable={builderProjects.length > 8}
-                options={[{ value: "", label: "—" }, ...builderProjects.map((pr) => ({ value: pr.id, label: pr.name }))]}
-              />
-            </F>
             <F label="RERA no.">
               <input name="rera_no" defaultValue={p.rera_no ?? ""} className="input" />
             </F>

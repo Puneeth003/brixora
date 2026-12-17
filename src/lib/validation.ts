@@ -62,8 +62,6 @@ export const adminPropertySchema = ownerPropertySchema.extend({
   private_address: optionalText(300),
   amenities: z.array(z.string().max(60)).max(40).default([]),
   rera_no: optionalText(60),
-  builder_id: z.preprocess((v) => (v ? v : null), z.string().uuid().nullable()),
-  project_id: z.preprocess((v) => (v ? v : null), z.string().uuid().nullable()),
   internal_notes: optionalText(4000),
 });
 

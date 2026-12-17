@@ -164,28 +164,14 @@ async function Detail({ params }: Pick<PageProps<"/properties/[ref]">, "params">
             </section>
           )}
 
-          {(p.project_name || p.builder_name || p.rera_no || p.project_rera_no) && (
+          {(p.rera_no || p.project_rera_no) && (
             <section className="card p-5">
-              <h2 className="mb-3 font-semibold">Project details</h2>
+              <h2 className="mb-3 font-semibold">RERA</h2>
               <dl className="grid gap-3 text-sm sm:grid-cols-2">
-                {p.project_name && (
-                  <div>
-                    <dt className="text-zinc-500">Project</dt>
-                    <dd className="font-medium">{p.project_name}</dd>
-                  </div>
-                )}
-                {p.builder_name && (
-                  <div>
-                    <dt className="text-zinc-500">Builder</dt>
-                    <dd className="font-medium">{p.builder_name}</dd>
-                  </div>
-                )}
-                {(p.rera_no || p.project_rera_no) && (
-                  <div>
-                    <dt className="text-zinc-500">RERA no.</dt>
-                    <dd className="font-medium">{p.rera_no || p.project_rera_no}</dd>
-                  </div>
-                )}
+                <div>
+                  <dt className="text-zinc-500">RERA no.</dt>
+                  <dd className="font-medium">{p.rera_no || p.project_rera_no}</dd>
+                </div>
               </dl>
             </section>
           )}

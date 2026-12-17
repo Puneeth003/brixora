@@ -123,7 +123,7 @@ export async function savePropertyEdits(_prev: ActionState, formData: FormData):
     await db.update("properties", parsed.data, "id = ?", [id]);
   } catch (e) {
     console.error("[admin] save property failed", e);
-    return { ok: false, error: "Could not save. Check the builder/project selection and try again." };
+    return { ok: false, error: "Could not save. Please try again." };
   }
 
   await logActivity({ entityType: "property", entityId: id, action: "edited", actorType: "admin", actorId: admin.userId, diff: changes });
@@ -638,96 +638,6 @@ export async function rejectChangeRequest(_prev: ActionState, formData: FormData
   });
   await notify(await ownerPhone(p.owner_id), "change_rejected", [p.reference_no, CHANGE_TYPE_LABELS[req.type], reason]);
   return { ok: true, message: "Rejected. Owner notified." };
-}
-
-// ---------------------------------------------------------------------------
-// Builders & projects
-// ---------------------------------------------------------------------------
-
-const opt = (v: FormDataEntryValue | null) => (typeof v === "string" && v.trim() ? v.trim() : null);
-
-export async function saveBuilder(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const admin = await requireAdmin();
-  const id = opt(formData.get("id"));
-  const name = opt(formData.get("name"));
-  if (!name) return { ok: false, error: "Name is required." };
-  const row = {
-    name,
-    rera_no: opt(formData.get("rera_no")),
-    contact_name: opt(formData.get("contact_name")),
-    phone: opt(formData.get("phone")),
-    notes: opt(formData.get("notes")),
-  };
-  const savedId = id ?? uuid();
-  if (id) {
-    if (!(await db.update("builders", row, "id = ?", [id]))) return { ok: false, error: "Builder not found." };
-  } else {
-    await db.insert("builders", { id: savedId, ...row });
-  }
-  await logActivity({ entityType: "builder", entityId: savedId, action: id ? "edited" : "created", actorType: "admin", actorId: admin.userId, diff: row });
-  invalidate();
-  return { ok: true, message: "Saved." };
-}
-
-/** Builders and projects still used by listings can't be deleted: the listings would silently lose them. */
-async function refuseIfLinked(sql: string, values: unknown[], what: string) {
-  const linked = await db.count(sql, values);
-  if (linked) {
-    redirect(`/admin/builders?error=${encodeURIComponent(`${linked} listing${linked === 1 ? " uses" : "s use"} this ${what}. Change those listings first.`)}`);
-  }
-}
-
-export async function deleteBuilder(id: string, formData: FormData) {
-  const admin = await requireAdmin();
-  if (formData.get("confirm") !== "on") return;
-  await refuseIfLinked(
-    "SELECT COUNT(*) FROM properties WHERE builder_id = ? OR project_id IN (SELECT id FROM projects WHERE builder_id = ?)",
-    [id, id],
-    "builder or one of its projects",
-  );
-  // The name goes in the log: the row it would be read from is about to go.
-  const builder = await db.one<{ name: string }>("SELECT name FROM builders WHERE id = ?", [id]);
-  await db.run("DELETE FROM builders WHERE id = ?", [id]);
-  await logActivity({ entityType: "builder", entityId: id, action: "deleted", actorType: "admin", actorId: admin.userId, diff: builder ? { name: builder.name } : null });
-  invalidate();
-}
-
-export async function saveProject(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const admin = await requireAdmin();
-  const id = opt(formData.get("id"));
-  const parsed = z
-    .object({
-      name: z.string().trim().min(2, "Project name is required"),
-      builder_id: z.string().uuid("Choose a builder"),
-      status: z.enum(["upcoming", "under_construction", "ready"]),
-    })
-    .safeParse({ name: formData.get("name"), builder_id: formData.get("builder_id"), status: formData.get("status") });
-  if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
-  const row = { ...parsed.data, locality: opt(formData.get("locality")), rera_no: opt(formData.get("rera_no")) };
-  const savedId = id ?? uuid();
-  try {
-    if (id) {
-      if (!(await db.update("projects", row, "id = ?", [id]))) return { ok: false, error: "Project not found." };
-    } else {
-      await db.insert("projects", { id: savedId, ...row });
-    }
-  } catch (e) {
-    console.error("[admin] save project failed", e);
-    return { ok: false, error: "Save failed. Check the builder still exists." };
-  }
-  await logActivity({ entityType: "project", entityId: savedId, action: id ? "edited" : "created", actorType: "admin", actorId: admin.userId, diff: row });
-  invalidate();
-  return { ok: true, message: "Saved." };
-}
-
-export async function deleteProject(id: string, formData: FormData) {
-  const admin = await requireAdmin();
-  if (formData.get("confirm") !== "on") return;
-  await refuseIfLinked("SELECT COUNT(*) FROM properties WHERE project_id = ?", [id], "project");
-  const project = await db.one<{ name: string }>("SELECT name FROM projects WHERE id = ?", [id]);
-  await db.run("DELETE FROM projects WHERE id = ?", [id]);
-  await logActivity({ entityType: "project", entityId: id, action: "deleted", actorType: "admin", actorId: admin.userId, diff: project ? { name: project.name } : null });
-  invalidate();
 }
 
 // ---------------------------------------------------------------------------
