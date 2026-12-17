@@ -685,7 +685,7 @@ export function NewBroadcast({
     ? (d.upload || d.paste) && !d.clients && !d.members && !d.enquiries
       ? d.paste && !d.upload
         ? "Paste at least one number."
-        : "Upload a file or paste numbers."
+        : "Upload a file."
       : "Choose who should get the broadcast."
     : tooManyRows
       ? `The lists have ${formatNumber(allContacts.length)} numbers. A broadcast can go to at most ${formatNumber(maxRecipients)} people.`
@@ -1082,8 +1082,8 @@ export function NewBroadcast({
 
                 <SourceCard
                   id="src-upload"
-                  title="Upload or paste a list"
-                  description="A CSV or TXT file (up to 2 MB), or numbers pasted from anywhere."
+                  title="Upload a list"
+                  description="A CSV or TXT file (up to 2 MB), with names and other columns for the variables."
                   checked={d.upload}
                   onChange={(on) => update({ upload: on })}
                   icon={<Icon d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2M12 4v12m0-12 4 4m-4-4-4 4" />}
@@ -1093,10 +1093,10 @@ export function NewBroadcast({
                       Your list had more than {formatNumber(DRAFT_MAX_ROWS)} rows, so it wasn&apos;t kept in the draft. Upload it again.
                     </p>
                   )}
-                  {d.fileName ? (
+                  {d.fileName || d.text ? (
                     <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-[var(--s-seg)] px-4 py-3">
                       <Icon d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Zm0 0v5h5" />
-                      <span className="min-w-0 flex-1 truncate text-sm font-bold text-[var(--s-text)]">{d.fileName}</span>
+                      <span className="min-w-0 flex-1 truncate text-sm font-bold text-[var(--s-text)]">{d.fileName ?? "Pasted list"}</span>
                       <button type="button" onClick={() => fileInput.current?.click()} className="btn-secondary px-3 py-1.5 text-xs">
                         Replace
                       </button>
@@ -1130,20 +1130,6 @@ export function NewBroadcast({
                           Choose file…
                         </button>
                         <p className="text-xs text-[var(--s-muted)]">From Excel or Google Sheets: File → Download / Save as → CSV</p>
-                      </div>
-                      <div>
-                        <label htmlFor="src-paste" className="label">
-                          Or paste numbers
-                        </label>
-                        <textarea
-                          id="src-paste"
-                          value={d.text}
-                          onChange={(e) => update({ text: e.target.value, phoneCol: null, nameCol: null, uploadDropped: false })}
-                          rows={6}
-                          spellCheck={false}
-                          placeholder={"9876543210\n9123456789, Priya Sharma\n\nor a CSV with a header row:\nphone,name,locality\n9876543210,Ravi,Whitefield"}
-                          className="input font-mono text-xs"
-                        />
                       </div>
                     </>
                   )}
@@ -1391,7 +1377,7 @@ export function NewBroadcast({
                             d.members && "website members",
                             d.enquiries && `enquiries (${DAY_OPTIONS.find((o) => o.value === d.days)?.label.toLowerCase()})`,
                             d.paste && pasted.phones.length > 0 && `${plural(pasted.phones.length, "pasted number")}`,
-                            d.upload && contacts.length > 0 && (d.fileName ?? "a pasted list"),
+                            d.upload && contacts.length > 0 && (d.fileName ?? "an uploaded list"),
                           ]
                             .filter(Boolean)
                             .join(", ")}
