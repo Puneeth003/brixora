@@ -20,7 +20,8 @@ export async function updateMemberProfile(_prev: ActionState, formData: FormData
   const parsed = z
     .object({
       name: z.string().trim().min(2, "Please enter your name").max(80),
-      email: z.string().trim().toLowerCase().email("Enter a valid email").max(254).nullable(),
+      // Every member account has an email (they can sign in with a code sent there).
+      email: z.string({ error: "Enter your email address" }).trim().toLowerCase().email("Enter a valid email").max(254),
     })
     .safeParse({ name: formData.get("name"), email: String(formData.get("email") ?? "").trim() || null });
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
@@ -28,13 +29,23 @@ export async function updateMemberProfile(_prev: ActionState, formData: FormData
   const altRaw = String(formData.get("alt_phone") ?? "").trim();
   const altPhone = altRaw ? normalizeIndianPhone(altRaw) : null;
   if (altRaw && !altPhone) return { ok: false, error: "Enter a valid 10-digit mobile number for the other number." };
-  if (parsed.data.email) {
-    const taken = await db.one<{ id: string }>("SELECT id FROM users WHERE email = ? AND id <> ?", [parsed.data.email, member.id]);
-    if (taken) return { ok: false, error: "That email is already used by another account." };
+  const taken = await db.one<{ id: string }>("SELECT id FROM users WHERE email = ? AND id <> ?", [parsed.data.email, member.id]);
+  if (taken) return { ok: false, error: "That email is already used by another account." };
+  const me = await db.one<{ email: string | null; phone_verified_at: string | null }>("SELECT email, phone_verified_at FROM users WHERE id = ?", [member.id]);
+  const emailChanged = (me?.email ?? null) !== parsed.data.email;
+  // Signed in by email only: changing it here would sign them out (nothing verified left).
+  if (emailChanged && me?.email && !me.phone_verified_at) {
+    return { ok: false, error: "You signed in with your email, so it can't be changed here. Sign in once with WhatsApp first, or contact us." };
   }
   await db.update(
     "users",
-    { ...parsed.data, work_phone: altPhone, wa_opt_out: formData.get("wa_updates") !== "on" },
+    {
+      ...parsed.data,
+      // A new email is unverified until they sign in with a code sent to it.
+      ...(emailChanged ? { email_verified_at: null } : {}),
+      work_phone: altPhone,
+      wa_opt_out: formData.get("wa_updates") !== "on",
+    },
     "id = ?",
     [member.id],
   );

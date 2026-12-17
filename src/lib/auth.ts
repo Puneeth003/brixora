@@ -31,6 +31,7 @@ type SessionRow = Profile & {
   /** Admins switch two-factor sign-in on or off per staff user (Users → user). */
   mfa_required: boolean | number;
   phone_verified_at: string | null;
+  email_verified_at: string | null;
   is_active: boolean;
   agent_type: AgentType | null;
   desk: Desk | null;
@@ -46,7 +47,7 @@ async function readSession(kind: Kind): Promise<SessionRow | null> {
   const token = (await cookies()).get(COOKIE[kind].name)?.value;
   if (!token) return null;
   return db.one<SessionRow>(
-    `SELECT s.id AS session_id, s.mfa_verified, ${PROFILE_COLUMNS}, u.email, u.totp_enabled, u.mfa_required, u.phone_verified_at, u.is_active, u.agent_type, u.desk
+    `SELECT s.id AS session_id, s.mfa_verified, ${PROFILE_COLUMNS}, u.email, u.totp_enabled, u.mfa_required, u.phone_verified_at, u.email_verified_at, u.is_active, u.agent_type, u.desk
        FROM sessions s JOIN users u ON u.id = s.user_id
       WHERE s.id = ? AND s.kind = ? AND s.expires_at > UTC_TIMESTAMP(3) AND u.is_active = 1`,
     [sha256(token), kind],
@@ -95,12 +96,26 @@ export async function markSessionMfaVerified() {
 // Owners
 // ---------------------------------------------------------------------------
 
-/** Signed-in owner (phone-verified) or null. Never redirects. */
+/**
+ * Signed-in member or null. Never redirects. They signed in with a WhatsApp code (phone
+ * verified) or an email code (email verified); either way the account has a WhatsApp
+ * number, asked right after an email sign-in.
+ */
 export async function getOwner(): Promise<{ id: string; phone: string; profile: Profile } | null> {
   const s = await readSession("owner");
-  if (!s?.phone || !s.phone_verified_at) return null;
+  if (!s?.phone || !(s.phone_verified_at || (s.email && s.email_verified_at))) return null;
   const profile: Profile = { id: s.id, role: s.role, name: s.name, phone: s.phone, wa_opt_out: s.wa_opt_out, created_at: s.created_at };
   return { id: s.id, phone: s.phone, profile };
+}
+
+/**
+ * The member session as it stands, even before their details are complete (an email
+ * sign-in with no WhatsApp number yet). Only for the sign-in flow; everything else uses getOwner.
+ */
+export async function getMemberSession() {
+  const s = await readSession("owner");
+  if (!s || s.role !== "owner" || !(s.phone_verified_at || (s.email && s.email_verified_at))) return null;
+  return { id: s.id, name: s.name, phone: s.phone, email: s.email };
 }
 
 export async function requireOwner(returnTo = "/manage") {
@@ -230,6 +245,8 @@ export type AttemptKind =
   | "admin_totp"
   | "otp_send"
   | "otp_verify"
+  | "email_otp_send"
+  | "email_otp_verify"
   | "reset_send"
   | "reset_verify"
   | "password_change"

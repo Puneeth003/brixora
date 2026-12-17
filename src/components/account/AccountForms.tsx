@@ -40,11 +40,11 @@ export function ProfileForm({
         <input name="name" defaultValue={name ?? ""} required maxLength={80} className="input" />
       </label>
       <label className="block">
-        <span className="label">Email (optional)</span>
+        <span className="label">Email</span>
         <input name="email" type="email" defaultValue={email ?? ""} className="input" />
       </label>
       <label className="block">
-        <span className="label">WhatsApp number (sign-in)</span>
+        <span className="label">WhatsApp number</span>
         <input value={phone} readOnly disabled className="input bg-zinc-50 text-zinc-500" />
         <span className="mt-1 block text-xs text-zinc-500">To use a different number, sign in with it.</span>
       </label>

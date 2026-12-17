@@ -43,7 +43,7 @@ export default async function MembersPage({ searchParams }: PageProps<"/admin/me
   const active = TABS.find((t) => t.key === sp.tab)?.key ?? "all";
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 60) : "";
 
-  const where = ["u.role = 'owner'", "u.phone_verified_at IS NOT NULL"];
+  const where = ["u.role = 'owner'", "(u.phone_verified_at IS NOT NULL OR u.email_verified_at IS NOT NULL)"];
   const values: unknown[] = [];
   if (active === "blocked") where.push("u.is_active = 0");
   if (q) {

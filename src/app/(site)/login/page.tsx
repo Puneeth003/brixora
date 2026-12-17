@@ -20,7 +20,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
           your property
         </>
       }
-      subtitle={`Property owners in ${site.defaultCity}: log in with your WhatsApp number to list a property and follow it. Buyers don't need an account.`}
+      subtitle={`Property owners in ${site.defaultCity}: log in with WhatsApp or email to list a property and follow it. Buyers don't need an account.`}
     >
       <Suspense fallback={<div className="h-80 animate-pulse rounded-2xl bg-black/5" />}>
         <Content searchParams={searchParams} />

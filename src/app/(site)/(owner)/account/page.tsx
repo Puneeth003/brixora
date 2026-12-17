@@ -59,7 +59,7 @@ async function Content() {
           altPhone={me?.work_phone ?? null}
           waUpdates={!me?.wa_opt_out}
         />
-        <p className="mt-4 text-xs text-zinc-500">You sign in with your WhatsApp number; there&apos;s no password to remember.</p>
+        <p className="mt-4 text-xs text-zinc-500">You sign in with a code on WhatsApp or by email; there&apos;s no password to remember.</p>
       </section>
 
       <div className="mt-6 flex flex-wrap gap-3">

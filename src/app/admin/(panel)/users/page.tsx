@@ -87,7 +87,7 @@ export default async function UsersPage({ searchParams }: PageProps<"/admin/user
   const page = Number.isFinite(pageParam) && pageParam > 0 ? pageParam : 1;
 
   // Members only count once their phone is verified; staff always count.
-  const base = ["(u.role IN ('admin', 'agent') OR u.phone_verified_at IS NOT NULL)"];
+  const base = ["(u.role IN ('admin', 'agent') OR u.phone_verified_at IS NOT NULL OR u.email_verified_at IS NOT NULL)"];
   const baseValues: unknown[] = [];
   if (q) {
     const like = `%${likeEscape(q)}%`;

@@ -123,6 +123,27 @@ export async function passwordResetEmail({ name, code, minutes }: { name: string
   };
 }
 
+/** Member sign-in code (the email alternative to the WhatsApp code). */
+export async function loginCodeEmail({ name, code, minutes }: { name: string | null; code: string; minutes: number }) {
+  const site = await getSite();
+  const hi = name || "there";
+  const boxes = code
+    .split("")
+    .map((d) => `<td style="width:44px;height:52px;border:1.5px solid #d4d4d8;border-radius:10px;font-size:26px;font-weight:800;text-align:center">${esc(d)}</td>`)
+    .join('<td style="width:8px"></td>');
+  return {
+    subject: `${code} is your ${site.name} sign-in code`,
+    text: `Hi ${hi},\n\nYour ${site.name} sign-in code is: ${code}\nIt expires in ${minutes} minutes.\n\nIf you didn't try to sign in, you can ignore this email.\n\n— ${site.name}`,
+    html: layout(
+      site,
+      `<p style="margin:0 0 12px">Hi <strong>${esc(hi)}</strong>,</p>
+<p style="margin:0 0 20px">Use this code to sign in to ${esc(site.name)}. It expires in <strong>${minutes} minutes</strong>.</p>
+<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 auto 20px"><tr>${boxes}</tr></table>
+<p style="margin:0;color:#71717a;font-size:13px">If you didn't try to sign in, you can ignore this email. Never share this code with anyone, including our team.</p>`,
+    ),
+  };
+}
+
 export async function testEmail({ name }: { name: string | null }) {
   const site = await getSite();
   const hi = name || "there";

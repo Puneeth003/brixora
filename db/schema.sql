@@ -39,6 +39,7 @@ CREATE TABLE users (
   phone             VARCHAR(20)  CHARACTER SET ascii NULL,  -- digits with country code, e.g. 919876543210
   phone_verified_at DATETIME(3)  NULL,
   email             VARCHAR(254) NULL,
+  email_verified_at DATETIME(3)  NULL,                      -- member signed in with an email code
   password_hash     VARCHAR(255) CHARACTER SET ascii NULL,  -- scrypt$N$r$p$salt$hash
   totp_secret       VARCHAR(255) CHARACTER SET ascii NULL,  -- AES-256-GCM encrypted base32 secret
   totp_enabled      TINYINT(1)   NOT NULL DEFAULT 0,
@@ -68,13 +69,15 @@ CREATE TABLE sessions (
 -- WhatsApp login codes. Stored as an HMAC, never in plain text.
 CREATE TABLE otp_codes (
   id          CHAR(36)    CHARACTER SET ascii NOT NULL PRIMARY KEY,
-  phone       VARCHAR(20) CHARACTER SET ascii NOT NULL,
+  phone       VARCHAR(20) CHARACTER SET ascii NULL,      -- a code is for a phone or an email
+  email       VARCHAR(254) NULL,
   code_hash   CHAR(64)    CHARACTER SET ascii NOT NULL,
   attempts    INT         NOT NULL DEFAULT 0,
   consumed_at DATETIME(3) NULL,
   expires_at  DATETIME(3) NOT NULL,
   created_at  DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-  KEY otp_codes_phone_idx (phone, created_at)
+  KEY otp_codes_phone_idx (phone, created_at),
+  KEY otp_codes_email_idx (email, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Rate-limit ledger for sign-in attempts (admin password, TOTP, OTP send/verify).

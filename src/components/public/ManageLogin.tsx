@@ -23,7 +23,7 @@ export function ManageLogin({ next }: { next?: string }) {
     <div>
       <h2 className="text-center text-2xl font-semibold tracking-tight text-zinc-900">{creating ? "Create your account" : "Log in to your account"}</h2>
       <p className="mt-2 mb-6 text-center text-sm text-zinc-500">
-        {creating ? "We'll send a code on WhatsApp to set up your account." : "We'll send a sign-in code to your WhatsApp."}
+        {creating ? "We'll send a code on WhatsApp or by email to set up your account." : "We'll send a sign-in code on WhatsApp or by email."}
       </p>
       <PhoneOtp onVerified={onVerified} />
       <OrDivider />
