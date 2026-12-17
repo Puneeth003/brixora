@@ -164,6 +164,9 @@ export type Table =
   // WhatsApp live chat (migration 019)
   | "wa_conversations"
   | "wa_chat_messages"
+  // Automations (migration 020)
+  | "automations"
+  | "automation_runs"
   | "wa_quick_replies"
   | "lead_shortlists"
   | "lead_shortlist_items"

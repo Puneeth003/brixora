@@ -1,6 +1,7 @@
 import { safeEqual } from "@/lib/crypto";
 import { processBroadcasts } from "@/lib/broadcast";
 import { processLeadMatches } from "@/lib/lead-matches";
+import { processAutomations } from "@/lib/automations";
 import { env } from "@/lib/env";
 import { connection } from "next/server";
 
@@ -10,7 +11,8 @@ import { connection } from "next/server";
 // "Send now" starts sending straight away; this only matters for scheduled broadcasts
 // and as a safety net if the server restarted mid-broadcast.
 // The same call runs the lead-matches queue: new listings → drafts for suiting leads,
-// reminders for drafts still waiting, and automatic sends when turned on.
+// reminders for drafts still waiting, and automatic sends when turned on. And Automations:
+// new events start journeys, and journeys whose wait is over carry on (lib/automations).
 
 export async function GET(request: Request) {
   // Always per request: never prerendered at build time (cacheComponents). Without this the
@@ -19,6 +21,6 @@ export async function GET(request: Request) {
   const secret = await env("CRON_SECRET");
   const auth = request.headers.get("authorization") ?? "";
   if (!secret || !safeEqual(auth, `Bearer ${secret}`)) return new Response("Unauthorized", { status: 401 });
-  const [processed] = await Promise.all([processBroadcasts(), processLeadMatches()]);
+  const [processed] = await Promise.all([processBroadcasts(), processLeadMatches(), processAutomations()]);
   return Response.json({ ok: true, processed });
 }

@@ -185,6 +185,8 @@ function sectionsFor({ role, isPartner, desk, perms }: NavContext, counts: Count
         { href: "/admin/reports", label: "Reports", icon: "reports" },
         // Broadcasts, Templates, Message log and Opt-outs are tabs inside this one item.
         { href: "/admin/broadcasts", label: "WhatsApp", icon: "messages", count: counts.failed, tone: "bad", match: ["/admin/templates", "/admin/messages"] },
+        // Make.com / Zapier style journeys: trigger → steps (lib/automations). Admins only.
+        { href: "/admin/automations", label: "Automations", icon: "automations" },
         { href: "/admin/trash", label: "Bin", icon: "trash" },
         { href: "/admin/settings", label: "Settings", icon: "settings" },
       ],

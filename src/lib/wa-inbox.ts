@@ -316,6 +316,8 @@ export async function recordInbound(m: InboundWa, profileName: string | null, no
     if (conv.status === "resolved" && settings.reopenOnReply) await db.update("wa_conversations", { status: "open" }, "phone = ?", [phone]);
 
     await autoReply(phone, body, kind, before === null || before.last_inbound_at === null, settings, profileName ?? conv.profile_name, now);
+    // Automations listening for WhatsApp messages (and journeys waiting for a reply) run now.
+    void import("./automations").then((a) => a.kickAutomations()).catch((err) => console.error("[wa-inbox] automations not loaded", err));
   } catch (e) {
     console.error("[wa-inbox] inbound failed", e);
   }
@@ -518,14 +520,15 @@ export async function sendChatTemplate(
   phone: string,
   t: { name: string; lang: string; body: string[]; header?: string[]; media?: HeaderMedia | null },
   previewText: string,
-  by: string,
+  by: string | null,
+  source: ChatSource = "template",
 ): Promise<ChatSend> {
   await ensureConversation(phone);
   const blocked = await guard(phone, false, Date.now());
   if (blocked) return { ok: false, error: blocked };
   const r = await sendTemplateMessage(phone, t);
   const result = r.ok ? { ok: true as const, waId: r.waMessageId } : { ok: false as const, error: friendlyError(r.error) };
-  const id = await logOut(phone, { kind: "template", body: previewText, meta: { template: t.name, lang: t.lang }, source: "template", by }, result);
+  const id = await logOut(phone, { kind: "template", body: previewText, meta: { template: t.name, lang: t.lang }, source, by }, result);
   if (result.ok) {
     await markLeadContacted(phone, by);
     // Waiting on the customer now.

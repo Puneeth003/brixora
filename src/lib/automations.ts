@@ -1,0 +1,641 @@
+import "server-only";
+import { after } from "next/server";
+import { db, uuid } from "./db";
+import { changeClientStage, logClientActivity } from "./crm";
+import { clientDesk } from "./desks";
+import { formatPrice } from "./format";
+import { nextAssignee } from "./assign";
+import { stageMap } from "./lead-stages";
+import { mergedStages, stageLabel } from "./lead-stages-shared";
+import { ensureConversation, inboxSettings, isBusinessHours, sendChatTemplate, sendChatText, windowOpen } from "./wa-inbox";
+import {
+  CONDITIONS,
+  MAX_STEPS,
+  branchStart,
+  findStep,
+  flatten,
+  isStepType,
+  isTriggerType,
+  list,
+  nextAfter,
+  stepMeta,
+  stepProblem,
+  str,
+  triggerProblem,
+  waitMs,
+  type Step,
+  type StepConfig,
+  type Trigger,
+  type TriggerType,
+} from "./automation-types";
+import type { Client } from "./types";
+
+// Automations (More → Automations): Make.com / Zapier style journeys, migration 020.
+// Events are read from the tables that already record them, so every way a lead can arrive
+// or change is covered (website, imports, bulk edits, other automations):
+//   new lead       clients.created_at
+//   stage changed  client_stage_changes (kept by a database trigger)
+//   WhatsApp in    wa_chat_messages (direction 'in')
+//   tag added      client_tags.created_at
+// processAutomations() runs from the every-minute cron and straight after a WhatsApp
+// message arrives. Each event starts a journey once (unique automation + event key).
+
+export type AutomationRow = {
+  id: string;
+  name: string;
+  description: string | null;
+  enabled: boolean;
+  enabled_at: string | null;
+  trigger_type: TriggerType;
+  trigger_config: string | null;
+  steps: string | null;
+  once_per_lead: boolean;
+  runs_total: number;
+  last_run_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type Automation = Omit<AutomationRow, "trigger_config" | "steps"> & { trigger: Trigger; stepList: Step[] };
+
+export type RunRow = {
+  id: string;
+  automation_id: string;
+  event_key: string;
+  client_id: string | null;
+  phone: string | null;
+  status: "running" | "waiting" | "done" | "failed" | "stopped";
+  step_id: string | null;
+  waiting_reply: boolean;
+  resume_at: string | null;
+  context: string | null;
+  log: string | null;
+  error: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type RunLogEntry = { at: string; step: string | null; label: string; ok: boolean; text: string };
+
+const json = <T>(raw: string | null | undefined, fallback: T): T => {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+};
+
+export function parseAutomation(r: AutomationRow): Automation {
+  const { trigger_config, steps, ...rest } = r;
+  return { ...rest, trigger: { type: r.trigger_type, config: json<StepConfig>(trigger_config, {}) }, stepList: json<Step[]>(steps, []) };
+}
+
+export async function loadAutomation(id: string) {
+  const r = await db.one<AutomationRow>("SELECT * FROM automations WHERE id = ?", [id]);
+  return r ? parseAutomation(r) : null;
+}
+
+// ---------------------------------------------------------------------------
+// Saving: clean whatever the browser sent
+// ---------------------------------------------------------------------------
+
+const STEP_ID = /^s[a-z0-9]{1,20}$/;
+
+function cleanConfig(raw: unknown): StepConfig {
+  const out: StepConfig = {};
+  if (!raw || typeof raw !== "object") return out;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>).slice(0, 30)) {
+    if (!/^[a-zA-Z]{1,20}$/.test(k)) continue;
+    if (typeof v === "string") out[k] = v.slice(0, 2000);
+    else if (Array.isArray(v)) out[k] = v.slice(0, 20).map((x) => String(x ?? "").slice(0, 1000));
+  }
+  return out;
+}
+
+/** Steps from the builder, checked: known types, unique ids, at most MAX_STEPS, 6 levels deep. */
+export function cleanSteps(raw: unknown): { ok: true; steps: Step[] } | { ok: false; error: string } {
+  const seen = new Set<string>();
+  let count = 0;
+  const walk = (v: unknown, depth: number): Step[] | string => {
+    if (!Array.isArray(v)) return [];
+    if (depth > 6) return "If / else can be nested up to 6 levels.";
+    const out: Step[] = [];
+    for (const x of v) {
+      const s = x as Partial<Step>;
+      if (!s || !isStepType(s.type) || typeof s.id !== "string" || !STEP_ID.test(s.id) || seen.has(s.id)) return "One of the steps is broken. Reload the page.";
+      seen.add(s.id);
+      if (++count > MAX_STEPS) return `A journey can have up to ${MAX_STEPS} steps.`;
+      const step: Step = { id: s.id, type: s.type, config: cleanConfig(s.config) };
+      if (s.type === "condition") {
+        const yes = walk(s.yes, depth + 1);
+        const no = walk(s.no, depth + 1);
+        if (typeof yes === "string") return yes;
+        if (typeof no === "string") return no;
+        step.yes = yes;
+        step.no = no;
+      }
+      out.push(step);
+    }
+    return out;
+  };
+  const steps = walk(raw, 0);
+  return typeof steps === "string" ? { ok: false, error: steps } : { ok: true, steps };
+}
+
+export function cleanTrigger(raw: unknown): Trigger | null {
+  const t = raw as Partial<Trigger> | null;
+  if (!t || !isTriggerType(t.type)) return null;
+  return { type: t.type, config: cleanConfig(t.config) };
+}
+
+/** What stops a journey from being switched on (null = ready). */
+export function journeyProblem(trigger: Trigger, steps: Step[]) {
+  const t = triggerProblem(trigger);
+  if (t) return `Trigger: ${t}`;
+  if (!steps.length) return "Add at least one step.";
+  for (const s of flatten(steps)) {
+    const p = stepProblem(s);
+    if (p) return `${stepMeta(s.type).label}: ${p}`;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Events → runs
+// ---------------------------------------------------------------------------
+
+const MARKS_KEY = "automation_marks";
+/** Re-read this far back each scan so rows committed late aren't missed (the event key stops repeats). */
+const LOOKBACK_MS = 3 * 60_000;
+const BATCH = 300;
+const STOP_WORDS = ["STOP", "UNSUBSCRIBE", "STOP PROMOTIONS", "START", "SUBSCRIBE"];
+
+type Marks = { lead?: string; stage?: number; wa?: string; tag?: string };
+
+type Event = { key: string; at: string; clientId: string | null; phone: string | null; data: Record<string, string> };
+
+async function readMarks(): Promise<Marks> {
+  const row = await db.one<{ value: string }>("SELECT value FROM app_config WHERE name = ?", [MARKS_KEY]);
+  return json<Marks>(row?.value, {});
+}
+
+async function saveMarks(m: Marks) {
+  await db.run("INSERT INTO app_config (name, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)", [MARKS_KEY, JSON.stringify(m)]);
+}
+
+const iso = (v: string | Date) => (v instanceof Date ? v : new Date(v)).toISOString();
+const since = (mark: string) => new Date(new Date(mark).getTime() - LOOKBACK_MS);
+
+function matches(a: Automation, e: Event): boolean {
+  const c = a.trigger.config;
+  switch (a.trigger.type) {
+    case "lead_created": {
+      const sources = list(c.sources);
+      if (sources.length && !sources.includes(e.data.source)) return false;
+      return !str(c.desk) || str(c.desk) === e.data.desk;
+    }
+    case "stage_changed":
+      return str(c.to) === e.data.to && (!str(c.from) || str(c.from) === e.data.from);
+    case "whatsapp_received": {
+      const text = (e.data.body ?? "").trim().toLowerCase();
+      if (STOP_WORDS.includes(text.toUpperCase())) return false;
+      const kw = str(c.keyword).trim().toLowerCase();
+      const mode = str(c.match) || "any";
+      if (mode === "any" || !kw) return true;
+      return mode === "exact" ? text === kw : text.includes(kw);
+    }
+    case "tag_added":
+      return str(c.tag) === e.data.tag;
+  }
+}
+
+async function eventsFor(type: TriggerType, marks: Marks): Promise<Event[]> {
+  switch (type) {
+    case "lead_created": {
+      const rows = await db.all<Pick<Client, "id" | "phone" | "source" | "desk" | "type" | "listing_type"> & { created_at: string }>(
+        "SELECT id, phone, source, desk, type, listing_type, created_at FROM clients WHERE created_at >= ? AND deleted_at IS NULL ORDER BY created_at LIMIT ?",
+        [since(marks.lead!), BATCH],
+      );
+      if (rows.length) marks.lead = iso(rows[rows.length - 1].created_at);
+      return rows.map((r) => ({ key: `lead:${r.id}`, at: r.created_at, clientId: r.id, phone: r.phone, data: { source: r.source ?? "", desk: clientDesk(r) } }));
+    }
+    case "stage_changed": {
+      const rows = await db.all<{ id: number; client_id: string | null; from_stage: string | null; to_stage: string; changed_at: string; phone: string | null }>(
+        `SELECT sc.id, sc.client_id, sc.from_stage, sc.to_stage, sc.changed_at, c.phone
+           FROM client_stage_changes sc JOIN clients c ON c.id = sc.client_id
+          WHERE sc.id > ? AND c.deleted_at IS NULL ORDER BY sc.id LIMIT ?`,
+        [marks.stage ?? 0, BATCH],
+      );
+      if (rows.length) marks.stage = rows[rows.length - 1].id;
+      return rows.map((r) => ({ key: `stage:${r.id}`, at: r.changed_at, clientId: r.client_id, phone: r.phone, data: { from: r.from_stage ?? "", to: r.to_stage } }));
+    }
+    case "whatsapp_received": {
+      const rows = await db.all<{ id: string; phone: string; body: string | null; created_at: string; client_id: string | null }>(
+        `SELECT m.id, m.phone, m.body, m.created_at, COALESCE(w.client_id, (SELECT c.id FROM clients c WHERE c.phone = m.phone AND c.deleted_at IS NULL LIMIT 1)) AS client_id
+           FROM wa_chat_messages m LEFT JOIN wa_conversations w ON w.phone = m.phone
+          WHERE m.direction = 'in' AND m.created_at >= ? ORDER BY m.created_at LIMIT ?`,
+        [since(marks.wa!), BATCH],
+      );
+      if (rows.length) marks.wa = iso(rows[rows.length - 1].created_at);
+      return rows.map((r) => ({ key: `wa:${r.id}`, at: r.created_at, clientId: r.client_id, phone: r.phone, data: { body: r.body ?? "" } }));
+    }
+    case "tag_added": {
+      const rows = await db.all<{ client_id: string; tag_id: number; created_at: string; phone: string }>(
+        `SELECT ct.client_id, ct.tag_id, ct.created_at, c.phone FROM client_tags ct JOIN clients c ON c.id = ct.client_id
+          WHERE ct.created_at >= ? AND c.deleted_at IS NULL ORDER BY ct.created_at LIMIT ?`,
+        [since(marks.tag!), BATCH],
+      );
+      if (rows.length) marks.tag = iso(rows[rows.length - 1].created_at);
+      return rows.map((r) => ({ key: `tag:${r.client_id}:${r.tag_id}:${new Date(r.created_at).getTime()}`, at: r.created_at, clientId: r.client_id, phone: r.phone, data: { tag: String(r.tag_id) } }));
+    }
+  }
+}
+
+/** Wakes journeys waiting for a reply from numbers that just wrote. */
+async function wakeOnReplies(marks: Marks) {
+  if (!marks.wa) return;
+  await db.run(
+    `UPDATE automation_runs r
+       JOIN wa_chat_messages m ON m.phone = r.phone AND m.direction = 'in' AND m.created_at >= ? AND m.created_at >= r.updated_at
+        SET r.resume_at = UTC_TIMESTAMP(3), r.waiting_reply = 0
+      WHERE r.status = 'waiting' AND r.waiting_reply = 1`,
+    [since(marks.wa)],
+  );
+}
+
+async function startRun(a: Automation, e: Event) {
+  if (a.once_per_lead && e.clientId && (await db.one("SELECT 1 AS x FROM automation_runs WHERE automation_id = ? AND client_id = ? LIMIT 1", [a.id, e.clientId]))) return;
+  const first = a.stepList[0]?.id ?? null;
+  const id = uuid();
+  const res = await db.run(
+    "INSERT IGNORE INTO automation_runs (id, automation_id, event_key, client_id, phone, status, step_id, context, log) VALUES (?, ?, ?, ?, ?, 'running', ?, ?, ?)",
+    [id, a.id, e.key, e.clientId, e.phone, first, JSON.stringify(e.data), JSON.stringify([entry(null, "Started", true, startText(a.trigger.type, e))])],
+  );
+  if (!res.affectedRows) return;
+  await db.run("UPDATE automations SET runs_total = runs_total + 1, last_run_at = UTC_TIMESTAMP(3) WHERE id = ?", [a.id]);
+  await executeRun(id);
+}
+
+function startText(t: TriggerType, e: Event) {
+  if (t === "stage_changed") return `Moved ${e.data.from || "?"} → ${e.data.to}`;
+  if (t === "whatsapp_received") return `WhatsApp: ${(e.data.body || "(media)").slice(0, 120)}`;
+  if (t === "tag_added") return "Tag added";
+  return `New lead (${e.data.source || "unknown source"})`;
+}
+
+let busy: Promise<void> | null = null;
+
+/** Reads new events, starts journeys, continues the ones whose wait is over. Never throws. */
+export function processAutomations(): Promise<void> {
+  // One pass at a time in this process; a second call waits for the running one.
+  busy ??= pass()
+    .catch((e) => console.error("[automations] pass failed", e))
+    .finally(() => {
+      busy = null;
+    });
+  return busy;
+}
+
+/** After a WhatsApp message: run straight away (after the webhook has answered). */
+export function kickAutomations() {
+  const run = () => processAutomations();
+  try {
+    after(run);
+  } catch {
+    void run();
+  }
+}
+
+async function pass() {
+  const now = new Date();
+  const marks = await readMarks();
+  const fresh = !marks.lead || marks.stage === undefined || !marks.wa || !marks.tag;
+  if (fresh) {
+    // First run: start reading from now, never from the beginning of time.
+    const top = await db.one<{ id: number | null }>("SELECT MAX(id) AS id FROM client_stage_changes");
+    marks.lead ??= now.toISOString();
+    marks.wa ??= now.toISOString();
+    marks.tag ??= now.toISOString();
+    marks.stage ??= top?.id ?? 0;
+    await saveMarks(marks);
+  }
+
+  const automations = (await db.all<AutomationRow>("SELECT * FROM automations WHERE enabled = 1")).map(parseAutomation);
+  const types = [...new Set(automations.map((a) => a.trigger.type))];
+  const before: Marks = { ...marks };
+  for (const type of ["lead_created", "stage_changed", "whatsapp_received", "tag_added"] as TriggerType[]) {
+    if (!types.includes(type)) {
+      // Nobody listens: just move the mark along.
+      if (type === "lead_created") marks.lead = now.toISOString();
+      if (type === "whatsapp_received") marks.wa = now.toISOString();
+      if (type === "tag_added") marks.tag = now.toISOString();
+      if (type === "stage_changed") marks.stage = (await db.one<{ id: number | null }>("SELECT MAX(id) AS id FROM client_stage_changes"))?.id ?? marks.stage;
+      continue;
+    }
+    const events = await eventsFor(type, marks);
+    for (const e of events) {
+      for (const a of automations) {
+        if (a.trigger.type !== type || !a.enabled_at || new Date(e.at) < new Date(a.enabled_at)) continue;
+        if (!matches(a, e)) continue;
+        await startRun(a, e).catch((err) => console.error(`[automations] start ${a.id} failed`, err));
+      }
+    }
+  }
+  await wakeOnReplies(before);
+  await saveMarks(marks);
+  await runDue();
+}
+
+async function runDue() {
+  // A run stuck in "running" (server restarted mid-step) is given up after 15 minutes.
+  await db.run(
+    "UPDATE automation_runs SET status = 'failed', error = 'Stopped unexpectedly (server restart).' WHERE status = 'running' AND updated_at < UTC_TIMESTAMP(3) - INTERVAL 15 MINUTE",
+  );
+  const due = await db.all<{ id: string }>("SELECT id FROM automation_runs WHERE status = 'waiting' AND resume_at <= UTC_TIMESTAMP(3) ORDER BY resume_at LIMIT 100");
+  for (const r of due) {
+    const claimed = await db.run("UPDATE automation_runs SET status = 'running' WHERE id = ? AND status = 'waiting' AND resume_at <= UTC_TIMESTAMP(3)", [r.id]);
+    if (claimed.affectedRows) await executeRun(r.id).catch((e) => console.error("[automations] run failed", e));
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Running steps
+// ---------------------------------------------------------------------------
+
+type Lead = Client & { owner_name: string | null; owner_phone: string | null; property_title: string | null };
+
+type Outcome = { next: "continue" } | { next: "goto"; id: string | null } | { next: "wait"; ms: number; reply: boolean } | { next: "stop" };
+
+const entry = (step: Step | null, label: string, ok: boolean, text: string): RunLogEntry => ({ at: new Date().toISOString(), step: step?.id ?? null, label, ok, text: text.slice(0, 500) });
+
+async function loadLead(clientId: string | null, phone: string | null): Promise<Lead | null> {
+  const where = clientId ? "c.id = ?" : "c.phone = ?";
+  const key = clientId ?? phone;
+  if (!key) return null;
+  return db.one<Lead>(
+    `SELECT c.*, u.name AS owner_name, u.phone AS owner_phone, p.title AS property_title
+       FROM clients c LEFT JOIN users u ON u.id = c.assigned_to LEFT JOIN properties p ON p.id = c.property_id
+      WHERE ${where} AND c.deleted_at IS NULL LIMIT 1`,
+    [key],
+  );
+}
+
+async function fill(text: string, lead: Lead | null, phone: string | null) {
+  const stages = lead ? mergedStages(await stageMap()) : [];
+  const first = (lead?.name ?? "").trim().split(/\s+/)[0] ?? "";
+  const budget = lead?.budget_max ? formatPrice(Number(lead.budget_max), lead.listing_type ?? undefined) : lead?.budget_min ? formatPrice(Number(lead.budget_min), lead.listing_type ?? undefined) : "";
+  const values: Record<string, string> = {
+    first_name: first || "there",
+    name: lead?.name ?? "there",
+    phone: lead?.phone ?? phone ?? "",
+    agent_name: lead?.owner_name ?? "our team",
+    agent_phone: lead?.owner_phone ? `+${lead.owner_phone}` : "",
+    stage: lead ? stageLabel(stages, lead.status) : "",
+    locality: lead?.localities ?? "",
+    budget,
+    property: lead?.property_title ?? "",
+  };
+  return text.replace(/\{(\w+)\}/g, (m, k: string) => (k in values ? values[k] : m));
+}
+
+async function runStep(a: Automation, run: RunRow, step: Step, log: RunLogEntry[]): Promise<Outcome> {
+  const c = step.config;
+  const label = stepMeta(step.type).label;
+  const lead = await loadLead(run.client_id, run.phone);
+  const phone = lead?.phone ?? run.phone;
+  const ok = (text: string) => log.push(entry(step, label, true, text));
+  const fail = (text: string) => log.push(entry(step, label, false, text));
+  const by = `automation “${a.name}”`;
+  const skip = (text: string): Outcome => {
+    fail(text);
+    return { next: "continue" };
+  };
+  const done = (text: string): Outcome => {
+    ok(text);
+    return { next: "continue" };
+  };
+  const needLead = () => {
+    if (!lead) fail("Skipped: this number isn't a lead.");
+    return Boolean(lead);
+  };
+
+  switch (step.type) {
+    case "send_template": {
+      if (!phone) return skip("Skipped: no phone number.");
+      const body = await Promise.all(list(c.body).map((v) => fill(v, lead, phone)));
+      const header = await Promise.all(list(c.header).map((v) => fill(v, lead, phone)));
+      const mediaType = str(c.mediaType);
+      const media = ["image", "video", "document"].includes(mediaType) && str(c.mediaLink) ? { type: mediaType as "image" | "video" | "document", link: str(c.mediaLink) } : null;
+      const preview = (str(c.bodyText) || `Template ${str(c.name)}`).replace(/\{\{(\d+)\}\}/g, (m, n: string) => body[Number(n) - 1] ?? m);
+      const r = await sendChatTemplate(phone, { name: str(c.name), lang: str(c.lang) || "en", body, header, media }, preview, null);
+      if (r.ok) ok(`Sent template ${str(c.name)}.`);
+      else fail(`Template not sent: ${r.error}`);
+      return { next: "continue" };
+    }
+    case "send_text": {
+      if (!phone) return skip("Skipped: no phone number.");
+      const r = await sendChatText(phone, await fill(str(c.text), lead, phone), null, "auto");
+      if (r.ok) ok("Message sent.");
+      else fail(`Not sent: ${r.error}`);
+      return { next: "continue" };
+    }
+    case "chat_status": {
+      if (!phone) return skip("Skipped: no phone number.");
+      await ensureConversation(phone);
+      await db.update("wa_conversations", { status: str(c.status) }, "phone = ?", [phone]);
+      ok(`Chat set to ${str(c.status)}.`);
+      return { next: "continue" };
+    }
+    case "wait": {
+      const ms = waitMs(c);
+      ok(`Waiting ${span(c)}.`);
+      return { next: "wait", ms, reply: false };
+    }
+    case "wait_reply": {
+      const ms = waitMs(c);
+      if (phone && (await db.one("SELECT 1 AS x FROM wa_chat_messages WHERE phone = ? AND direction = 'in' AND created_at > ? LIMIT 1", [phone, run.created_at]))) {
+        ok("Already replied: going on.");
+        return { next: "continue" };
+      }
+      ok(`Waiting up to ${span(c)} for a reply.`);
+      return { next: "wait", ms, reply: true };
+    }
+    case "condition": {
+      const yes = await check(step, lead, phone, run);
+      const def = CONDITIONS.find((d) => d.field === str(c.field));
+      ok(`${def?.label ?? "Check"}: ${yes ? "yes" : "no"}.`);
+      return { next: "goto", id: branchStart(a.stepList, step, yes) };
+    }
+    case "stop":
+      ok("Journey ended.");
+      return { next: "stop" };
+    case "change_stage": {
+      if (!needLead() || !lead) return { next: "continue" };
+      const to = str(c.stage);
+      if (lead.status === to) return done("Already in that stage.");
+      const moved = await changeClientStage(lead, to, { actorId: null, note: `By ${by}` });
+      if (moved) ok(`Moved to ${to}.`);
+      else fail("Not moved: that stage isn't on this lead's desk, or the lead changed meanwhile.");
+      return { next: "continue" };
+    }
+    case "assign": {
+      if (!needLead() || !lead) return { next: "continue" };
+      const to = str(c.to);
+      let userId: string | null = null;
+      let name: string | null = null;
+      if (to === "auto") {
+        if (lead.assigned_to) return done(`Already owned by ${lead.owner_name ?? "someone"}.`);
+        const next = await nextAssignee(clientDesk(lead));
+        userId = next?.id ?? null;
+        name = next?.name ?? next?.email ?? null;
+      } else {
+        const u = await db.one<{ id: string; name: string | null; email: string | null }>("SELECT id, name, email FROM users WHERE id = ? AND is_active = 1", [to]);
+        userId = u?.id ?? null;
+        name = u?.name ?? u?.email ?? null;
+      }
+      if (!userId) return skip("Nobody to assign to (person inactive, or nobody on the desk).");
+      if (userId === lead.assigned_to) return done(`Already owned by ${name}.`);
+      await db.update("clients", { assigned_to: userId }, "id = ?", [lead.id]);
+      await db.update("wa_conversations", { assigned_to: userId }, "phone = ?", [lead.phone]);
+      if (to === "auto") await db.update("users", { last_assigned_at: new Date() }, "id = ?", [userId]);
+      await logClientActivity({ clientId: lead.id, type: "assigned", body: `Assigned to ${name ?? "agent"} by ${by}` });
+      ok(`Assigned to ${name}.`);
+      return { next: "continue" };
+    }
+    case "add_tag":
+    case "remove_tag": {
+      if (!needLead() || !lead) return { next: "continue" };
+      const tag = await db.one<{ id: number; label: string }>("SELECT id, label FROM lead_tags WHERE id = ?", [Number(str(c.tag))]);
+      if (!tag) return skip("That tag was deleted.");
+      const res =
+        step.type === "add_tag"
+          ? await db.run("INSERT IGNORE INTO client_tags (client_id, tag_id, created_by) VALUES (?, ?, NULL)", [lead.id, tag.id])
+          : await db.run("DELETE FROM client_tags WHERE client_id = ? AND tag_id = ?", [lead.id, tag.id]);
+      if (res.affectedRows) await logClientActivity({ clientId: lead.id, type: "tag", body: `${step.type === "add_tag" ? "Added" : "Removed"} ${tag.label} (${by})` });
+      ok(res.affectedRows ? `${step.type === "add_tag" ? "Added" : "Removed"} ${tag.label}.` : `No change (${tag.label}).`);
+      return { next: "continue" };
+    }
+    case "reminder": {
+      if (!needLead() || !lead) return { next: "continue" };
+      const who = str(c.who) || "owner";
+      const userId = who === "owner" ? lead.assigned_to : who;
+      const hours = Math.max(0, Math.min(Number(str(c.inHours)) || 0, 24 * 90));
+      await db.insert("lead_reminders", {
+        id: uuid(),
+        client_id: lead.id,
+        user_id: userId ?? null,
+        remind_at: new Date(Date.now() + hours * 3_600_000),
+        message: (await fill(str(c.message), lead, phone)).slice(0, 500),
+        created_by: null,
+      });
+      ok(userId ? `Reminder set${hours ? ` for ${hours} h from now` : ""}.` : "Reminder set (the lead has no owner, so nobody in particular).");
+      return { next: "continue" };
+    }
+    case "note": {
+      if (!needLead() || !lead) return { next: "continue" };
+      await logClientActivity({ clientId: lead.id, type: "note", body: `${await fill(str(c.text), lead, phone)}\n(${by})` });
+      ok("Note added.");
+      return { next: "continue" };
+    }
+  }
+}
+
+/** "1 day", "3 hours". */
+function span(c: StepConfig) {
+  const n = str(c.amount);
+  const unit = str(c.unit) || "days";
+  return `${n} ${n === "1" ? unit.replace(/s$/, "") : unit}`;
+}
+
+async function check(step: Step, lead: Lead | null, phone: string | null, run: RunRow): Promise<boolean> {
+  const c = step.config;
+  const op = str(c.op);
+  const value = str(c.value);
+  const is = (actual: string | null | undefined) => (op === "not" ? actual !== value : actual === value);
+  switch (str(c.field)) {
+    case "replied": {
+      const replied = Boolean(phone && (await db.one("SELECT 1 AS x FROM wa_chat_messages WHERE phone = ? AND direction = 'in' AND created_at > ? LIMIT 1", [phone, run.created_at])));
+      return op === "no" ? !replied : replied;
+    }
+    case "stage":
+      return is(lead?.status);
+    case "source":
+      return is(lead?.source);
+    case "desk":
+      return is(lead ? clientDesk(lead) : null);
+    case "owner":
+      return op === "no" ? !lead?.assigned_to : Boolean(lead?.assigned_to);
+    case "tag": {
+      const has = Boolean(lead && (await db.one("SELECT 1 AS x FROM client_tags WHERE client_id = ? AND tag_id = ?", [lead.id, Number(value)])));
+      return op === "lacks" ? !has : has;
+    }
+    case "hours": {
+      const open = isBusinessHours(await inboxSettings(), Date.now());
+      return op === "no" ? !open : open;
+    }
+    case "window": {
+      const conv = phone ? await db.one<{ last_inbound_at: string | null }>("SELECT last_inbound_at FROM wa_conversations WHERE phone = ?", [phone]) : null;
+      const open = windowOpen(conv?.last_inbound_at, Date.now());
+      return op === "no" ? !open : open;
+    }
+  }
+  return false;
+}
+
+/** Runs a journey from its current step until it waits, ends or fails. */
+async function executeRun(runId: string) {
+  const run = await db.one<RunRow>("SELECT * FROM automation_runs WHERE id = ?", [runId]);
+  if (!run || run.status !== "running") return;
+  const log = json<RunLogEntry[]>(run.log, []);
+  const save = (patch: Record<string, unknown>) => db.update("automation_runs", { ...patch, log: JSON.stringify(log.slice(-120)) }, "id = ?", [run.id]);
+
+  const row = await db.one<AutomationRow>("SELECT * FROM automations WHERE id = ?", [run.automation_id]);
+  if (!row || !row.enabled) {
+    log.push(entry(null, "Stopped", false, "The automation was turned off."));
+    return save({ status: "stopped", resume_at: null, waiting_reply: false });
+  }
+  const a = parseAutomation(row);
+  let stepId = run.step_id;
+  let lastError: string | null = run.error;
+  for (let i = 0; i < MAX_STEPS + 5; i++) {
+    const step = findStep(a.stepList, stepId);
+    if (!step) {
+      if (stepId) log.push(entry(null, "Ended", false, "The next step was removed from the journey."));
+      else log.push(entry(null, "Finished", true, "Journey complete."));
+      return save({ status: "done", step_id: null, resume_at: null, waiting_reply: false, error: lastError });
+    }
+    let out: Outcome;
+    const before = log.length;
+    try {
+      out = await runStep(a, run, step, log);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      log.push(entry(step, stepMeta(step.type).label, false, `Error: ${msg}`));
+      return save({ status: "failed", step_id: step.id, error: msg.slice(0, 500) });
+    }
+    const failed = log.slice(before).find((l) => !l.ok);
+    if (failed) lastError = failed.text;
+    if (out.next === "stop") return save({ status: "done", step_id: null, resume_at: null, waiting_reply: false, error: lastError });
+    if (out.next === "wait") {
+      return save({ status: "waiting", step_id: nextAfter(a.stepList, step.id), resume_at: new Date(Date.now() + out.ms), waiting_reply: out.reply, error: lastError });
+    }
+    stepId = out.next === "goto" ? out.id : nextAfter(a.stepList, step.id);
+    await db.update("automation_runs", { step_id: stepId }, "id = ?", [run.id]);
+  }
+  log.push(entry(null, "Stopped", false, "Too many steps in one go."));
+  return save({ status: "failed", error: "Too many steps in one go." });
+}
+
+/** Stops every waiting journey of an automation (turned off or deleted). */
+export async function stopRuns(automationId: string) {
+  await db.run("UPDATE automation_runs SET status = 'stopped', resume_at = NULL, waiting_reply = 0 WHERE automation_id = ? AND status IN ('waiting', 'running')", [automationId]);
+}
+
+export async function stopRun(runId: string) {
+  return (await db.run("UPDATE automation_runs SET status = 'stopped', resume_at = NULL, waiting_reply = 0 WHERE id = ? AND status = 'waiting'", [runId])).affectedRows > 0;
+}
+
+export function parseLog(raw: string | null) {
+  return json<RunLogEntry[]>(raw, []);
+}

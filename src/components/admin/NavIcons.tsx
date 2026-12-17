@@ -112,6 +112,12 @@ export const NAV_ICONS: Record<string, React.ReactNode> = {
       <P d="M8.5 10.5h7M8.5 13.5h4.5" />
     </Svg>
   ),
+  automations: (
+    <Svg>
+      <P d="M5 4h4v4H5zM15 16h4v4h-4zM15 4h4v4h-4z" />
+      <P d="M9 6h6M17 8v8M7 8v6a2 2 0 0 0 2 2h6" />
+    </Svg>
+  ),
   messages: (
     <Svg>
       <rect x="3" y="5" width="18" height="14" rx="2" />
