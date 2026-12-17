@@ -117,7 +117,6 @@ function sectionsFor({ role, isPartner, desk, perms }: NavContext, counts: Count
           audits,
           { href: "/admin/listings", label: "Listings", icon: "listings" },
           { href: "/admin/requests", label: "Change requests", icon: "requests", count: counts.saleRequests + counts.rentRequests, tone: "warn" },
-          { href: "/admin/builders", label: "Builders & projects", icon: "builders" },
         ],
       },
       {
@@ -155,7 +154,6 @@ function sectionsFor({ role, isPartner, desk, perms }: NavContext, counts: Count
         audits,
         { href: "/admin/listings", label: "Listings", icon: "listings" },
         { href: "/admin/requests", label: "Change requests", icon: "requests", count: forTab(counts.saleRequests, counts.rentRequests), tone: "warn" },
-        { href: "/admin/builders", label: "Builders & projects", icon: "builders" },
       ],
     },
     {

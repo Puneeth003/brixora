@@ -22,7 +22,6 @@ export type PermissionKey =
   | "site_audits"
   | "listings"
   | "requests"
-  | "builders"
   | "users"
   | "enquiries"
   | "workload"
@@ -50,7 +49,6 @@ export const PAGE_PERMISSIONS: PagePermission[] = [
   { key: "site_audits", label: "Site audits", group: "Listings", paths: ["/admin/verifications"] },
   { key: "listings", label: "Listings", group: "Listings", paths: ["/admin/listings", "/admin/properties"] },
   { key: "requests", label: "Change requests", group: "Listings", paths: ["/admin/requests"] },
-  { key: "builders", label: "Builders & projects", group: "Listings", paths: ["/admin/builders"] },
   { key: "users", label: "Users", group: "Team & reports", paths: ["/admin/users", "/admin/members", "/admin/agents"] },
   { key: "enquiries", label: "Enquiry log", group: "Team & reports", paths: ["/admin/enquiries"] },
   { key: "workload", label: "Workload", group: "Team & reports", paths: ["/admin/workload"] },
