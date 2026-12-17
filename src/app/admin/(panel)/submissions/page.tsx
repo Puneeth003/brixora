@@ -78,7 +78,7 @@ export default async function SubmissionsPage({ searchParams }: PageProps<"/admi
             <input name="q" defaultValue={q} placeholder="Search ref, title, locality, owner" className="input w-full sm:w-72" />
             <button className="btn-secondary">Search</button>
           </form>
-            <AddPropertyButtons desk={desk} submission />
+            <AddPropertyButtons desk={desk} />
           </div>
         }
       />
