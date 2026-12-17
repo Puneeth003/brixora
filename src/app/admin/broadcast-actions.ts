@@ -51,6 +51,45 @@ function cleanMedia(m: unknown): HeaderMedia | null {
 }
 
 /** Limits the audience spec to known shapes and sizes. */
+const posInt = (x: unknown, max: number) => {
+  const n = Math.floor(Number(x));
+  return Number.isFinite(n) && n > 0 ? Math.min(max, n) : null;
+};
+const UUIDISH = /^[0-9a-f-]{36}$/i;
+
+/** The CRM leads filters, checked: only known shapes reach the SQL (values are parameters). */
+function cleanClientAudience(c: Record<string, unknown>, list: (x: unknown) => string[]): NonNullable<AudienceSpec["clients"]> {
+  const ids = (x: unknown, max = 50) => (Array.isArray(x) ? x.map(String).filter((s) => UUIDISH.test(s)).slice(0, max) : []);
+  const words = (x: unknown, max = 30) => (Array.isArray(x) ? x.map((s) => String(s).trim().slice(0, 60)).filter(Boolean).slice(0, max) : []);
+  const day = (x: unknown) => (typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x) ? x : null);
+  const money = (x: unknown) => posInt(x, 10_000_000_000);
+  const contact = c.contact === "never" ? "never" : posInt(c.contact, 3650);
+  const followUp = c.followUp === "overdue" || c.followUp === "week" || c.followUp === "none" ? c.followUp : null;
+  return {
+    types: list(c.types),
+    statuses: list(c.statuses),
+    sources: list(c.sources),
+    desks: list(c.desks).filter((d) => d === "sale" || d === "rent"),
+    receivedDays: posInt(c.receivedDays, 3650),
+    receivedFrom: day(c.receivedFrom),
+    receivedTo: day(c.receivedTo),
+    propertyIds: ids(c.propertyIds),
+    enquiredLocalities: words(c.enquiredLocalities),
+    budgetMin: money(c.budgetMin),
+    budgetMax: money(c.budgetMax),
+    localities: words(c.localities),
+    propertyTypes: list(c.propertyTypes),
+    bedrooms: Array.isArray(c.bedrooms) ? c.bedrooms.map(Number).filter((b) => b >= 1 && b <= 4).slice(0, 4) : [],
+    temperatures: list(c.temperatures).filter((t) => ["hot", "warm", "cold"].includes(t)),
+    agents: Array.isArray(c.agents) ? c.agents.map(String).filter((a) => a === "none" || UUIDISH.test(a)).slice(0, 50) : [],
+    tags: Array.isArray(c.tags) ? c.tags.map(String).filter((t) => /^\d{1,10}$/.test(t)).slice(0, 30) : [],
+    contact,
+    followUp,
+    openOnly: Boolean(c.openOnly),
+    matchPropertyId: typeof c.matchPropertyId === "string" && UUIDISH.test(c.matchPropertyId) ? c.matchPropertyId : null,
+  };
+}
+
 function cleanAudience(a: unknown): AudienceSpec {
   const v = (a ?? {}) as Record<string, unknown>;
   const list = (x: unknown) => (Array.isArray(x) ? x.map(String).filter((s) => /^[a-z_]{1,32}$/.test(s)).slice(0, 20) : []);
@@ -58,7 +97,8 @@ function cleanAudience(a: unknown): AudienceSpec {
   const enquiries = v.enquiries as Record<string, unknown> | null | undefined;
   const contacts = Array.isArray(v.contacts) ? v.contacts.slice(0, MAX_RECIPIENTS + 1000) : [];
   return {
-    clients: clients ? { types: list(clients.types), statuses: list(clients.statuses), sources: list(clients.sources) } : null,
+    clients: clients ? cleanClientAudience(clients, list) : null,
+    skipRecentDays: posInt(v.skipRecentDays, 365),
     members: Boolean(v.members),
     enquiries: enquiries ? { days: Number(enquiries.days) > 0 ? Math.min(3650, Math.floor(Number(enquiries.days))) : null } : null,
     contacts: contacts.map((c) => {

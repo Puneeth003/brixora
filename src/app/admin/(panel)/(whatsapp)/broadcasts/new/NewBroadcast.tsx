@@ -10,6 +10,8 @@ import { displayPhone, formatNumber, normalizeIndianPhone } from "@/lib/format";
 import type { ActionState } from "@/lib/types";
 import type { MetaTemplate } from "@/lib/whatsapp";
 import { DatePicker } from "@/components/DatePicker";
+import { describeClientAudience } from "@/lib/broadcast-audience-text";
+import { EMPTY_LEAD_FILTERS, LeadFilters, activeFilterCount, leadFiltersToSpec, type LeadFilterState, type ListingOption } from "./LeadFilters";
 
 // Admin → Broadcasts → New: a four-step wizard (template, audience, personalise, review).
 // The audience is counted on the server as it changes; the work in progress is kept in
@@ -26,9 +28,10 @@ type Draft = {
   name: string;
   tpl: string;
   clients: boolean;
-  types: string[];
-  statuses: string[];
-  sources: string[];
+  /** CRM leads filters (LeadFilters). */
+  lf: LeadFilterState;
+  /** Leave out people a broadcast reached in the last N days ("0" = don't). */
+  skipRecent: string;
   members: boolean;
   enquiries: boolean;
   days: string;
@@ -59,9 +62,8 @@ const EMPTY: Draft = {
   name: "",
   tpl: "",
   clients: false,
-  types: [],
-  statuses: [],
-  sources: [],
+  lf: EMPTY_LEAD_FILTERS,
+  skipRecent: "0",
   members: false,
   enquiries: false,
   days: "30",
@@ -252,41 +254,6 @@ function Card({ title, description, children }: { title: string; description?: R
   );
 }
 
-function Chips({ label, options, value, onChange }: { label: string; options: Option[]; value: string[]; onChange: (v: string[]) => void }) {
-  return (
-    <div>
-      <p className="mb-1.5 text-xs font-bold text-[var(--s-muted)]">
-        {label} <span className="font-medium">{value.length ? `· ${value.length} chosen` : "· any"}</span>
-      </p>
-      <div className="flex flex-wrap gap-1.5">
-        {options.map((o) => {
-          const on = value.includes(o.value);
-          return (
-            <button
-              key={o.value}
-              type="button"
-              aria-pressed={on}
-              onClick={() => onChange(on ? value.filter((x) => x !== o.value) : [...value, o.value])}
-              className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-bold transition-colors ${
-                on
-                  ? "border-[var(--brand)] bg-[var(--s-brand-soft)] text-[var(--brand)]"
-                  : "border-[var(--s-border-strong)] bg-white text-[var(--s-text-2)] hover:border-[#c3c9c5] hover:bg-[var(--s-hover)]"
-              }`}
-            >
-              {on && (
-                <svg viewBox="0 0 20 20" className="size-3" fill="currentColor" aria-hidden>
-                  <path d="M16.7 5.3a1 1 0 0 1 0 1.4l-8 8a1 1 0 0 1-1.4 0l-4-4a1 1 0 1 1 1.4-1.4L8 12.6l7.3-7.3a1 1 0 0 1 1.4 0Z" />
-                </svg>
-              )}
-              {o.label}
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
 function SourceCard({
   id,
   title,
@@ -462,6 +429,11 @@ export function NewBroadcast({
   clientTypes,
   clientStatuses,
   clientSources,
+  agents,
+  tags,
+  localities,
+  propertyTypes,
+  listings,
 }: {
   templates: MetaTemplate[];
   disabled: boolean;
@@ -469,6 +441,11 @@ export function NewBroadcast({
   clientTypes: Option[];
   clientStatuses: Option[];
   clientSources: Option[];
+  agents: Option[];
+  tags: Option[];
+  localities: string[];
+  propertyTypes: Option[];
+  listings: ListingOption[];
 }) {
   const router = useRouter();
   const [confirm, confirmDialog] = useConfirm();
@@ -498,8 +475,11 @@ export function NewBroadcast({
       const saved = raw ? (JSON.parse(raw) as Partial<Draft>) : null;
       if (saved?.v === 1) {
         const known = templates.some((t) => tKey(t) === saved.tpl);
+        // Drafts from before the lead filters kept type / stage / source at the top level.
+        const old = saved as Partial<Draft> & { types?: string[]; statuses?: string[]; sources?: string[] };
+        const lf: LeadFilterState = { ...EMPTY_LEAD_FILTERS, types: old.types ?? [], statuses: old.statuses ?? [], sources: old.sources ?? [], ...(saved.lf ?? {}) };
         // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time restore from localStorage after hydration
-        setD({ ...EMPTY, ...saved, ...(known ? {} : { tpl: "", body: [], header: [], step: 0 }) });
+        setD({ ...EMPTY, ...saved, lf, ...(known ? {} : { tpl: "", body: [], header: [], step: 0 }) });
         setRestoredDraft(Boolean(saved.name || saved.tpl));
       }
     } catch {
@@ -528,12 +508,13 @@ export function NewBroadcast({
 
   const spec: AudienceSpec = useMemo(
     () => ({
-      clients: d.clients ? { types: d.types, statuses: d.statuses, sources: d.sources } : null,
+      clients: d.clients ? leadFiltersToSpec(d.lf) : null,
+      skipRecentDays: Number(d.skipRecent) > 0 ? Number(d.skipRecent) : null,
       members: d.members,
       enquiries: d.enquiries ? { days: d.days === "all" ? null : Number(d.days) } : null,
       contacts: d.upload ? contacts : [],
     }),
-    [d.clients, d.types, d.statuses, d.sources, d.members, d.enquiries, d.days, d.upload, contacts],
+    [d.clients, d.lf, d.skipRecent, d.members, d.enquiries, d.days, d.upload, contacts],
   );
   const specKey = useMemo(() => JSON.stringify(spec), [spec]);
   const hasSource = d.clients || d.members || d.enquiries || (d.upload && contacts.length > 0);
@@ -595,12 +576,37 @@ export function NewBroadcast({
       { value: "field:name", label: "Name", group: "From each contact" },
       { value: "field:phone", label: "Phone", group: "From each contact" },
     ];
-    if (d.clients || d.members) opts.push({ value: "field:email", label: "Email", hint: "CRM clients, members", group: "From each contact" });
-    if (d.clients) opts.push({ value: "field:localities", label: "Localities", hint: "CRM clients", group: "From each contact" });
+    if (d.clients || d.members) opts.push({ value: "field:email", label: "Email", hint: "CRM leads, members", group: "From each contact" });
+    if (d.clients) {
+      for (const [field, label] of [
+        ["localities", "Location"],
+        ["budget", "Budget"],
+        ["bhk", "BHK"],
+        ["property", "Enquired property"],
+        ["property_ref", "Enquired property ref"],
+        ["property_link", "Enquired property link"],
+        ["agent", "Their agent's name"],
+        ["agent_phone", "Their agent's phone"],
+      ])
+        opts.push({ value: `field:${field}`, label, hint: "CRM leads", group: "From each contact" });
+    }
     for (const col of fieldColumns) opts.push({ value: `field:${col}`, label: col, hint: "CSV column", group: "Uploaded list" });
     const seen = new Set<string>();
     return opts.filter((o) => !seen.has(o.value) && Boolean(seen.add(o.value)));
   }, [d.clients, d.members, fieldColumns]);
+
+  const names = (o: Option[]) => Object.fromEntries(o.map((x) => [x.value, x.label]));
+  const leadFilterLines = d.clients
+    ? describeClientAudience(leadFiltersToSpec(d.lf), {
+        types: names(clientTypes),
+        statuses: names(clientStatuses),
+        sources: names(clientSources),
+        agents: names(agents),
+        tags: names(tags),
+        propertyTypes: names(propertyTypes),
+        listings: names(listings),
+      })
+    : [];
 
   const bodyValues = d.body.map((v) => resolveVar(v, previewContact));
   const headerValues = d.header.map((v) => resolveVar(v, previewContact));
@@ -952,16 +958,24 @@ export function NewBroadcast({
               <div className="space-y-3">
                 <SourceCard
                   id="src-clients"
-                  title="CRM clients"
-                  description="People in Clients, filtered by type, status and source."
+                  title={`CRM leads${d.clients && activeFilterCount(d.lf) ? ` · ${activeFilterCount(d.lf)} filter${activeFilterCount(d.lf) === 1 ? "" : "s"}` : ""}`}
+                  description="Your leads, narrowed by when they came in, what they enquired about, budget, location, BHK, stage, agent and more."
                   checked={d.clients}
                   onChange={(on) => update({ clients: on })}
                   icon={<Icon d="M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm13 9v-1a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />}
                 >
-                  <Chips label="Type" options={clientTypes} value={d.types} onChange={(types) => update({ types })} />
-                  <Chips label="Status" options={clientStatuses} value={d.statuses} onChange={(statuses) => update({ statuses })} />
-                  <Chips label="Source" options={clientSources} value={d.sources} onChange={(sources) => update({ sources })} />
-                  <p className="text-xs text-[var(--s-muted)]">Nothing chosen in a row means any.</p>
+                  <LeadFilters
+                    value={d.lf}
+                    onChange={(patch) => setD((prev) => ({ ...prev, lf: { ...prev.lf, ...patch } }))}
+                    types={clientTypes}
+                    statuses={clientStatuses}
+                    sources={clientSources}
+                    agents={agents}
+                    tags={tags}
+                    localities={localities}
+                    propertyTypes={propertyTypes}
+                    listings={listings}
+                  />
                 </SourceCard>
 
                 <SourceCard
@@ -1141,6 +1155,30 @@ export function NewBroadcast({
                 </SourceCard>
               </div>
 
+              {/* Frequency cap, for every source */}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--s-border)] p-4">
+                <div className="min-w-0">
+                  <p className="text-sm font-extrabold text-[var(--s-text)]">Don&apos;t over-message</p>
+                  <p className="text-xs text-[var(--s-muted)]">Leave out people another broadcast already reached recently, so nobody gets two in a row.</p>
+                </div>
+                <div className="w-56">
+                  <Dropdown
+                    id="skip-recent"
+                    variant="field"
+                    label="Leave out people messaged"
+                    value={d.skipRecent}
+                    onChange={(skipRecent) => update({ skipRecent })}
+                    options={[
+                      { value: "0", label: "Send to everyone" },
+                      { value: "3", label: "Skip if messaged in 3 days" },
+                      { value: "7", label: "Skip if messaged in 7 days" },
+                      { value: "14", label: "Skip if messaged in 14 days" },
+                      { value: "30", label: "Skip if messaged in 30 days" },
+                    ]}
+                  />
+                </div>
+              </div>
+
               {/* Count */}
               {(hasSource || tooManyRows) && (
                 <div
@@ -1272,7 +1310,7 @@ export function NewBroadcast({
                           {" "}
                           from{" "}
                           {[
-                            d.clients && "CRM clients",
+                            d.clients && "CRM leads",
                             d.members && "website members",
                             d.enquiries && `enquiries (${DAY_OPTIONS.find((o) => o.value === d.days)?.label.toLowerCase()})`,
                             d.upload && contacts.length > 0 && (d.fileName ?? "a pasted list"),
@@ -1282,6 +1320,8 @@ export function NewBroadcast({
                         </span>
                       </>,
                     ],
+                    ...(d.clients && leadFilterLines.length ? [["Lead filters", <ul key="lf" className="list-disc space-y-0.5 pl-4">{leadFilterLines.map((l) => <li key={l}>{l}</li>)}</ul>]] : []),
+                    ...(Number(d.skipRecent) > 0 ? [["Leaving out", `People a broadcast reached in the last ${d.skipRecent} days`]] : []),
                     ...d.header.map((v, i) => [`Header {{${i + 1}}}`, varLabel(v)]),
                     ...d.body.map((v, i) => [`{{${i + 1}}}`, varLabel(v)]),
                     ...(needMedia ? [[`Header ${tpl.headerFormat!.toLowerCase()}`, <span key="m" className="break-all">{d.mediaUrl.trim()}</span>]] : []),

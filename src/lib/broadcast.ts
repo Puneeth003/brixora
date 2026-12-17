@@ -1,6 +1,8 @@
 import "server-only";
 import { db, uuid } from "./db";
-import { normalizeIndianPhone } from "./format";
+import { clientDeskFilter } from "./desks";
+import { formatPrice, normalizeIndianPhone } from "./format";
+import { site } from "./site";
 import { sendTemplateMessage, whatsappConnection, type HeaderMedia } from "./whatsapp";
 
 // WhatsApp broadcasts (Admin → Broadcasts), like AiSensy / Interakt campaigns: one
@@ -23,10 +25,52 @@ import { sendTemplateMessage, whatsappConnection, type HeaderMedia } from "./wha
 export type BroadcastStatus = "scheduled" | "sending" | "paused" | "done" | "cancelled";
 export type RecipientStatus = "pending" | "sending" | "sent" | "delivered" | "read" | "failed" | "skipped";
 
+/**
+ * CRM leads filter (Broadcasts → New → CRM leads). Empty lists and null values mean "any";
+ * every filter that is set must match.
+ */
+export type ClientAudience = {
+  types: string[];
+  statuses: string[];
+  sources: string[];
+  /** "sale" (sellers and buyers) and / or "rent". */
+  desks?: string[];
+  /** Lead received in the last N days, or between two IST dates (YYYY-MM-DD). */
+  receivedDays?: number | null;
+  receivedFrom?: string | null;
+  receivedTo?: string | null;
+  /** Enquired about one of these listings (property ids). */
+  propertyIds?: string[];
+  /** Enquired about any listing in one of these localities. */
+  enquiredLocalities?: string[];
+  /** Their budget (or the price of what they enquired about) falls in this range, in ₹. */
+  budgetMin?: number | null;
+  budgetMax?: number | null;
+  /** Want one of these localities (their requirement or the listing they asked about). */
+  localities?: string[];
+  propertyTypes?: string[];
+  /** 1–4; 4 means 4 or more. */
+  bedrooms?: number[];
+  temperatures?: string[];
+  /** Staff ids; "none" = unassigned. */
+  agents?: string[];
+  tags?: string[];
+  /** "never": nobody has contacted them yet; a number: not contacted in that many days. */
+  contact?: "never" | number | null;
+  /** "overdue", "week" (due in the next 7 days) or "none" (no follow-up set). */
+  followUp?: "overdue" | "week" | "none" | null;
+  /** Leave out won and lost leads. */
+  openOnly?: boolean;
+  /** Leads whose requirement fits this listing: for announcing a new property. */
+  matchPropertyId?: string | null;
+};
+
 /** Who gets the broadcast. Every part is optional; the result is de-duplicated by phone. */
 export type AudienceSpec = {
-  /** CRM clients. Empty arrays mean "any". */
-  clients?: { types: string[]; statuses: string[]; sources: string[] } | null;
+  /** CRM leads. Empty arrays mean "any". */
+  clients?: ClientAudience | null;
+  /** Leave out anyone a broadcast already reached in the last N days (all sources). */
+  skipRecentDays?: number | null;
   /** Website members (owner accounts with a phone). */
   members?: boolean;
   /** People who sent an enquiry in the last `days` days (null = ever). */
@@ -130,23 +174,9 @@ export async function resolveAudience(spec: AudienceSpec): Promise<AudienceResul
   const raw: { phone: string; name: string | null; fields: Record<string, string> }[] = [];
 
   if (spec.clients) {
-    // Leads in Trash never get broadcasts.
-    const where: string[] = ["deleted_at IS NULL"];
-    const values: unknown[] = [];
-    const filter = (column: string, list: string[]) => {
-      if (list.length) {
-        where.push(`${column} IN (?)`);
-        values.push(list);
-      }
-    };
-    filter("type", spec.clients.types);
-    filter("status", spec.clients.statuses);
-    filter("source", spec.clients.sources);
-    const rows = await db.all<{ name: string; phone: string; email: string | null; localities: string | null }>(
-      `SELECT name, phone, email, localities FROM clients ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY created_at`,
-      values,
-    );
-    for (const r of rows) raw.push({ phone: r.phone, name: r.name, fields: { email: r.email ?? "", localities: r.localities ?? "" } });
+    const q = await clientAudienceQuery(spec.clients);
+    const rows = await db.all<ClientAudienceRow>(q.sql, q.values);
+    for (const r of rows) raw.push({ phone: r.phone, name: r.name, fields: clientFields(r) });
   }
 
   if (spec.members) {
@@ -168,6 +198,14 @@ export async function resolveAudience(spec: AudienceSpec): Promise<AudienceResul
   for (const c of spec.contacts ?? []) raw.push({ phone: c.phone, name: c.name?.trim() || null, fields: c.fields ?? {} });
 
   const optedOutSet = await optedOutPhones();
+  // Frequency cap: people a broadcast reached recently are left out (counted as opted out).
+  if (spec.skipRecentDays) {
+    const recent = await db.all<{ phone: string }>(
+      "SELECT DISTINCT phone FROM broadcast_recipients WHERE sent_at > ? AND status IN ('sent', 'delivered', 'read')",
+      [new Date(Date.now() - spec.skipRecentDays * 86_400_000)],
+    );
+    for (const r of recent) optedOutSet.add(r.phone);
+  }
   const seen = new Map<string, Contact>();
   let invalid = 0;
   let duplicates = 0;
@@ -194,6 +232,220 @@ export async function resolveAudience(spec: AudienceSpec): Promise<AudienceResul
     seen.set(phone, { phone, name: r.name, fields: { ...r.fields } });
   }
   return { contacts: [...seen.values()].filter((c) => c.phone), optedOut, invalid, duplicates };
+}
+
+// ---------------------------------------------------------------------------
+// CRM leads audience
+// ---------------------------------------------------------------------------
+
+type ClientAudienceRow = {
+  name: string;
+  phone: string;
+  email: string | null;
+  localities: string | null;
+  bedrooms: number | null;
+  budget_min: number | null;
+  budget_max: number | null;
+  listing_type: "sale" | "rent" | null;
+  agent_name: string | null;
+  agent_phone: string | null;
+  property_title: string | null;
+  property_ref: string | null;
+  property_locality: string | null;
+  property_price: number | null;
+  property_listing_type: "sale" | "rent" | null;
+};
+
+const IST_OFFSET = "+05:30";
+const istDay = (d: string | null | undefined, plusDays = 0) => {
+  if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return null;
+  const t = new Date(`${d}T00:00:00${IST_OFFSET}`);
+  if (Number.isNaN(t.getTime())) return null;
+  return new Date(t.getTime() + plusDays * 86_400_000);
+};
+const likeEsc = (v: string) => v.replace(/[\\%_]/g, (m) => `\\${m}`);
+
+/**
+ * The SQL for a CRM leads audience. `ep` is the listing the lead came in on (their
+ * property_id); budget, locality, type and BHK filters accept a match on either the lead's
+ * own requirement or that listing, since most website leads only say which property they liked.
+ */
+export async function clientAudienceQuery(f: ClientAudience): Promise<{ sql: string; values: unknown[] }> {
+  // Leads in Trash never get broadcasts.
+  const where: string[] = ["c.deleted_at IS NULL"];
+  const values: unknown[] = [];
+  const add = (sql: string, ...v: unknown[]) => {
+    where.push(sql);
+    values.push(...v);
+  };
+  const inList = (column: string, list: string[] | undefined) => {
+    if (list?.length) add(`${column} IN (?)`, list);
+  };
+  inList("c.type", f.types);
+  inList("c.status", f.statuses);
+  inList("c.source", f.sources);
+  inList("c.temperature", f.temperatures);
+
+  const desks = (f.desks ?? []).filter((d) => d === "sale" || d === "rent");
+  if (desks.length === 1) {
+    const d = clientDeskFilter(desks[0] as "sale" | "rent");
+    add(d.sql, ...d.values);
+  }
+
+  if (f.receivedDays) add("c.created_at > ?", new Date(Date.now() - f.receivedDays * 86_400_000));
+  else {
+    const from = istDay(f.receivedFrom);
+    const to = istDay(f.receivedTo, 1);
+    if (from) add("c.created_at >= ?", from);
+    if (to) add("c.created_at < ?", to);
+  }
+
+  if (f.propertyIds?.length) {
+    add("(c.property_id IN (?) OR EXISTS (SELECT 1 FROM enquiries e WHERE e.client_id = c.id AND e.property_id IN (?)))", f.propertyIds, f.propertyIds);
+  }
+  if (f.enquiredLocalities?.length) {
+    add(
+      `(ep.locality IN (?) OR EXISTS (SELECT 1 FROM enquiries e JOIN properties p2 ON p2.id = e.property_id WHERE e.client_id = c.id AND p2.locality IN (?)))`,
+      f.enquiredLocalities,
+      f.enquiredLocalities,
+    );
+  }
+
+  // Budget: the lead's range overlaps the chosen one; with no budget of their own, the price
+  // of the listing they enquired about counts.
+  const bMin = f.budgetMin && f.budgetMin > 0 ? f.budgetMin : null;
+  const bMax = f.budgetMax && f.budgetMax > 0 ? f.budgetMax : null;
+  if (bMin || bMax) {
+    // Sale budgets are lakhs and crores, rents thousands a month: with no Sale / Rent chosen,
+    // the amount decides which side is meant, so rentals and sales never mix.
+    if (desks.length !== 1) {
+      const side = clientDeskFilter((bMax ?? bMin ?? 0) <= 5_00_000 ? "rent" : "sale");
+      add(side.sql, ...side.values);
+    }
+    const own: string[] = ["(c.budget_min IS NOT NULL OR c.budget_max IS NOT NULL)"];
+    const ownV: unknown[] = [];
+    if (bMin) {
+      own.push("COALESCE(c.budget_max, c.budget_min) >= ?");
+      ownV.push(bMin);
+    }
+    if (bMax) {
+      own.push("COALESCE(c.budget_min, c.budget_max) <= ?");
+      ownV.push(bMax);
+    }
+    const viaListing: string[] = ["c.budget_min IS NULL", "c.budget_max IS NULL", "ep.price IS NOT NULL"];
+    const viaV: unknown[] = [];
+    if (bMin) {
+      viaListing.push("ep.price >= ?");
+      viaV.push(bMin);
+    }
+    if (bMax) {
+      viaListing.push("ep.price <= ?");
+      viaV.push(bMax);
+    }
+    add(`((${own.join(" AND ")}) OR (${viaListing.join(" AND ")}))`, ...ownV, ...viaV);
+  }
+
+  if (f.localities?.length) {
+    const parts = f.localities.map(() => "c.localities LIKE ?");
+    add(`(${parts.join(" OR ")} OR ep.locality IN (?))`, ...f.localities.map((l) => `%${likeEsc(l)}%`), f.localities);
+  }
+  if (f.propertyTypes?.length) {
+    const parts = f.propertyTypes.map(() => "c.property_types LIKE ?");
+    add(`(${parts.join(" OR ")} OR ep.property_type IN (?))`, ...f.propertyTypes.map((t) => `%"${likeEsc(t)}"%`), f.propertyTypes);
+  }
+  if (f.bedrooms?.length) {
+    const exact = f.bedrooms.filter((b) => b >= 1 && b <= 3);
+    const plus = f.bedrooms.includes(4);
+    const beds = (col: string) => {
+      const p: string[] = [];
+      if (exact.length) p.push(`${col} IN (${exact.map(() => "?").join(", ")})`);
+      if (plus) p.push(`${col} >= 4`);
+      return p.length ? `(${p.join(" OR ")})` : "0";
+    };
+    add(`(${beds("c.bedrooms")} OR (c.bedrooms IS NULL AND ${beds("ep.bedrooms")}))`, ...exact, ...exact);
+  }
+
+  if (f.agents?.length) {
+    const ids = f.agents.filter((a) => a !== "none");
+    const parts: string[] = [];
+    if (f.agents.includes("none")) parts.push("c.assigned_to IS NULL");
+    if (ids.length) parts.push("c.assigned_to IN (?)");
+    add(`(${parts.join(" OR ")})`, ...(ids.length ? [ids] : []));
+  }
+  if (f.tags?.length) add("EXISTS (SELECT 1 FROM client_tags ct WHERE ct.client_id = c.id AND ct.tag_id IN (?))", f.tags);
+
+  if (f.contact === "never") add("c.first_contact_at IS NULL");
+  else if (typeof f.contact === "number" && f.contact > 0) add("(c.last_contact_at IS NULL OR c.last_contact_at < ?)", new Date(Date.now() - f.contact * 86_400_000));
+
+  if (f.followUp === "overdue") add("c.next_follow_up IS NOT NULL AND c.next_follow_up < UTC_TIMESTAMP(3)");
+  else if (f.followUp === "week") add("c.next_follow_up >= UTC_TIMESTAMP(3) AND c.next_follow_up < ?", new Date(Date.now() + 7 * 86_400_000));
+  else if (f.followUp === "none") add("c.next_follow_up IS NULL");
+
+  if (f.openOnly || f.matchPropertyId) add("c.status NOT IN ('won', 'lost')");
+
+  // "Matches a listing": same side (sale / rent), the price fits their budget (10% either
+  // way) and the place or the size fits. For announcing a new property to the right people.
+  if (f.matchPropertyId) {
+    const p = await db.one<{ id: string; listing_type: string; price: number; locality: string; property_type: string; bedrooms: number | null }>(
+      "SELECT id, listing_type, price, locality, property_type, bedrooms FROM properties WHERE id = ?",
+      [f.matchPropertyId],
+    );
+    if (!p) add("0");
+    else {
+      const side = clientDeskFilter(p.listing_type === "rent" ? "rent" : "sale");
+      add(side.sql, ...side.values);
+      add("(COALESCE(c.budget_max, ep.price) IS NULL OR COALESCE(c.budget_max, ep.price * 1.25) >= ?)", Math.round(p.price * 0.9));
+      add("(COALESCE(c.budget_min, ep.price) IS NULL OR COALESCE(c.budget_min, ep.price * 0.75) <= ?)", Math.round(p.price * 1.1));
+      const fits = ["c.localities LIKE ?", "ep.locality = ?", "c.property_types LIKE ?", "ep.property_type = ?"];
+      const fitV: unknown[] = [`%${likeEsc(p.locality)}%`, p.locality, `%"${likeEsc(p.property_type)}"%`, p.property_type];
+      if (p.bedrooms) {
+        fits.push("c.bedrooms = ?", "ep.bedrooms = ?");
+        fitV.push(p.bedrooms, p.bedrooms);
+      }
+      add(`(${fits.join(" OR ")})`, ...fitV);
+      // Not the people already working on this listing with us.
+      add("(c.property_id IS NULL OR c.property_id <> ?)", p.id);
+    }
+  }
+
+  return {
+    sql: `SELECT c.name, c.phone, c.email, c.localities, c.bedrooms, c.budget_min, c.budget_max, c.listing_type,
+                 u.name AS agent_name, u.phone AS agent_phone,
+                 ep.title AS property_title, ep.reference_no AS property_ref, ep.locality AS property_locality,
+                 ep.price AS property_price, ep.listing_type AS property_listing_type
+            FROM clients c
+            LEFT JOIN properties ep ON ep.id = c.property_id
+            LEFT JOIN users u ON u.id = c.assigned_to
+           WHERE ${where.join(" AND ")}
+           ORDER BY c.created_at`,
+    values,
+  };
+}
+
+/** Values a template variable can take from a lead (see the Personalise step). */
+function clientFields(r: ClientAudienceRow): Record<string, string> {
+  const rent = (r.listing_type ?? r.property_listing_type) === "rent" ? "rent" : "sale";
+  const budget =
+    r.budget_min && r.budget_max
+      ? `${formatPrice(r.budget_min)} – ${formatPrice(r.budget_max, rent)}`
+      : r.budget_max
+        ? `up to ${formatPrice(r.budget_max, rent)}`
+        : r.budget_min
+          ? `from ${formatPrice(r.budget_min, rent)}`
+          : r.property_price
+            ? formatPrice(r.property_price, r.property_listing_type ?? undefined)
+            : "";
+  return {
+    email: r.email ?? "",
+    localities: r.localities ?? r.property_locality ?? "",
+    budget,
+    bhk: r.bedrooms ? `${r.bedrooms} BHK` : "",
+    property: r.property_title ?? "",
+    property_ref: r.property_ref ?? "",
+    property_link: r.property_ref ? `${site.url}/properties/${r.property_ref}` : "",
+    agent: r.agent_name ?? "",
+    agent_phone: r.agent_phone ? `+${r.agent_phone}` : "",
+  };
 }
 
 /** Fills each variable for one contact. Meta rejects empty values, so "-" is the last resort. */

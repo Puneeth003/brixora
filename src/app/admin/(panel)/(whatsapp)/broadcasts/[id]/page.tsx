@@ -1,3 +1,4 @@
+import { describeClientAudience } from "@/lib/broadcast-audience-text";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -102,12 +103,11 @@ function Preview({ config }: { config: BroadcastConfig }) {
 
 function AudienceSummary({ audience }: { audience: AudienceSpec & { uploaded?: number } }) {
   const items: React.ReactNode[] = [];
-  const list = (label: string, values: string[] | undefined) =>
-    values?.length ? `${label}: ${values.map((v) => v.replace(/_/g, " ")).join(", ")}` : null;
   if (audience.clients) {
-    const filters = [list("type", audience.clients.types), list("status", audience.clients.statuses), list("source", audience.clients.sources)].filter(Boolean);
-    items.push(<>CRM clients{filters.length ? ` (${filters.join("; ")})` : " (all)"}</>);
+    const filters = describeClientAudience(audience.clients);
+    items.push(<>CRM leads{filters.length ? ` (${filters.join("; ")})` : " (all)"}</>);
   }
+  if (audience.skipRecentDays) items.push(<>Left out people a broadcast reached in the {audience.skipRecentDays} days before</>);
   if (audience.members) items.push(<>Website members with a phone number</>);
   if (audience.enquiries) items.push(<>People who enquired {audience.enquiries.days ? `in the last ${audience.enquiries.days} days` : "at any time"}</>);
   if (audience.uploaded) items.push(<>{audience.uploaded} uploaded or pasted number{audience.uploaded === 1 ? "" : "s"}</>);
