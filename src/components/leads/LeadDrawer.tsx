@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import type { Staff } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { loadClientFor, staffOptions } from "@/lib/crm";
+import { OwnerPicker } from "@/components/crm/OwnerPicker";
 import { ACTIVITY_TYPES, label } from "@/lib/crm-constants";
 import { clientDesk, DESKS } from "@/lib/desks";
 import { displayPhone, formatDate, formatDateTime, formatPrice } from "@/lib/format";
@@ -75,7 +76,7 @@ export async function LeadDrawer({ staff, id, tab, now }: { staff: Staff; id: st
   if (!c) return <MissingLead />;
 
   const desk = clientDesk(c);
-  const [stages, sources, tags, library, people, counts] = await Promise.all([
+  const [stages, sources, tags, library, people, counts, owners] = await Promise.all([
     stagesFor(desk),
     allSources(),
     tagsForClient(c.id).catch(() => []),
@@ -88,6 +89,7 @@ export async function LeadDrawer({ staff, id, tab, now }: { staff: Staff; id: st
               (SELECT COUNT(*) FROM lead_visits WHERE client_id = ? AND status IN ('requested', 'confirmed')) AS visits`,
       [c.id, c.id, c.id, c.id],
     ).catch(() => null),
+    staff.role === "admin" ? staffOptions() : Promise.resolve([]),
   ]);
   const person = (pid: string | null) => people.find((p) => p.id === pid);
   const agent = person(c.assigned_to);
@@ -231,7 +233,16 @@ export async function LeadDrawer({ staff, id, tab, now }: { staff: Staff; id: st
           {field("Mobile", <a href={`tel:+${c.phone}`}>{displayPhone(c.phone)}</a>)}
           {field("Alternate phone", c.alt_phone)}
           {field("Email", c.email ? <a href={`mailto:${c.email}`}>{c.email}</a> : null, true)}
-          {field("Agent", agent ? (agent.name ?? agent.email) : null)}
+          {staff.role === "admin" ? (
+            <div className="dw-field">
+              <div className="dw-field-lbl">Owner</div>
+              <div className="dw-field-val">
+                <OwnerPicker clientId={c.id} ownerId={c.assigned_to} staff={owners} />
+              </div>
+            </div>
+          ) : (
+            field("Owner", agent ? (agent.name ?? agent.email) : null)
+          )}
           {field("Source", sourceLabel(sources, c.source))}
           {field("Next follow-up", c.next_follow_up ? <span className={new Date(c.next_follow_up).getTime() < now ? "font-bold text-red-600" : ""}>{formatDateTime(c.next_follow_up)}</span> : null)}
           {field("Last contact", c.last_contact_at ? formatDateTime(c.last_contact_at) : null)}

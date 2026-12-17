@@ -29,6 +29,7 @@ import { ShortlistSelectionProvider } from "@/components/crm/shortlist/selection
 import { ShortlistPanel } from "@/components/crm/shortlist/ShortlistPanel";
 import { ClientVisits } from "@/components/crm/visits/ClientVisits";
 import { ConvertToDeal } from "@/components/deals/ConvertToDeal";
+import { OwnerPicker } from "@/components/crm/OwnerPicker";
 import { HighlightStar } from "@/components/leads/LeadRowParts";
 import { IconMail, IconPhone, IconWhatsApp } from "@/components/leads/icons";
 import { markEnquiryRead } from "../../../crm-actions";
@@ -236,7 +237,15 @@ export default async function ClientPage({ params }: PageProps<"/admin/clients/[
                   <FollowUp at={c.next_follow_up} now={now} />
                 </Row>
                 <Row term="Last contact">{formatDateTime(c.last_contact_at)}</Row>
-                <Row term="Agent">{agent ? (agent.name ?? agent.email) : <span className="text-amber-700">Unassigned</span>}</Row>
+                <Row term="Owner">
+                  {staff.role === "admin" ? (
+                    <OwnerPicker clientId={c.id} ownerId={c.assigned_to} staff={staffList} />
+                  ) : agent ? (
+                    (agent.name ?? agent.email)
+                  ) : (
+                    <span className="text-amber-700">Unassigned</span>
+                  )}
+                </Row>
                 {broker && (
                   <Row term="Broker">
                     {broker.name ?? broker.email}
