@@ -27,10 +27,12 @@ export default async function NewBroadcastPage() {
       "SELECT id, name FROM users WHERE role IN ('admin', 'agent') AND is_active = 1 AND (agent_type IS NULL OR agent_type = 'agent') ORDER BY name",
     ),
     db.all<{ id: number; label: string }>("SELECT id, label FROM lead_tags WHERE is_active = 1 ORDER BY position, label"),
+    // Leads per listing (its own lead, or an enquiry about it). No FROM (SELECT …) here: MariaDB,
+    // the live database, can't see p.id inside a derived table.
     db.all<{ id: string; reference_no: string; title: string; locality: string; listing_type: "sale" | "rent"; price: number; status: string; leads: number }>(
       `SELECT p.id, p.reference_no, p.title, p.locality, p.listing_type, p.price, p.status,
-              (SELECT COUNT(DISTINCT x.cid) FROM (SELECT e.client_id AS cid FROM enquiries e WHERE e.property_id = p.id AND e.client_id IS NOT NULL
-                                                  UNION SELECT c.id FROM clients c WHERE c.property_id = p.id AND c.deleted_at IS NULL) x) AS leads
+              (SELECT COUNT(*) FROM clients c WHERE c.deleted_at IS NULL
+                  AND (c.property_id = p.id OR EXISTS (SELECT 1 FROM enquiries e WHERE e.client_id = c.id AND e.property_id = p.id))) AS leads
          FROM properties p WHERE p.status <> 'draft' ORDER BY leads DESC, p.created_at DESC LIMIT 500`,
     ),
     db.all<{ localities: string }>("SELECT localities FROM clients WHERE deleted_at IS NULL AND localities IS NOT NULL AND localities <> ''"),
