@@ -13,7 +13,7 @@ import { CLIENT_TYPES } from "@/lib/crm-constants";
 import { site } from "@/lib/site";
 import type { LeadIntegration, LeadIntegrationOutcome } from "@/lib/types";
 import { SettingsFrame } from "../SettingsNav";
-import { AddFbPage, CopyField, FbPageCard, RetryLeadButton, type FbPageView } from "./FbAdsManager";
+import { AddFbPage, ConnectFbAccount, CopyField, FbAccountList, FbPageCard, RetryLeadButton, type FbAccountView, type FbPageView } from "./FbAdsManager";
 
 export const metadata: Metadata = { title: "Facebook & Instagram ads" };
 
@@ -74,11 +74,23 @@ export default async function FacebookAdsSettingsPage() {
       lastReceived: r.last_received_at,
       lastError: r.last_error,
       lastErrorWhen: r.last_error_at,
+      accountName: cfg?.accountName ?? null,
+      accountId: cfg?.accountId ?? null,
     };
   });
   const pageName = new Map(rows.map((r) => [r.id, r.name]));
   const srcOptions = sourceOptions(sources, null);
   const connected = pages.some((p) => p.isActive && !p.gaps.length);
+  const hasSavedSecret = rows.some((r) => Boolean(readFbConfig(r)?.appSecret));
+  const accountMap = new Map<string, FbAccountView>();
+  for (const p of pages) {
+    if (!p.accountId) continue;
+    const a = accountMap.get(p.accountId) ?? { id: p.accountId, name: p.accountName ?? "Facebook account", pages: [] };
+    a.pages.push(p.name);
+    accountMap.set(p.accountId, a);
+  }
+  const accountList = [...accountMap.values()];
+  const accounts = accountList.map((a) => a.name);
 
   return (
     <SettingsFrame
@@ -107,11 +119,12 @@ export default async function FacebookAdsSettingsPage() {
           </div>
           <p className="mt-1 text-sm text-[var(--s-muted)]">
             {connected
-              ? `${pages.filter((p) => p.isActive && !p.gaps.length).length} of ${pages.length} page${pages.length === 1 ? "" : "s"} ready to receive leads.`
+              ? `${pages.filter((p) => p.isActive && !p.gaps.length).length} of ${pages.length} page${pages.length === 1 ? "" : "s"} ready to receive leads${accounts.length ? `, from ${accounts.length} Facebook account${accounts.length === 1 ? "" : "s"} (${accounts.join(", ")})` : ""}.`
               : pages.length
                 ? "Finish the setup below: each page needs its page access token and the app secret."
-                : "No Facebook page connected yet. Add one to start receiving leads from your ads."}
+                : "No Facebook page connected yet. Connect a Facebook account to pick its pages, or add a page by hand."}
           </p>
+          <FbAccountList accounts={accountList} />
         </section>
       )}
 
@@ -127,7 +140,12 @@ export default async function FacebookAdsSettingsPage() {
               lastErrorText={formatDateTime(p.lastErrorWhen)}
             />
           ))}
-          {secretOk && <AddFbPage key={pages.length} stageMap={stages} sources={srcOptions} startOpen={!pages.length} />}
+          {secretOk && (
+            <div className="flex flex-col gap-4">
+              <ConnectFbAccount sources={srcOptions} hasSavedSecret={hasSavedSecret} startOpen={!pages.length} />
+              <AddFbPage key={pages.length} stageMap={stages} sources={srcOptions} startOpen={false} />
+            </div>
+          )}
         </>
       )}
 
@@ -139,16 +157,19 @@ export default async function FacebookAdsSettingsPage() {
         </div>
         <ol className="mt-5 list-decimal space-y-3 pl-5 text-sm text-[var(--s-text-2)]">
           <li>
-            In the Meta app, add the <b>Webhooks</b> product. Choose <b>Page</b>, press <b>Subscribe to this object</b>, paste the callback URL above and the page&apos;s <b>verify token</b> (shown on the page card after you add it), then <b>Verify and save</b>.
+            In the Meta app, add the <b>Webhooks</b> product. Choose <b>Page</b>, press <b>Subscribe to this object</b>, paste the callback URL above and the <b>verify token</b> (shown on each page card after you connect a page; pages on the same app share one), then <b>Verify and save</b>. One callback serves every page and account.
           </li>
           <li>
             In the Page webhook fields, subscribe to <b>leadgen</b>.
           </li>
           <li>
-            Get a <b>page access token</b> with leads_retrieval, pages_manage_metadata, pages_show_list and pages_read_engagement. A system user in Business Settings → Users → System users gives a token that doesn&apos;t expire. Copy the <b>app secret</b> from App settings → Basic.
+            Copy the <b>App ID</b> and <b>app secret</b> from App settings → Basic. Get an <b>access token for each Facebook account</b> that manages your pages, with leads_retrieval,
+            pages_show_list, pages_manage_metadata, pages_read_engagement and ads_management: Graph API Explorer → your app → Get User Access Token, or a system user in Business
+            Settings → Users → System users (its token doesn&apos;t expire).
           </li>
           <li>
-            Add the page here with the page ID, token and app secret. Press <b>Test connection</b>, then <b>Subscribe page to leads</b>.
+            Press <b>Connect a Facebook account</b>, paste the token, App ID and app secret, tick the pages and press <b>Connect</b>. Each page is subscribed to leads for you. Do the same
+            for every other account. (Or add a single page by hand with its page ID and page access token.)
           </li>
           <li>
             In Business Settings → Integrations → <b>Leads access</b>, make sure this app (or its system user) is allowed to read the page&apos;s leads.

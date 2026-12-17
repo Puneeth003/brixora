@@ -5,7 +5,19 @@ import { useActionState, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Dropdown, type DropdownOption } from "@/components/Dropdown";
 import { useConfirm } from "@/components/ConfirmDialog";
-import { deleteFbPage, newFbVerifyToken, retryFbLead, saveFbPage, setFbPageActive, subscribeFbPageAction, testFbPage } from "@/app/admin/fb-ads-actions";
+import {
+  connectFbAccountPages,
+  deleteFbPage,
+  findFbAccountPages,
+  newFbVerifyToken,
+  removeFbAccount,
+  retryFbLead,
+  saveFbPage,
+  setFbPageActive,
+  subscribeFbPageAction,
+  testFbPage,
+  type FindPagesState,
+} from "@/app/admin/fb-ads-actions";
 import { DESKS, type Desk } from "@/lib/desks";
 import { mergedStages, type StageMap } from "@/lib/lead-stages-shared";
 import { CLIENT_TYPES } from "@/lib/crm-constants";
@@ -34,6 +46,9 @@ export type FbPageView = {
   lastReceived: string | null;
   lastError: string | null;
   lastErrorWhen: string | null;
+  /** The Facebook account it was connected through, if any. */
+  accountName: string | null;
+  accountId: string | null;
 };
 
 function Status({ state }: { state: ActionState }) {
@@ -238,8 +253,8 @@ export function AddFbPage({ stageMap, sources, startOpen }: { stageMap: StageMap
   const [open, setOpen] = useState(startOpen);
   if (!open) {
     return (
-      <button type="button" onClick={() => setOpen(true)} className="btn-primary px-4 py-2 text-sm">
-        Add a Facebook page
+      <button type="button" onClick={() => setOpen(true)} className="btn-secondary px-4 py-2 text-sm">
+        Add one page by hand
       </button>
     );
   }
@@ -249,6 +264,252 @@ export function AddFbPage({ stageMap, sources, startOpen }: { stageMap: StageMap
       <p className="mt-1 mb-5 text-sm text-[var(--s-muted)]">One entry per page that runs lead ads. Instagram lead ads come through the Facebook page linked to the Instagram account.</p>
       <FbPageForm stageMap={stageMap} sources={sources} onDone={startOpen ? undefined : () => setOpen(false)} />
     </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Connect a Facebook account (any number of accounts, any of their pages)
+// ---------------------------------------------------------------------------
+
+export function ConnectFbAccount({ sources, hasSavedSecret, startOpen }: { sources: DropdownOption[]; hasSavedSecret: boolean; startOpen: boolean }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(startOpen);
+  const [found, find, finding] = useActionState<FindPagesState, FormData>(findFbAccountPages, null);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [desk, setDesk] = useState("");
+  const [source, setSource] = useState("facebook_ads");
+  const [result, setResult] = useState<ActionState>(null);
+  const [connecting, start] = useTransition();
+  const [formKey, setFormKey] = useState(0);
+
+  const list = found?.ok ? found : null;
+  // Tick every new page the account can read leads from, each time a list arrives.
+  const [seenTicket, setSeenTicket] = useState<string | null>(null);
+  if (list && list.ticket !== seenTicket) {
+    setSeenTicket(list.ticket);
+    setPicked(new Set(list.pages.filter((p) => !p.connectedAs && p.canLeads).map((p) => p.id)));
+    setResult(null);
+  }
+
+  function toggle(id: string) {
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function connect() {
+    if (!list) return;
+    start(async () => {
+      try {
+        const r = await connectFbAccountPages({ ticket: list.ticket, pageIds: [...picked], desk, source });
+        setResult(r);
+        if (r?.ok) {
+          setFormKey((k) => k + 1);
+          router.refresh();
+        }
+      } catch {
+        setResult({ ok: false, error: "Something went wrong. Try again." });
+      }
+    });
+  }
+
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="btn-primary px-4 py-2 text-sm">
+        Connect a Facebook account
+      </button>
+    );
+  }
+
+  return (
+    <section className="card p-6 sm:p-7">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-lg font-extrabold text-[var(--s-text)]">Connect a Facebook account</h2>
+          <p className="mt-1 text-sm text-[var(--s-muted)]">
+            Paste an access token for a Facebook account (yours, a colleague&apos;s, or a system user from Business Settings) and choose which of its pages send leads here. Repeat for
+            as many accounts as you like.
+          </p>
+        </div>
+        {!startOpen && (
+          <button type="button" onClick={() => setOpen(false)} className="btn-secondary px-3 py-2 text-xs">
+            Close
+          </button>
+        )}
+      </div>
+
+      <form key={formKey} action={find} className="mt-5 grid gap-4 sm:grid-cols-2">
+        <div className="sm:col-span-2">
+          <label className="label" htmlFor="fba-token">
+            Account access token
+          </label>
+          <input id="fba-token" name="account_token" type="password" autoComplete="off" spellCheck={false} required className="input font-mono" placeholder="Starts with EAA…" />
+          <p className="mt-1 text-xs text-[var(--s-muted)]">
+            Graph API Explorer → your app → User token with leads_retrieval, pages_show_list, pages_manage_metadata, pages_read_engagement and ads_management. Never stored: only
+            each page&apos;s own token is kept, encrypted.
+          </p>
+        </div>
+        <div>
+          <label className="label" htmlFor="fba-appid">
+            App ID
+          </label>
+          <input id="fba-appid" name="app_id" inputMode="numeric" pattern="\d{5,25}" className="input font-mono" placeholder="Recommended" />
+          <p className="mt-1 text-xs text-[var(--s-muted)]">With it, page tokens never expire. Without it, a token from Graph API Explorer stops working within hours.</p>
+        </div>
+        <div>
+          <label className="label" htmlFor="fba-secret">
+            App secret
+          </label>
+          <input
+            id="fba-secret"
+            name="app_secret"
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            required={!hasSavedSecret}
+            className="input font-mono"
+            placeholder={hasSavedSecret ? "Saved. Leave blank to use it." : "App settings → Basic → App secret"}
+          />
+        </div>
+        <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
+          <button disabled={finding} className="btn-primary px-4 py-2 text-sm">
+            {finding ? "Looking…" : list ? "Find pages again" : "Find pages"}
+          </button>
+          {found && !found.ok && <Status state={found} />}
+        </div>
+      </form>
+
+      {list && (
+        <div className="mt-6 border-t border-[var(--s-border)] pt-5">
+          <p className="text-sm font-bold text-[var(--s-text)]">
+            Pages managed by {list.accountName} <span className="font-semibold text-[var(--s-muted)]">({list.pages.length})</span>
+          </p>
+          {!list.longLived && (
+            <p className="mt-2 rounded-2xl bg-amber-50 px-4 py-3 text-xs text-amber-900">
+              This token wasn&apos;t swapped for a long-lived one. That&apos;s fine for a system user token; for a personal token from Graph API Explorer, add the App ID and find the pages
+              again, or the pages will stop receiving leads when it expires.
+            </p>
+          )}
+          <div className="mt-3 flex gap-3 text-xs font-bold">
+            <button type="button" className="text-[var(--brand)] hover:underline" onClick={() => setPicked(new Set(list.pages.map((p) => p.id)))}>
+              Tick all
+            </button>
+            <button type="button" className="text-[var(--brand)] hover:underline" onClick={() => setPicked(new Set())}>
+              Clear
+            </button>
+          </div>
+          <ul className="mt-2 max-h-80 divide-y divide-[var(--s-border)] overflow-y-auto rounded-2xl border border-[var(--s-border)]">
+            {list.pages.map((p) => (
+              <li key={p.id}>
+                <label className="flex cursor-pointer items-center gap-3 px-4 py-3 hover:bg-[var(--s-seg)]">
+                  <input type="checkbox" checked={picked.has(p.id)} onChange={() => toggle(p.id)} className="size-4 accent-[var(--brand)]" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-bold text-[var(--s-text)]">{p.name}</span>
+                    <span className="block text-xs text-[var(--s-muted)]">
+                      <span className="font-mono">{p.id}</span>
+                      {p.connectedAs ? ` · already connected${p.connectedAs !== p.name ? ` as "${p.connectedAs}"` : ""}: ticking gives it a fresh token` : ""}
+                      {!p.canLeads ? " · this account may not have permission to read its leads" : ""}
+                    </span>
+                  </span>
+                  {p.connectedAs && <span className="badge bg-emerald-100 text-emerald-800">Connected</span>}
+                </label>
+              </li>
+            ))}
+          </ul>
+
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="label" htmlFor="fba-desk">
+                Desk for new pages
+              </label>
+              <Dropdown id="fba-desk" variant="field" label="Desk for new pages" options={DESK_OPTIONS} value={desk} onChange={setDesk} />
+            </div>
+            <div>
+              <label className="label" htmlFor="fba-source">
+                Lead source for new pages
+              </label>
+              <Dropdown id="fba-source" variant="field" label="Lead source for new pages" options={sources} value={source} onChange={setSource} searchable={sources.length > 8} />
+            </div>
+            <p className="text-xs text-[var(--s-muted)] sm:col-span-2">New pages start in the New stage. Change any page&apos;s desk, lead type, stage or source afterwards with its Edit button.</p>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <button type="button" disabled={connecting || !picked.size} onClick={connect} className="btn-primary px-4 py-2 text-sm">
+              {connecting ? "Connecting…" : `Connect ${picked.size} page${picked.size === 1 ? "" : "s"}`}
+            </button>
+            <Status state={result} />
+          </div>
+        </div>
+      )}
+      {!list && result && (
+        <div className="mt-4">
+          <Status state={result} />
+        </div>
+      )}
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Connected accounts
+// ---------------------------------------------------------------------------
+
+export type FbAccountView = { id: string; name: string; pages: string[] };
+
+export function FbAccountList({ accounts }: { accounts: FbAccountView[] }) {
+  const router = useRouter();
+  const [confirm, dialog] = useConfirm();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [state, setState] = useState<ActionState>(null);
+  const [, start] = useTransition();
+
+  async function remove(a: FbAccountView) {
+    const ok = await confirm({
+      title: `Remove ${a.name}?`,
+      message: `Disconnects ${a.pages.length === 1 ? "its page" : `all ${a.pages.length} of its pages`} (${a.pages.join(", ")}). New form fills on ${a.pages.length === 1 ? "it" : "them"} stop reaching the CRM. Leads already added stay where they are.`,
+      confirmLabel: "Remove account",
+      danger: true,
+    });
+    if (!ok) return;
+    setBusy(a.id);
+    setState(null);
+    start(async () => {
+      try {
+        setState(await removeFbAccount(a.id));
+        router.refresh();
+      } catch {
+        setState({ ok: false, error: "Something went wrong. Try again." });
+      } finally {
+        setBusy(null);
+      }
+    });
+  }
+
+  if (!accounts.length && !state) return null;
+  return (
+    <div className="mt-5 border-t border-[var(--s-border)] pt-4">
+      {dialog}
+      <p className="text-sm font-bold text-[var(--s-text)]">Facebook accounts</p>
+      <ul className="mt-2 divide-y divide-[var(--s-border)]">
+        {accounts.map((a) => (
+          <li key={a.id} className="flex items-center justify-between gap-3 py-3">
+            <div className="min-w-0">
+              <p className="truncate text-sm font-bold text-[var(--s-text)]">{a.name}</p>
+              <p className="truncate text-xs text-[var(--s-muted)]">
+                {a.pages.length} page{a.pages.length === 1 ? "" : "s"} · {a.pages.join(", ")}
+              </p>
+            </div>
+            <button type="button" disabled={!!busy} onClick={() => remove(a)} className="btn-danger shrink-0 px-3 py-2 text-xs">
+              {busy === a.id ? "Removing…" : "Remove"}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <Status state={state} />
+    </div>
   );
 }
 
@@ -318,7 +579,8 @@ export function FbPageCard({ page, stageMap, sources, lastReceivedText, lastErro
             <span className={`badge ${status.tone}`}>{status.label}</span>
           </div>
           <p className="mt-1 text-sm text-[var(--s-muted)]">
-            Page <span className="font-mono">{page.pageId}</span> · {page.summary}
+            Page <span className="font-mono">{page.pageId}</span>
+            {page.accountName ? ` · via ${page.accountName}` : ""} · {page.summary}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

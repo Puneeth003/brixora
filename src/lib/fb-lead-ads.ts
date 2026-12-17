@@ -30,7 +30,15 @@ const KEEP_EVENTS = 200;
 const STALE_CLAIM_MINUTES = 10;
 const PROCESSING = "processing";
 
-export type FbConfig = { pageAccessToken: string; appSecret: string; verifyToken: string; graphVersion?: string };
+export type FbConfig = {
+  pageAccessToken: string;
+  appSecret: string;
+  verifyToken: string;
+  graphVersion?: string;
+  /** Set when the page was connected through a Facebook account (Connect a Facebook account). */
+  accountId?: string;
+  accountName?: string;
+};
 
 export function readFbConfig(row: Pick<LeadIntegration, "config_enc">): FbConfig | null {
   if (!row.config_enc) return null;
@@ -43,6 +51,8 @@ export function readFbConfig(row: Pick<LeadIntegration, "config_enc">): FbConfig
       appSecret: String(c.appSecret ?? ""),
       verifyToken: String(c.verifyToken ?? ""),
       graphVersion: c.graphVersion ? String(c.graphVersion) : undefined,
+      accountId: c.accountId ? String(c.accountId) : undefined,
+      accountName: c.accountName ? String(c.accountName) : undefined,
     };
   } catch {
     return null;
@@ -178,6 +188,69 @@ export async function subscribeFbPage(row: LeadIntegration): Promise<{ ok: true 
     return r.success === false ? { ok: false, error: "Facebook didn't confirm the subscription." } : { ok: true };
   } catch (err) {
     return { ok: false, error: err instanceof GraphError ? err.message : "Couldn't subscribe the page." };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Facebook accounts: connect every page an account manages in one go
+// ---------------------------------------------------------------------------
+// An admin pastes an account token (a person's user token from Graph API Explorer, or a
+// system user token from Business Settings). Its /me/accounts list gives each page it
+// manages with that page's own access token; each ticked page becomes an ordinary
+// fb_lead_ads row, so the webhook and everything else work unchanged. A user token is first
+// swapped for a long-lived one when the app ID is known: page tokens made from it don't expire.
+
+export type FbAccountPage = { id: string; name: string; accessToken: string; tasks: string[] };
+export type FbAccount = { id: string; name: string; token: string; longLived: boolean; pages: FbAccountPage[] };
+
+const MAX_ACCOUNT_PAGES = 500;
+
+/** Swaps a short-lived user token for a 60-day one. Returns null when Meta refuses (e.g. a system user token). */
+async function longLivedUserToken(token: string, appId: string, appSecret: string, version: string): Promise<string | null> {
+  const url = new URL(`https://graph.facebook.com/${version}/oauth/access_token`);
+  url.search = new URLSearchParams({ grant_type: "fb_exchange_token", client_id: appId, client_secret: appSecret, fb_exchange_token: token }).toString();
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(8000), cache: "no-store" });
+    const json = (await res.json().catch(() => ({}))) as { access_token?: string };
+    return res.ok && json.access_token ? json.access_token : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The account behind a token and every page it manages (with each page's token). */
+export async function loadFbAccount(input: { token: string; appSecret: string; appId?: string }): Promise<{ ok: true; account: FbAccount } | { ok: false; error: string }> {
+  const version = DEFAULT_GRAPH_VERSION;
+  let token = input.token;
+  let longLived = false;
+  if (input.appId) {
+    const swapped = await longLivedUserToken(token, input.appId, input.appSecret, version);
+    if (swapped) {
+      token = swapped;
+      longLived = true;
+    }
+  }
+  const cfg: FbConfig = { pageAccessToken: token, appSecret: input.appSecret, verifyToken: "" };
+  try {
+    const me = await graph<{ id?: string; name?: string }>(cfg, "me", { fields: "id,name" });
+    const pages: FbAccountPage[] = [];
+    let after: string | undefined;
+    for (let i = 0; i < 10 && pages.length < MAX_ACCOUNT_PAGES; i++) {
+      const res = await graph<{ data?: { id?: string; name?: string; access_token?: string; tasks?: string[] }[]; paging?: { cursors?: { after?: string }; next?: string } }>(
+        cfg,
+        "me/accounts",
+        { fields: "id,name,access_token,tasks", limit: "100", ...(after ? { after } : {}) },
+      );
+      for (const p of res.data ?? []) {
+        if (p.id && /^\d{1,40}$/.test(p.id) && p.access_token) pages.push({ id: p.id, name: (p.name ?? p.id).slice(0, 120), accessToken: p.access_token, tasks: p.tasks ?? [] });
+      }
+      after = res.paging?.next ? res.paging.cursors?.after : undefined;
+      if (!after) break;
+    }
+    return { ok: true, account: { id: String(me.id ?? ""), name: (me.name ?? "Facebook account").slice(0, 120), token, longLived, pages } };
+  } catch (err) {
+    const msg = err instanceof GraphError ? err.message.replace("page access token", "access token") : "Couldn't reach Facebook.";
+    return { ok: false, error: msg };
   }
 }
 
