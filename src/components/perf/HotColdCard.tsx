@@ -5,8 +5,8 @@ import { COLD_AFTER_DAYS, coldListings, daysLiveOf, hotListings } from "@/lib/li
 import { nowMs } from "@/lib/time";
 import { HotColdList } from "./HotColdTable";
 
-// Dashboard card "Hot & cold listings" (feature owner_perf): most enquiries per view, and
-// listings live over 21 days with no enquiries, on the active desk. Links to
+// Dashboard card "Hot & cold listings" (feature owner_perf): most leads in 30 days, and
+// listings live over 21 days with no leads, on the active desk. Links to
 // /admin/insights/listings. Admin dashboard only (the dashboard renders it for admins).
 
 const SHOW = 3;
@@ -36,24 +36,24 @@ export async function HotColdCard({ desk }: { desk: Desk | null }) {
           <h3 className="mb-2 flex items-center gap-2 text-sm font-bold">
             Hot
             <span className="rounded-lg bg-[var(--s-seg)] px-2 py-0.5 text-xs font-bold tabular-nums">{hot.total}</span>
-            <span className="font-normal text-[var(--s-muted)]">most enquiries per view, 30 days</span>
+            <span className="font-normal text-[var(--s-muted)]">most leads, 30 days</span>
           </h3>
           {hot.rows.length ? (
             <HotColdList rows={hot.rows} kind="hot" daysLive={daysLive} />
           ) : (
-            <p className="rounded-2xl bg-[var(--s-seg)] px-3 py-2.5 text-xs text-[var(--s-muted)]">No listing has enough views and enquiries this month yet.</p>
+            <p className="rounded-2xl bg-[var(--s-seg)] px-3 py-2.5 text-xs text-[var(--s-muted)]">No listing has had a lead in the last 30 days.</p>
           )}
         </div>
         <div>
           <h3 className="mb-2 flex items-center gap-2 text-sm font-bold">
             Cold
             <span className="rounded-lg bg-[var(--s-seg)] px-2 py-0.5 text-xs font-bold tabular-nums">{cold.total}</span>
-            <span className="font-normal text-[var(--s-muted)]">live {COLD_AFTER_DAYS}+ days, no enquiries</span>
+            <span className="font-normal text-[var(--s-muted)]">live {COLD_AFTER_DAYS}+ days, no leads</span>
           </h3>
           {cold.rows.length ? (
             <HotColdList rows={cold.rows} kind="cold" daysLive={daysLive} />
           ) : (
-            <p className="rounded-2xl bg-[var(--s-seg)] px-3 py-2.5 text-xs text-[var(--s-muted)]">Every listing live {COLD_AFTER_DAYS} days or more has had an enquiry.</p>
+            <p className="rounded-2xl bg-[var(--s-seg)] px-3 py-2.5 text-xs text-[var(--s-muted)]">Every listing live {COLD_AFTER_DAYS} days or more has had a lead.</p>
           )}
         </div>
       </div>

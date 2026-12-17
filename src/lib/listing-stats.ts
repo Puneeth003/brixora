@@ -40,7 +40,7 @@ const VISIT_REQUEST_SQL = "e.message LIKE 'Requested site visit:%'";
 
 /** Live listings that leads count as hot or cold against; shorter than this is too new to judge. */
 export const COLD_AFTER_DAYS = 21;
-/** Fewer views than this in the window says nothing about enquiries per view. */
+/** Fewer views than this in the window says nothing about leads per view (shown as –). */
 export const HOT_MIN_VIEWS = 10;
 /** Hot and cold look at this many recent days. */
 export const WINDOW_DAYS = 30;
@@ -168,13 +168,28 @@ export type HotColdRow = {
   enquiries: number;
 };
 
+/**
+ * Leads for a listing: website enquiries about it, plus leads in Leads linked to it that
+ * didn't come from one of those enquiries (added by hand, WhatsApp, walk-in, ad forms…),
+ * so nothing is counted twice. Trashed leads don't count. `since` limits both to a window.
+ */
+const leadCountSql = (since: boolean) => `(
+  (SELECT COUNT(*) FROM enquiries e WHERE e.property_id = p.id${since ? " AND e.created_at >= ?" : ""})
+  + (SELECT COUNT(*) FROM clients cl WHERE cl.property_id = p.id AND cl.deleted_at IS NULL${since ? " AND cl.created_at >= ?" : ""}
+       AND NOT EXISTS (SELECT 1 FROM enquiries e2 WHERE e2.client_id = cl.id AND e2.property_id = p.id))
+)`;
+
+/** Any lead at all for the listing (see leadCountSql). */
+const HAS_LEAD_SQL = `(EXISTS (SELECT 1 FROM enquiries e WHERE e.property_id = p.id)
+  OR EXISTS (SELECT 1 FROM clients cl WHERE cl.property_id = p.id AND cl.deleted_at IS NULL))`;
+
 const ROW_SELECT = (from30: string, since30: Date) => ({
   sql: `SELECT p.id, p.reference_no, p.title, p.locality, p.listing_type, p.price, p.approved_at, ${liveSinceSql("p")} AS live_since,
                COALESCE((SELECT SUM(v.views) FROM property_view_stats v WHERE v.property_id = p.id AND v.day >= ?), 0) AS views30,
-               (SELECT COUNT(*) FROM enquiries e WHERE e.property_id = p.id AND e.created_at >= ?) AS enquiries30,
-               (SELECT COUNT(*) FROM enquiries e WHERE e.property_id = p.id) AS enquiries
+               ${leadCountSql(true)} AS enquiries30,
+               ${leadCountSql(false)} AS enquiries
           FROM public_properties p`,
-  values: [from30, since30] as unknown[],
+  values: [from30, since30, since30] as unknown[],
 });
 
 const toRow = (r: HotColdRow): HotColdRow => ({
@@ -186,8 +201,8 @@ const toRow = (r: HotColdRow): HotColdRow => ({
 });
 
 /**
- * Live listings drawing the most enquiries per view in the last 30 days. A listing needs
- * HOT_MIN_VIEWS views and at least one enquiry in the window to be ranked.
+ * Live listings with leads in the last 30 days, most leads first; listings with
+ * HOT_MIN_VIEWS views or more then rank by leads per view (fewer views say little).
  */
 export async function hotListings(desk: Desk | null, nowMs: number, limit: number, offset = 0) {
   const from30 = istDay(nowMs - (WINDOW_DAYS - 1) * DAY_MS);
@@ -196,27 +211,26 @@ export async function hotListings(desk: Desk | null, nowMs: number, limit: numbe
   const base = ROW_SELECT(from30, since30);
   const inner = `${base.sql} WHERE ${f.sql}`;
   const values = [...base.values, ...f.values];
-  const where = "t.views30 >= ? AND t.enquiries30 > 0";
+  const where = "t.enquiries30 > 0";
   const [total, rows] = await Promise.all([
-    db.count(`SELECT COUNT(*) FROM (${inner}) t WHERE ${where}`, [...values, HOT_MIN_VIEWS]),
-    db.all<HotColdRow>(`SELECT t.* FROM (${inner}) t WHERE ${where} ORDER BY t.enquiries30 / t.views30 DESC, t.enquiries30 DESC LIMIT ? OFFSET ?`, [
-      ...values,
-      HOT_MIN_VIEWS,
-      limit,
-      offset,
-    ]),
+    db.count(`SELECT COUNT(*) FROM (${inner}) t WHERE ${where}`, values),
+    db.all<HotColdRow>(
+      `SELECT t.* FROM (${inner}) t WHERE ${where}
+        ORDER BY t.enquiries30 DESC, CASE WHEN t.views30 >= ? THEN t.enquiries30 / t.views30 ELSE 0 END DESC, t.views30 DESC LIMIT ? OFFSET ?`,
+      [...values, HOT_MIN_VIEWS, limit, offset],
+    ),
   ]);
   return { total, rows: rows.map(toRow) };
 }
 
-/** Listings live for more than COLD_AFTER_DAYS with no enquiry at all, longest-waiting first. */
+/** Listings live for more than COLD_AFTER_DAYS with no lead at all (see leadCountSql), longest-waiting first. */
 export async function coldListings(desk: Desk | null, nowMs: number, limit: number, offset = 0) {
   const from30 = istDay(nowMs - (WINDOW_DAYS - 1) * DAY_MS);
   const since30 = new Date(nowMs - WINDOW_DAYS * DAY_MS);
   const liveBefore = new Date(nowMs - COLD_AFTER_DAYS * DAY_MS);
   const f = propertyDeskFilter(desk, "p");
   const base = ROW_SELECT(from30, since30);
-  const where = `${liveSinceSql("p")} < ? AND NOT EXISTS (SELECT 1 FROM enquiries e WHERE e.property_id = p.id) AND ${f.sql}`;
+  const where = `${liveSinceSql("p")} < ? AND NOT ${HAS_LEAD_SQL} AND ${f.sql}`;
   const values = [liveBefore, ...f.values];
   const [total, rows] = await Promise.all([
     db.count(`SELECT COUNT(*) FROM public_properties p WHERE ${where}`, values),

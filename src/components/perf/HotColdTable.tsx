@@ -1,11 +1,12 @@
 import Link from "next/link";
-import type { HotColdRow } from "@/lib/listing-stats";
+import { HOT_MIN_VIEWS, type HotColdRow } from "@/lib/listing-stats";
 import { formatNumber, formatPrice } from "@/lib/format";
 
 // Shared list of hot or cold listings (feature owner_perf): admin card and insights page.
 
+/** Leads per 100 views, once there are enough views for it to mean something. */
 export function perHundred(r: HotColdRow) {
-  return r.views30 > 0 ? ((r.enquiries30 / r.views30) * 100).toFixed(1) : "–";
+  return r.views30 >= HOT_MIN_VIEWS ? ((r.enquiries30 / r.views30) * 100).toFixed(1) : "–";
 }
 
 /** Compact rows for the dashboard card. */
@@ -25,8 +26,10 @@ export function HotColdList({ rows, kind, daysLive }: { rows: HotColdRow[]; kind
           <p className="shrink-0 text-right text-xs text-[var(--s-muted)] tabular-nums">
             {kind === "hot" ? (
               <>
-                <span className="block text-sm font-bold text-[var(--s-text)]">{perHundred(r)} / 100 views</span>
-                {r.enquiries30} enq · {formatNumber(r.views30)} views
+                <span className="block text-sm font-bold text-[var(--s-text)]">
+                  {r.enquiries30} lead{r.enquiries30 === 1 ? "" : "s"}
+                </span>
+                {formatNumber(r.views30)} views{perHundred(r) !== "–" ? ` · ${perHundred(r)} / 100` : ""}
               </>
             ) : (
               <>

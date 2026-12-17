@@ -9,8 +9,8 @@ import { nowMs } from "@/lib/time";
 import { Empty, PageHeader, Pagination, Table, Tabs, pageFrom } from "@/components/admin/ui";
 import { perHundred } from "@/components/perf/HotColdTable";
 
-// Hot & cold listings (feature owner_perf): live listings drawing the most enquiries per
-// view in the last 30 days, and those live for weeks with no enquiry at all. Admin only,
+// Hot & cold listings (feature owner_perf): live listings with the most leads (enquiries
+// plus linked leads) in the last 30 days, and those live for weeks with no lead at all. Admin only,
 // filtered by the desk switcher.
 
 export const metadata: Metadata = { title: "Hot & cold listings" };
@@ -42,8 +42,8 @@ export default async function Page({ searchParams }: Props) {
         title="Hot & cold listings"
         description={
           tab === "hot"
-            ? `Live listings with the most enquiries per view in the last ${WINDOW_DAYS} days (at least ${HOT_MIN_VIEWS} views and one enquiry).`
-            : `Listings live for more than ${COLD_AFTER_DAYS} days that have not had a single enquiry, longest first.`
+            ? `Live listings with leads in the last ${WINDOW_DAYS} days, most first. Leads are website enquiries plus leads in Leads linked to the listing. Per 100 views shows from ${HOT_MIN_VIEWS} views.`
+            : `Listings live for more than ${COLD_AFTER_DAYS} days that have not had a single lead, longest first.`
         }
       />
       <Tabs
@@ -56,8 +56,8 @@ export default async function Page({ searchParams }: Props) {
       {list.rows.length === 0 ? (
         <Empty>
           {tab === "hot"
-            ? `No listing has ${HOT_MIN_VIEWS} or more views and an enquiry in the last ${WINDOW_DAYS} days yet.`
-            : `Nothing here: every listing live for ${COLD_AFTER_DAYS} days or more has had at least one enquiry.`}
+            ? `No listing has had a lead in the last ${WINDOW_DAYS} days.`
+            : `Nothing here: every listing live for ${COLD_AFTER_DAYS} days or more has had at least one lead.`}
         </Empty>
       ) : (
         <Table>
@@ -66,7 +66,7 @@ export default async function Page({ searchParams }: Props) {
               <th>Listing</th>
               <th>Price</th>
               <th className="text-right">Views ({WINDOW_DAYS} days)</th>
-              <th className="text-right">Enquiries ({WINDOW_DAYS} days)</th>
+              <th className="text-right">Leads ({WINDOW_DAYS} days)</th>
               {tab === "hot" ? <th className="text-right">Per 100 views</th> : <th>Live since</th>}
               <th className="text-right">Days live</th>
             </tr>
