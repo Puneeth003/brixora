@@ -3,13 +3,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { requireAdmin } from "@/lib/auth";
-import { getDeal, shareOf } from "@/lib/deals";
+import { dealStaff, getDeal, shareOf } from "@/lib/deals";
 import { deskLabel } from "@/lib/desks";
 import { formatDate, formatNumber, formatPrice } from "@/lib/format";
 import { nowMs } from "@/lib/time";
 import { DealStatusBadge, FeeStatusBadge } from "@/components/deals/DealBadges";
 import { DealForm } from "@/components/deals/DealForm";
-import { DealStatusControls, FeeReceivedForm, PartnerPaidButton } from "@/components/deals/DealControls";
+import { DealStatusControls, FeeReceivedForm, PartnerPaidButton, StaffPaidButton } from "@/components/deals/DealControls";
 import { dealFormOptions } from "../form-data";
 
 export const metadata: Metadata = { title: "Deal" };
@@ -23,10 +23,11 @@ export default async function DealPage({ params, searchParams }: { params: Promi
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const deal = await getDeal(id);
   if (!deal) notFound();
-  const options = await dealFormOptions({ clientId: deal.client_id, propertyId: deal.property_id, agentId: deal.agent_id, partnerId: deal.partner_id });
+  const staff = await dealStaff(deal.id);
+  const options = await dealFormOptions({ clientId: deal.client_id, propertyId: deal.property_id, staffIds: staff.map((m) => m.user_id), partnerId: deal.partner_id });
   const today = new Date(nowMs() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
-  const agentAmount = deal.agent_id ? shareOf(deal.fee_amount, deal.agent_share_pct) : 0;
+  const staffAmount = staff.reduce((t, m) => t + shareOf(deal.fee_amount, m.share_pct), 0);
   const partnerAmount = deal.partner_id ? shareOf(deal.fee_amount, deal.partner_share_pct) : 0;
   const due = Math.max(0, deal.fee_amount - deal.fee_received);
   const received = deal.fee_amount ? Math.min(100, Math.round((deal.fee_received / deal.fee_amount) * 100)) : 0;
@@ -80,8 +81,7 @@ export default async function DealPage({ params, searchParams }: { params: Promi
               deal_value: String(deal.deal_value),
               fee_pct: pctText(deal.fee_pct),
               fee_amount: String(deal.fee_amount),
-              agent_id: deal.agent_id ?? "",
-              agent_share_pct: pctText(deal.agent_share_pct),
+              staff: staff.map((m) => ({ user_id: m.user_id, share_pct: pctText(m.share_pct) })),
               partner_id: deal.partner_id ?? "",
               partner_share_pct: pctText(deal.partner_share_pct),
               notes: deal.notes ?? "",
@@ -119,10 +119,37 @@ export default async function DealPage({ params, searchParams }: { params: Promi
 
           <section className="card space-y-3 p-6">
             <h2 className="text-lg font-extrabold tracking-tight">Commission</h2>
+            {staff.length ? (
+              <ul className="space-y-3">
+                {staff.map((m) => {
+                  const amount = shareOf(deal.fee_amount, m.share_pct);
+                  return (
+                    <li key={m.user_id} className="space-y-1.5 border-b border-[var(--s-border)] pb-3 text-sm">
+                      <div className="flex items-baseline justify-between gap-3">
+                        <span className="min-w-0 truncate font-bold text-[var(--s-text)]">
+                          {m.name}
+                          {!m.is_active && <span className="ml-1 text-xs font-semibold text-[var(--s-muted)]">(inactive)</span>}
+                        </span>
+                        <span className="font-bold tabular-nums text-[var(--s-text-2)]">
+                          {rs(amount)}
+                          {m.share_pct ? ` (${m.share_pct}%)` : ""}
+                        </span>
+                      </div>
+                      {deal.status === "closed" && amount > 0 ? (
+                        <StaffPaidButton id={deal.id} userId={m.user_id} paid={m.paid} paidAt={m.paid_at ? formatDate(m.paid_at) : null} amount={amount} name={m.name} />
+                      ) : (
+                        amount > 0 && <p className="text-xs text-[var(--s-muted)]">{deal.status === "cancelled" ? "Deal cancelled." : "Can be marked paid once the deal is closed."}</p>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="text-sm text-[var(--s-muted)]">No staff on this deal.</p>
+            )}
             <dl className="space-y-2 text-sm">
-              <Row label={`Agent${deal.agent_name ? `: ${deal.agent_name}` : ""}`} value={deal.agent_id ? `${rs(agentAmount)}${deal.agent_share_pct ? ` (${deal.agent_share_pct}%)` : ""}` : "None"} />
               <Row label={`Partner${deal.partner_name ? `: ${deal.partner_name}` : ""}`} value={deal.partner_id ? `${rs(partnerAmount)}${deal.partner_share_pct ? ` (${deal.partner_share_pct}%)` : ""}` : "None"} />
-              <Row label="We keep" value={rs(Math.max(0, deal.fee_amount - agentAmount - partnerAmount))} strong />
+              <Row label="We keep" value={rs(Math.max(0, deal.fee_amount - staffAmount - partnerAmount))} strong />
             </dl>
             {deal.partner_id && (
               <div className="border-t border-[var(--s-border)] pt-3">

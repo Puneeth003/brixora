@@ -24,13 +24,18 @@ export default async function NewDealPage({ searchParams }: { searchParams: Prom
   const client = clientId ? await db.one<Client>("SELECT * FROM clients WHERE id = ?", [clientId]) : null;
   const propertyId = one(sp.property) ?? client?.property_id ?? null;
   const [property, openDeal, agentOk, partnerOk] = await Promise.all([
-    propertyId ? db.one<Pick<Property, "id" | "title" | "listing_type" | "price">>("SELECT id, title, listing_type, price FROM properties WHERE id = ?", [propertyId]) : null,
+    propertyId ? db.one<Pick<Property, "id" | "title" | "listing_type" | "price" | "partner_id">>("SELECT id, title, listing_type, price, partner_id FROM properties WHERE id = ?", [propertyId]) : null,
     client ? db.one<{ id: string; title: string }>("SELECT id, title FROM deals WHERE client_id = ? AND status = 'in_progress' LIMIT 1", [client.id]) : null,
     client?.assigned_to
       ? db.one<{ id: string }>("SELECT id FROM users WHERE id = ? AND is_active = 1 AND (agent_type IS NULL OR agent_type <> 'broker')", [client.assigned_to])
       : null,
     client?.broker_id ? db.one<{ id: string }>("SELECT id FROM users WHERE id = ? AND is_active = 1 AND agent_type = 'broker'", [client.broker_id]) : null,
   ]);
+  // No referring partner on the client: the partner who gave us the listing, if any.
+  const listingPartner =
+    !partnerOk && property?.partner_id
+      ? await db.one<{ id: string }>("SELECT id FROM users WHERE id = ? AND is_active = 1 AND agent_type = 'broker'", [property.partner_id])
+      : null;
 
   const back = client ? `/admin/clients/${client.id}` : "/admin/deals";
 
@@ -66,9 +71,8 @@ export default async function NewDealPage({ searchParams }: { searchParams: Prom
     deal_value: property?.price ? String(property.price) : "",
     fee_pct: "",
     fee_amount: dealType === "rent" && property?.price ? String(property.price) : "",
-    agent_id: agentOk?.id ?? "",
-    agent_share_pct: "",
-    partner_id: partnerOk?.id ?? "",
+    staff: agentOk ? [{ user_id: agentOk.id, share_pct: "" }] : [],
+    partner_id: partnerOk?.id ?? listingPartner?.id ?? "",
     partner_share_pct: "",
     notes: "",
   };

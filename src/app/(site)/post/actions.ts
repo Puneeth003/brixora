@@ -16,24 +16,26 @@ type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string; field
 
 /**
  * Who is posting. Owners post their own property (WhatsApp sign-in). Staff (admins and
- * agents, never partners) add one for an owner from the admin panel ("Add property"):
- * then `asStaff` is set and any draft may be edited; the owner comes from createDraft's
- * name and phone. The listing still goes to Submissions for the usual audit and approval.
+ * agents) add one for an owner from the admin panel ("Add property"): then `asStaff` is set
+ * and any draft may be edited; the owner comes from createDraft's name and phone. Channel
+ * partners use the same form ("Submit a property"): their listings carry partner_id and
+ * they may only edit their own drafts. Every listing still goes to Submissions for the
+ * usual audit and approval.
  */
-type Poster = { kind: "owner"; id: string; phone: string; name: string | null } | { kind: "staff"; id: string };
+type Poster = { kind: "owner"; id: string; phone: string; name: string | null } | { kind: "staff"; id: string; partner: boolean };
 
 async function poster(asStaff: boolean): Promise<Poster | null> {
   if (asStaff) {
     const s = await checkStaff();
-    return s.status === "ok" && !s.isPartner ? { kind: "staff", id: s.userId } : null;
+    return s.status === "ok" ? { kind: "staff", id: s.userId, partner: s.isPartner } : null;
   }
   const owner = await getOwner();
   return owner ? { kind: "owner", id: owner.id, phone: owner.phone, name: owner.profile.name ?? null } : null;
 }
 
-/** May this poster still change the draft? Staff may edit any draft; owners only their own. */
-const canEditDraft = (who: Poster, p: { owner_id: string; status: string } | null) =>
-  Boolean(p && p.status === "draft" && (who.kind === "staff" || p.owner_id === who.id));
+/** May this poster still change the draft? Staff any draft; partners and owners only their own. */
+const canEditDraft = (who: Poster, p: { owner_id: string; partner_id?: string | null; status: string } | null) =>
+  Boolean(p && p.status === "draft" && (who.kind === "staff" ? !who.partner || p.partner_id === who.id : p.owner_id === who.id));
 
 /** Staff "Add property": the owner's account by phone, created (with their name) if new. */
 async function ownerForStaff(rawName: unknown, rawPhone: unknown): Promise<{ ok: true; id: string } | { ok: false; error: string; field: string }> {
@@ -81,8 +83,8 @@ export async function createDraft(
   if (!pin.success) return { ok: false, error: firstError(pin.error), field: "latitude" };
 
   if (typeof draftId === "string" && draftId) {
-    const existing = await db.one<{ id: string; reference_no: string; owner_id: string; status: string }>(
-      "SELECT id, reference_no, owner_id, status FROM properties WHERE id = ?",
+    const existing = await db.one<{ id: string; reference_no: string; owner_id: string; partner_id: string | null; status: string }>(
+      "SELECT id, reference_no, owner_id, partner_id, status FROM properties WHERE id = ?",
       [draftId],
     );
     if (existing && canEditDraft(who, existing)) {
@@ -100,14 +102,22 @@ export async function createDraft(
     "SELECT COUNT(*) FROM properties WHERE owner_id = ? AND status = 'draft' AND created_at > ?",
     [ownerId, new Date(Date.now() - 86_400_000)],
   );
-  if (who.kind === "owner" && recentDrafts >= MAX_DRAFTS_PER_DAY) {
+  if ((who.kind === "owner" || who.partner) && recentDrafts >= MAX_DRAFTS_PER_DAY) {
     return { ok: false, error: "Too many unfinished submissions today. Please try again tomorrow, or contact us." };
   }
 
   try {
     const id = uuid();
     const ref = await nextReferenceNo();
-    await db.insert("properties", { ...parsed.data, ...pin.data, id, reference_no: ref, status: "draft", owner_id: ownerId });
+    await db.insert("properties", {
+      ...parsed.data,
+      ...pin.data,
+      id,
+      reference_no: ref,
+      status: "draft",
+      owner_id: ownerId,
+      ...(who.kind === "staff" && who.partner ? { partner_id: who.id } : {}),
+    });
     return { ok: true, id, ref };
   } catch (error) {
     console.error("[post] draft insert failed", error);
@@ -122,7 +132,7 @@ export async function createDraft(
 export async function resetDraftMedia(propertyId: string, kind: "photos" | "documents", asStaff = false): Promise<Result> {
   const who = await poster(asStaff);
   if (!who) return { ok: false, error: "Your session expired. Please verify again." };
-  const property = await db.one<{ status: string; owner_id: string }>("SELECT status, owner_id FROM properties WHERE id = ?", [propertyId]);
+  const property = await db.one<{ status: string; owner_id: string; partner_id: string | null }>("SELECT status, owner_id, partner_id FROM properties WHERE id = ?", [propertyId]);
   if (!canEditDraft(who, property)) {
     return { ok: false, error: "This submission can no longer be changed." };
   }
@@ -151,7 +161,7 @@ export async function uploadDraftPhoto(formData: FormData): Promise<Result> {
   if (!(file instanceof File) || !file.size) return { ok: false, error: "No photo received." };
 
   const property = await db.one<{ id: string; status: string; owner_id: string }>(
-    "SELECT id, status, owner_id FROM properties WHERE id = ?",
+    "SELECT id, status, owner_id, partner_id FROM properties WHERE id = ?",
     [propertyId],
   );
   if (!canEditDraft(who, property)) {
@@ -192,7 +202,7 @@ export async function uploadDraftDocument(formData: FormData): Promise<Result> {
   if (!DOCUMENT_TYPES.some((t) => t.value === docType)) return { ok: false, error: "Choose what kind of document this is." };
   if (!(file instanceof File) || !file.size) return { ok: false, error: "No document received." };
 
-  const property = await db.one<{ status: string; owner_id: string }>("SELECT status, owner_id FROM properties WHERE id = ?", [propertyId]);
+  const property = await db.one<{ status: string; owner_id: string; partner_id: string | null }>("SELECT status, owner_id, partner_id FROM properties WHERE id = ?", [propertyId]);
   if (!canEditDraft(who, property)) {
     return { ok: false, error: "This submission can no longer be changed." };
   }
@@ -230,7 +240,9 @@ export async function finalizeSubmission(
   if (consent?.owner !== true || consent?.brokerage !== true) return { ok: false, error: "Please tick both boxes to submit.", field: "consent" };
 
   const property = await db.one<Property>("SELECT * FROM properties WHERE id = ?", [propertyId]);
-  if (!property || (who.kind === "owner" && property.owner_id !== who.id)) return { ok: false, error: "Submission not found." };
+  if (!property || (who.kind === "owner" && property.owner_id !== who.id) || (who.kind === "staff" && who.partner && property.partner_id !== who.id)) {
+    return { ok: false, error: "Submission not found." };
+  }
   if (property.status !== "draft") return { ok: true, ref: property.reference_no };
 
   const count = await db.count("SELECT COUNT(*) FROM property_images WHERE property_id = ?", [propertyId]);
@@ -258,7 +270,7 @@ export async function finalizeSubmission(
     action: "submitted",
     actorType: who.kind === "staff" ? "admin" : "owner",
     actorId: who.id,
-    ...(who.kind === "staff" ? { diff: { added_by_staff: true } } : {}),
+    ...(who.kind === "staff" ? { diff: who.partner ? { added_by_partner: true } : { added_by_staff: true } } : {}),
   });
   // The owner hears that their property is with the team, whoever typed it in.
   const owner = await db.one<{ phone: string | null; name: string | null }>("SELECT phone, name FROM users WHERE id = ?", [property.owner_id]);

@@ -100,7 +100,7 @@ export default async function UserPage({ params, searchParams }: PageProps<"/adm
     staff && !isActive && !isMe
       ? {
           leads: await db.count("SELECT COUNT(*) FROM clients WHERE assigned_to = ? AND deleted_at IS NULL", [u.id]),
-          deals: await db.count("SELECT COUNT(*) FROM deals WHERE agent_id = ? OR partner_id = ?", [u.id, u.id]),
+          deals: await db.count("SELECT COUNT(*) FROM deals d WHERE d.agent_id = ? OR d.partner_id = ? OR EXISTS (SELECT 1 FROM deal_staff ds WHERE ds.deal_id = d.id AND ds.user_id = ?)", [u.id, u.id, u.id]),
         }
       : null;
 

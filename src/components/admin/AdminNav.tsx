@@ -66,6 +66,8 @@ function sectionsFor({ role, isPartner, desk, perms }: NavContext, counts: Count
           { href: "/admin/partner", label: "Dashboard", icon: "dashboard" },
           { href: "/admin/partner/leads/new", label: "Submit a lead", icon: "lead" },
           { href: "/admin/partner/leads", label: "My leads", icon: "clients" },
+          { href: "/admin/partner/properties/new", label: "Submit a property", icon: "submissions" },
+          { href: "/admin/partner/properties", label: "My properties", icon: "listings" },
           { href: "/admin/partner/commission", label: "My commission", icon: "deals" },
         ],
       },

@@ -68,6 +68,8 @@ export type Property = {
   rera_no: string | null;
   featured: boolean;
   owner_id: string;
+  /** Channel partner who submitted it (their "Submit a property" form), else null. */
+  partner_id?: string | null;
   /** Private map pin dropped by the owner (DECIMAL comes back as a number). */
   latitude: number | null;
   longitude: number | null;
@@ -623,6 +625,16 @@ export type Deal = {
   created_by: string | null;
   created_at: string;
   updated_at: string;
+};
+
+/** One staff member on a deal (deal_staff): their share of the fee and whether it was paid out. */
+export type DealStaff = {
+  deal_id: string;
+  user_id: string;
+  share_pct: number | null;
+  sort: number;
+  paid: boolean;
+  paid_at: string | null;
 };
 
 // ---------------------------------------------------------------------------

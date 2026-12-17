@@ -38,7 +38,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
     <>
       <PageHeader
         title="Partners"
-        description="Channel partners, the leads they refer and the commission owed to them."
+        description="Channel partners (brokers): the leads and properties they bring, their deals and the commission earned, paid and owed."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <form className="flex gap-2">
@@ -57,6 +57,8 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
         <StatCard label="Active partners" value={totals.partners} />
         <StatCard label="Leads referred" value={totals.leads} />
         <StatCard label="Conversions" value={`${totals.won} (${conversionRate(totals.won, totals.leads)})`} />
+        <StatCard label="Properties given" value={totals.properties} />
+        <StatCard label="Commission paid" value={formatPrice(totals.paid)} />
         <StatCard label="Commission owed" value={formatPrice(totals.owed)} tone={totals.owed > 0 ? "warn" : "default"} />
       </div>
 
@@ -71,6 +73,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
                 <th className="text-right">Leads</th>
                 <th className="hidden text-right sm:table-cell">Active</th>
                 <th className="text-right">Conversions</th>
+                <th className="hidden text-right md:table-cell">Properties</th>
                 <th className="hidden text-right md:table-cell">Deals</th>
                 <th className="text-right">Owed</th>
                 <th className="hidden text-right lg:table-cell">Paid</th>
@@ -95,6 +98,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
                     {p.won}
                     <span className="block text-xs text-[var(--s-muted)]">{conversionRate(p.won, p.leads)}</span>
                   </td>
+                  <td className="hidden text-right tabular-nums md:table-cell">{p.properties}</td>
                   <td className="hidden text-right tabular-nums md:table-cell">{p.deals}</td>
                   <td className={`text-right font-bold whitespace-nowrap tabular-nums ${p.owed > 0 ? "text-amber-700" : ""}`}>{formatPrice(p.owed)}</td>
                   <td className="hidden text-right whitespace-nowrap tabular-nums lg:table-cell">{formatPrice(p.paid)}</td>

@@ -43,16 +43,21 @@ function revalidateDeal(id?: string, clientId?: string | null) {
   revalidatePath("/admin/reports");
 }
 
+type TeamMember = { user_id: string; share_pct: number | null };
+
 type DealFields = Pick<
   Deal,
   "client_id" | "property_id" | "desk" | "deal_type" | "title" | "deal_value" | "fee_pct" | "fee_amount" | "agent_id" | "agent_share_pct" | "partner_id" | "partner_share_pct" | "notes"
 >;
 
 /**
- * Reads and checks the deal form. Linked client, listing, agent and partner must exist. A newly
- * chosen agent or partner must be active; the one already on the deal (`current`) may be kept.
+ * Reads and checks the deal form. Linked client, listing, staff and partner must exist. Newly
+ * chosen staff or partner must be active; the ones already on the deal (`current`) may be kept.
  */
-async function readDealForm(formData: FormData, current?: { agent_id: string | null; partner_id: string | null }): Promise<{ ok: true; fields: DealFields } | { ok: false; error: string }> {
+async function readDealForm(
+  formData: FormData,
+  current?: { staff: string[]; partner_id: string | null },
+): Promise<{ ok: true; fields: DealFields; team: TeamMember[] } | { ok: false; error: string }> {
   const title = text(formData.get("title"));
   if (title.length < 3 || title.length > 160) return { ok: false, error: "Give the deal a short title (3 to 160 characters)." };
   const desk = text(formData.get("desk"));
@@ -69,36 +74,53 @@ async function readDealForm(formData: FormData, current?: { agent_id: string | n
   // No amount typed: work it out from the percentage.
   if (feeAmount === null) feeAmount = feePct !== null ? Math.round((dealValue * feePct) / 100) : 0;
 
-  const agentShare = percent(formData.get("agent_share_pct"));
+  // Staff on the deal: rows of staff_id + staff_share_pct, in order. Empty rows are skipped.
+  const ids = formData.getAll("staff_id").map((v) => text(v));
+  const pcts = formData.getAll("staff_share_pct");
+  const team: TeamMember[] = [];
+  for (let i = 0; i < ids.length; i++) {
+    const userId = ids[i];
+    const share = percent(pcts[i] ?? null);
+    if (!userId) {
+      if (share) return { ok: false, error: "Choose the staff member for each share, or remove the empty row." };
+      continue;
+    }
+    if (!isUuid(userId)) return { ok: false, error: "Something in the form is out of date. Reload and try again." };
+    if (Number.isNaN(share)) return { ok: false, error: "Shares must be percentages between 0 and 100." };
+    if (team.some((t) => t.user_id === userId)) return { ok: false, error: "The same staff member is on the deal twice. Remove one row." };
+    team.push({ user_id: userId, share_pct: share });
+  }
+  if (team.length > 10) return { ok: false, error: "A deal can have up to 10 staff." };
   const partnerShare = percent(formData.get("partner_share_pct"));
-  if (Number.isNaN(agentShare) || Number.isNaN(partnerShare)) return { ok: false, error: "Shares must be percentages between 0 and 100." };
-  if ((agentShare ?? 0) + (partnerShare ?? 0) > 100) return { ok: false, error: "The agent's and partner's shares together can't be more than 100% of the fee." };
+  if (Number.isNaN(partnerShare)) return { ok: false, error: "Shares must be percentages between 0 and 100." };
+  const staffTotal = team.reduce((t, m) => t + (m.share_pct ?? 0), 0);
+  if (staffTotal + (partnerShare ?? 0) > 100) return { ok: false, error: "The staff and partner shares together can't be more than 100% of the fee." };
 
   const notes = opt(formData.get("notes"));
   if (notes && notes.length > 4000) return { ok: false, error: "Notes can be up to 4000 characters." };
 
   const clientId = opt(formData.get("client_id"));
   const propertyId = opt(formData.get("property_id"));
-  const agentId = opt(formData.get("agent_id"));
   const partnerId = opt(formData.get("partner_id"));
-  for (const v of [clientId, propertyId, agentId, partnerId]) if (v && !isUuid(v)) return { ok: false, error: "Something in the form is out of date. Reload and try again." };
+  for (const v of [clientId, propertyId, partnerId]) if (v && !isUuid(v)) return { ok: false, error: "Something in the form is out of date. Reload and try again." };
 
-  const [client, property, agent, partner] = await Promise.all([
+  const [client, property, staffOk, partner] = await Promise.all([
     clientId ? db.one<{ id: string }>("SELECT id FROM clients WHERE id = ?", [clientId]) : null,
     propertyId ? db.one<{ id: string }>("SELECT id FROM properties WHERE id = ?", [propertyId]) : null,
-    agentId
-      ? db.one<{ id: string }>("SELECT id FROM users WHERE id = ? AND role IN ('admin', 'agent') AND (agent_type IS NULL OR agent_type <> 'broker') AND (is_active = 1 OR id = ?)", [
-          agentId,
-          current?.agent_id ?? "",
-        ])
-      : null,
+    // Staff must be active admins or agents (not partners); ones already on the deal may stay.
+    team.length
+      ? db.all<{ id: string }>(
+          "SELECT id FROM users WHERE id IN (?) AND role IN ('admin', 'agent') AND (agent_type IS NULL OR agent_type <> 'broker') AND (is_active = 1 OR id IN (?))",
+          [team.map((t) => t.user_id), current?.staff.length ? current.staff : [""]],
+        )
+      : [],
     partnerId
       ? db.one<{ id: string }>("SELECT id FROM users WHERE id = ? AND role = 'agent' AND agent_type = 'broker' AND (is_active = 1 OR id = ?)", [partnerId, current?.partner_id ?? ""])
       : null,
   ]);
   if (clientId && !client) return { ok: false, error: "That client no longer exists." };
   if (propertyId && !property) return { ok: false, error: "That listing no longer exists." };
-  if (agentId && !agent) return { ok: false, error: "Choose an active agent." };
+  if (staffOk.length !== team.length) return { ok: false, error: "Choose active staff members for the deal." };
   if (partnerId && !partner) return { ok: false, error: "Choose an active channel partner." };
   if (partnerShare && !partnerId) return { ok: false, error: "Choose the channel partner, or clear the partner's share." };
 
@@ -113,13 +135,25 @@ async function readDealForm(formData: FormData, current?: { agent_id: string | n
       deal_value: dealValue,
       fee_pct: feePct,
       fee_amount: feeAmount,
-      agent_id: agentId,
-      agent_share_pct: agentId ? agentShare : null,
+      // The first person mirrors into agent_id for older reports and the Sales overview.
+      agent_id: team[0]?.user_id ?? null,
+      agent_share_pct: team[0]?.share_pct ?? null,
       partner_id: partnerId,
       partner_share_pct: partnerId ? partnerShare : null,
       notes,
     },
+    team,
   };
+}
+
+/** Replaces a deal's staff rows, keeping the payout flag of anyone who stays on it. */
+async function saveTeam(tx: Db, dealId: string, team: TeamMember[]) {
+  const before = await tx.all<{ user_id: string; paid: number | boolean; paid_at: string | null }>("SELECT user_id, paid, paid_at FROM deal_staff WHERE deal_id = ? FOR UPDATE", [dealId]);
+  await tx.run("DELETE FROM deal_staff WHERE deal_id = ?", [dealId]);
+  for (const [i, m] of team.entries()) {
+    const was = before.find((b) => b.user_id === m.user_id);
+    await tx.insert("deal_staff", { deal_id: dealId, user_id: m.user_id, share_pct: m.share_pct, sort: i, paid: was ? Boolean(was.paid) : false, paid_at: was?.paid_at ?? null });
+  }
 }
 
 /** Creates a deal (redirects to it) or saves changes to one (form field `id`). */
@@ -134,15 +168,18 @@ export async function saveDeal(_prev: ActionState, formData: FormData): Promise<
       )
     : null;
   if (id && !before) return { ok: false, error: "Deal not found." };
-  const read = await readDealForm(formData, before ?? undefined);
+  const currentStaff = before ? (await db.all<{ user_id: string }>("SELECT user_id FROM deal_staff WHERE deal_id = ?", [before.id])).map((r) => r.user_id) : [];
+  const read = await readDealForm(formData, before ? { staff: currentStaff, partner_id: before.partner_id } : undefined);
   if (!read.ok) return read;
   const f = read.fields;
+  const team = read.team;
 
   if (!before) {
     const newId = uuid();
     const created = await transaction(async (tx) => {
       if (f.client_id && (await clientHasOpenDeal(tx, f.client_id))) return false;
       await tx.insert("deals", { id: newId, ...f, created_by: admin.userId });
+      await saveTeam(tx, newId, team);
       if (f.client_id) await logClientActivity({ clientId: f.client_id, type: "deal", body: `Deal started: ${f.title}`, propertyId: f.property_id, actorId: admin.userId }, tx);
       return true;
     });
@@ -166,7 +203,9 @@ export async function saveDeal(_prev: ActionState, formData: FormData): Promise<
       before.id,
       f.fee_amount,
     ]);
-    return res.affectedRows ? null : "The fee received was just changed. Reload and try again.";
+    if (!res.affectedRows) return "The fee received was just changed. Reload and try again.";
+    await saveTeam(tx, before.id, team);
+    return null;
   });
   if (saved) return { ok: false, error: saved };
   revalidateDeal(before.id, f.client_id);
@@ -330,4 +369,21 @@ export async function setPartnerPaid(_prev: ActionState, formData: FormData): Pr
   if (!changed) return { ok: false, error: "Only a closed deal with a partner can be marked paid, and it may have just changed. Reload and try again." };
   revalidateDeal(id);
   return { ok: true, message: paid ? "Partner marked paid." : "Partner marked not paid." };
+}
+
+/** Marks one staff member's share of a closed deal paid (or not yet paid). */
+export async function setStaffPaid(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  await requireAdmin();
+  const id = text(formData.get("id"));
+  const userId = text(formData.get("user_id"));
+  if (!isUuid(id) || !isUuid(userId)) return { ok: false, error: "Deal not found." };
+  const paid = text(formData.get("paid")) === "1";
+  const res = await db.run(
+    `UPDATE deal_staff ds JOIN deals d ON d.id = ds.deal_id SET ds.paid = ?, ds.paid_at = ?
+      WHERE ds.deal_id = ? AND ds.user_id = ? AND d.status = 'closed' AND ds.paid = ?`,
+    [paid, paid ? new Date() : null, id, userId, !paid],
+  );
+  if (!res.affectedRows) return { ok: false, error: "Only a closed deal's staff can be marked paid, and it may have just changed. Reload and try again." };
+  revalidateDeal(id);
+  return { ok: true, message: paid ? "Marked paid." : "Marked not paid." };
 }

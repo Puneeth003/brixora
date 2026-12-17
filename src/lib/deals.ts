@@ -2,7 +2,9 @@ import "server-only";
 import { db, likeEscape } from "./db";
 import { dealDeskFilter, type Desk } from "./desks";
 import { isDealStatus, shareOf } from "./deal-constants";
-import type { Deal, DealStatus, FeeStatus } from "./types";
+import { periodSql, type Period } from "./deal-period";
+import { PARTNER_WHERE } from "./partner";
+import type { Deal, DealStaff, DealStatus, FeeStatus } from "./types";
 
 export { DEAL_STATUSES, FEE_STATUSES, isDealStatus, shareOf } from "./deal-constants";
 
@@ -117,8 +119,13 @@ export type CommissionRow = {
   partner_owed: number;
 };
 
+/** A deal's staff shares in rupees together (deals alias d). */
+export const STAFF_TOTAL_SQL = "(SELECT COALESCE(SUM(ROUND(d.fee_amount * COALESCE(ds.share_pct, 0) / 100)), 0) FROM deal_staff ds WHERE ds.deal_id = d.id)";
+/** A deal's partner share in rupees (deals alias d). */
+const PARTNER_SHARE_SQL = "(CASE WHEN d.partner_id IS NOT NULL THEN ROUND(d.fee_amount * COALESCE(d.partner_share_pct, 0) / 100) ELSE 0 END)";
+
 const COMMISSION_SQL = `COUNT(*) AS deals, COALESCE(SUM(d.fee_amount), 0) AS fee, COALESCE(SUM(d.fee_received), 0) AS received,
-  COALESCE(SUM(ROUND(d.fee_amount * COALESCE(d.agent_share_pct, 0) / 100)), 0) AS agent_share,
+  COALESCE(SUM(${STAFF_TOTAL_SQL}), 0) AS agent_share,
   COALESCE(SUM(CASE WHEN d.partner_id IS NOT NULL AND d.partner_paid = 0 THEN ROUND(d.fee_amount * COALESCE(d.partner_share_pct, 0) / 100) ELSE 0 END), 0) AS partner_owed`;
 
 const num = (r: Record<string, unknown>, k: string) => Number(r[k]) || 0;
@@ -128,11 +135,15 @@ export async function commissionReport(since: Date) {
   type Raw = Record<string, unknown> & { k: string | null; label: string | null };
   const [byDesk, byAgent, total, owedNow] = await Promise.all([
     db.all<Raw>(`SELECT d.desk AS k, d.desk AS label, ${COMMISSION_SQL} FROM deals d WHERE d.status = 'closed' AND d.closed_at >= ? GROUP BY d.desk`, [since]),
+    // Per staff member: the deals they were on, the fee of those deals and their own share.
     db.all<Raw>(
-      `SELECT d.agent_id AS k, COALESCE(u.name, u.email) AS label, ${COMMISSION_SQL}
-         FROM deals d LEFT JOIN users u ON u.id = d.agent_id
+      `SELECT ds.user_id AS k, COALESCE(u.name, u.email) AS label, COUNT(*) AS deals, COALESCE(SUM(d.fee_amount), 0) AS fee,
+              COALESCE(SUM(d.fee_received), 0) AS received,
+              COALESCE(SUM(ROUND(d.fee_amount * COALESCE(ds.share_pct, 0) / 100)), 0) AS agent_share,
+              COALESCE(SUM(CASE WHEN d.partner_id IS NOT NULL AND d.partner_paid = 0 THEN ROUND(d.fee_amount * COALESCE(d.partner_share_pct, 0) / 100) ELSE 0 END), 0) AS partner_owed
+         FROM deal_staff ds JOIN deals d ON d.id = ds.deal_id LEFT JOIN users u ON u.id = ds.user_id
         WHERE d.status = 'closed' AND d.closed_at >= ?
-        GROUP BY d.agent_id, label ORDER BY fee DESC`,
+        GROUP BY ds.user_id, label ORDER BY fee DESC`,
       [since],
     ),
     db.one<Raw>(`SELECT 'all' AS k, 'All' AS label, ${COMMISSION_SQL} FROM deals d WHERE d.status = 'closed' AND d.closed_at >= ?`, [since]),
@@ -195,4 +206,186 @@ export async function partnerDeals(partnerId: string, opts: { status?: DealStatu
     status ? [partnerId, status] : [partnerId],
   );
   return rows.map(({ fee_amount, ...r }) => ({ ...r, partner_amount: shareOf(Number(fee_amount) || 0, r.partner_share_pct) }));
+}
+
+// ---------------------------------------------------------------------------
+// Staff on a deal (deal_staff)
+// ---------------------------------------------------------------------------
+
+export type DealStaffRow = DealStaff & { name: string; is_active: boolean };
+
+/** The staff on a deal, in the order they were added. */
+export async function dealStaff(dealId: string): Promise<DealStaffRow[]> {
+  if (!isUuid(dealId)) return [];
+  const rows = await db.all<DealStaffRow>(
+    `SELECT ds.*, COALESCE(u.name, u.email, 'Staff') AS name, u.is_active
+       FROM deal_staff ds JOIN users u ON u.id = ds.user_id
+      WHERE ds.deal_id = ? ORDER BY ds.sort, ds.created_at`,
+    [dealId],
+  );
+  return rows.map((r) => ({ ...r, share_pct: r.share_pct === null ? null : Number(r.share_pct), paid: Boolean(r.paid), is_active: Boolean(r.is_active) }));
+}
+
+/** Staff names per deal for a list of deals ("Asha, Ravi"). */
+export async function staffNamesFor(dealIds: string[]) {
+  const out = new Map<string, string[]>();
+  if (!dealIds.length) return out;
+  const rows = await db.all<{ deal_id: string; name: string }>(
+    `SELECT ds.deal_id, COALESCE(u.name, u.email, 'Staff') AS name FROM deal_staff ds JOIN users u ON u.id = ds.user_id
+      WHERE ds.deal_id IN (?) ORDER BY ds.sort, ds.created_at`,
+    [dealIds],
+  );
+  for (const r of rows) out.set(r.deal_id, [...(out.get(r.deal_id) ?? []), r.name]);
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Money view (/admin/deals): what came in, who earned what, what is still owed
+// ---------------------------------------------------------------------------
+
+export type MoneySummary = {
+  /** Deals closed in the period and their money. */
+  closed: number;
+  value: number;
+  fee: number;
+  received: number;
+  staff: number;
+  partner: number;
+  /** Fee minus staff and partner shares: what the company keeps. */
+  ours: number;
+  /** Deals in progress now (any start date) and the fee they should bring. */
+  open: number;
+  openFee: number;
+  /** Still owed now, whenever the deal closed. */
+  feeToCollect: number;
+  staffOwed: number;
+  partnerOwed: number;
+  /** People who closed at least one deal in the period. */
+  staffWhoClosed: number;
+  partnersWhoClosed: number;
+};
+
+export type StaffEarning = { id: string; name: string; deals: number; fee: number; earned: number; paid: number; owed: number };
+export type PartnerEarning = {
+  id: string;
+  name: string;
+  company: string | null;
+  leads: number;
+  won: number;
+  properties: number;
+  deals: number;
+  fee: number;
+  earned: number;
+  paid: number;
+  owed: number;
+};
+
+const n = (v: unknown) => Number(v) || 0;
+
+/** Totals for the money cards: deals closed in the period, the pipeline, and what is owed now. */
+export async function moneySummary(desk: Desk | null, period: Pick<Period, "from" | "to">): Promise<MoneySummary> {
+  const d = dealDeskFilter(desk, "d");
+  const when = periodSql("d.closed_at", period);
+  const [closed, open, owed, people] = await Promise.all([
+    db.one<Record<string, unknown>>(
+      `SELECT COUNT(*) AS closed, COALESCE(SUM(d.deal_value), 0) AS value, COALESCE(SUM(d.fee_amount), 0) AS fee,
+              COALESCE(SUM(d.fee_received), 0) AS received, COALESCE(SUM(${STAFF_TOTAL_SQL}), 0) AS staff,
+              COALESCE(SUM(${PARTNER_SHARE_SQL}), 0) AS partner
+         FROM deals d WHERE d.status = 'closed' AND ${d.sql} AND ${when.sql}`,
+      [...d.values, ...when.values],
+    ),
+    db.one<Record<string, unknown>>(`SELECT COUNT(*) AS open, COALESCE(SUM(d.fee_amount), 0) AS fee FROM deals d WHERE d.status = 'in_progress' AND ${d.sql}`, d.values),
+    db.one<Record<string, unknown>>(
+      `SELECT COALESCE(SUM(GREATEST(d.fee_amount - d.fee_received, 0)), 0) AS fee_due,
+              COALESCE(SUM(CASE WHEN d.partner_paid = 0 THEN ${PARTNER_SHARE_SQL} ELSE 0 END), 0) AS partner_owed,
+              COALESCE(SUM((SELECT COALESCE(SUM(ROUND(d.fee_amount * COALESCE(ds.share_pct, 0) / 100)), 0) FROM deal_staff ds WHERE ds.deal_id = d.id AND ds.paid = 0)), 0) AS staff_owed
+         FROM deals d WHERE d.status = 'closed' AND ${d.sql}`,
+      d.values,
+    ),
+    db.one<Record<string, unknown>>(
+      `SELECT (SELECT COUNT(DISTINCT ds.user_id) FROM deal_staff ds JOIN deals d ON d.id = ds.deal_id WHERE d.status = 'closed' AND ${d.sql} AND ${when.sql}) AS staff,
+              (SELECT COUNT(DISTINCT d.partner_id) FROM deals d WHERE d.status = 'closed' AND d.partner_id IS NOT NULL AND ${d.sql} AND ${when.sql}) AS partners`,
+      [...d.values, ...when.values, ...d.values, ...when.values],
+    ),
+  ]);
+  const fee = n(closed?.fee);
+  const staff = n(closed?.staff);
+  const partner = n(closed?.partner);
+  return {
+    closed: n(closed?.closed),
+    value: n(closed?.value),
+    fee,
+    received: n(closed?.received),
+    staff,
+    partner,
+    ours: Math.max(0, fee - staff - partner),
+    open: n(open?.open),
+    openFee: n(open?.fee),
+    feeToCollect: n(owed?.fee_due),
+    staffOwed: n(owed?.staff_owed),
+    partnerOwed: n(owed?.partner_owed),
+    staffWhoClosed: n(people?.staff),
+    partnersWhoClosed: n(people?.partners),
+  };
+}
+
+/** Each staff member's deals closed in the period, the fee of those deals and their share (paid / owed). */
+export async function staffEarnings(desk: Desk | null, period: Pick<Period, "from" | "to">): Promise<StaffEarning[]> {
+  const d = dealDeskFilter(desk, "d");
+  const when = periodSql("d.closed_at", period);
+  const share = "ROUND(d.fee_amount * COALESCE(ds.share_pct, 0) / 100)";
+  const rows = await db.all<Record<string, unknown>>(
+    `SELECT ds.user_id AS id, COALESCE(u.name, u.email, 'Staff') AS name, COUNT(*) AS deals, COALESCE(SUM(d.fee_amount), 0) AS fee,
+            COALESCE(SUM(${share}), 0) AS earned, COALESCE(SUM(CASE WHEN ds.paid = 1 THEN ${share} ELSE 0 END), 0) AS paid
+       FROM deal_staff ds JOIN deals d ON d.id = ds.deal_id JOIN users u ON u.id = ds.user_id
+      WHERE d.status = 'closed' AND ${d.sql} AND ${when.sql}
+      GROUP BY ds.user_id, name ORDER BY earned DESC, fee DESC, name`,
+    [...d.values, ...when.values],
+  );
+  return rows.map((r) => ({ id: String(r.id), name: String(r.name), deals: n(r.deals), fee: n(r.fee), earned: n(r.earned), paid: n(r.paid), owed: Math.max(0, n(r.earned) - n(r.paid)) }));
+}
+
+/**
+ * Each partner's work in the period: leads referred, how many of those were won, properties
+ * submitted, and deals closed with their share (paid / owed). Partners with nothing in the
+ * period are left out.
+ */
+export async function partnerEarnings(desk: Desk | null, period: Pick<Period, "from" | "to">): Promise<PartnerEarning[]> {
+  const d = dealDeskFilter(desk, "d");
+  const dealWhen = periodSql("d.closed_at", period);
+  const leadWhen = periodSql("c.created_at", period);
+  const propWhen = periodSql("p.created_at", period);
+  const share = "ROUND(d.fee_amount * COALESCE(d.partner_share_pct, 0) / 100)";
+  const rows = await db.all<Record<string, unknown>>(
+    `SELECT u.id, COALESCE(u.name, u.email, 'Partner') AS name, u.company,
+            (SELECT COUNT(*) FROM clients c WHERE c.broker_id = u.id AND c.deleted_at IS NULL AND ${leadWhen.sql}) AS leads,
+            (SELECT COUNT(*) FROM clients c WHERE c.broker_id = u.id AND c.deleted_at IS NULL AND c.status = 'won' AND ${leadWhen.sql}) AS won,
+            (SELECT COUNT(*) FROM properties p WHERE p.partner_id = u.id AND p.status <> 'draft' AND ${propWhen.sql}) AS properties,
+            x.deals, x.fee, x.earned, x.paid
+       FROM users u
+       LEFT JOIN (
+         SELECT d.partner_id, COUNT(*) AS deals, SUM(d.fee_amount) AS fee, SUM(${share}) AS earned,
+                SUM(CASE WHEN d.partner_paid = 1 THEN ${share} ELSE 0 END) AS paid
+           FROM deals d WHERE d.status = 'closed' AND d.partner_id IS NOT NULL AND ${d.sql} AND ${dealWhen.sql}
+          GROUP BY d.partner_id
+       ) x ON x.partner_id = u.id
+      WHERE ${PARTNER_WHERE}`,
+    [...leadWhen.values, ...leadWhen.values, ...propWhen.values, ...d.values, ...dealWhen.values],
+  );
+  return rows
+    .map((r) => ({
+      id: String(r.id),
+      name: String(r.name),
+      company: (r.company as string | null) ?? null,
+      leads: n(r.leads),
+      won: n(r.won),
+      properties: n(r.properties),
+      deals: n(r.deals),
+      fee: n(r.fee),
+      earned: n(r.earned),
+      paid: n(r.paid),
+      owed: Math.max(0, n(r.earned) - n(r.paid)),
+    }))
+    .filter((r) => r.leads || r.properties || r.deals)
+    .sort((a, b) => b.earned - a.earned || b.deals - a.deals || b.leads - a.leads || a.name.localeCompare(b.name));
 }

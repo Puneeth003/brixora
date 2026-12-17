@@ -3,7 +3,7 @@
 import { useActionState, useRef, useState, useTransition } from "react";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { DatePicker } from "@/components/DatePicker";
-import { cancelDeal, closeDeal, recordFeeReceived, reopenDeal, setPartnerPaid } from "@/app/admin/deal-actions";
+import { cancelDeal, closeDeal, recordFeeReceived, reopenDeal, setPartnerPaid, setStaffPaid } from "@/app/admin/deal-actions";
 import { formatNumber } from "@/lib/format";
 import type { ActionState, DealStatus, ListingType } from "@/lib/types";
 
@@ -218,6 +218,39 @@ export function PartnerPaidButton({ id, paid, amount, partnerName }: { id: strin
         }}
       >
         {act.pending ? "Saving…" : paid ? "Mark not paid" : "Mark partner paid"}
+      </button>
+      <Status state={act.state} />
+      {dialog}
+    </div>
+  );
+}
+
+/** One staff member's payout on a closed deal: shows paid / owed and flips it after a confirm. */
+export function StaffPaidButton({ id, userId, paid, paidAt, amount, name }: { id: string; userId: string; paid: boolean; paidAt: string | null; amount: number; name: string }) {
+  const [confirm, dialog] = useConfirm();
+  const act = useConfirmedAction(setStaffPaid);
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <span className={`badge ${paid ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}`}>{paid ? `Paid${paidAt ? ` ${paidAt}` : ""}` : "Owed"}</span>
+      <button
+        type="button"
+        className="text-xs font-bold text-[var(--brand)] hover:underline disabled:opacity-50"
+        disabled={act.pending}
+        onClick={async () => {
+          const ok = await confirm(
+            paid
+              ? { title: "Mark as not paid?", message: `${name}'s share goes back to owed.`, confirmLabel: "Mark not paid" }
+              : { title: `Mark ${name} paid?`, message: `Confirm you have paid ${rs(amount)} to ${name}.`, confirmLabel: "Mark paid" },
+          );
+          if (!ok) return;
+          const f = new FormData();
+          f.set("id", id);
+          f.set("user_id", userId);
+          f.set("paid", paid ? "0" : "1");
+          act.run(f);
+        }}
+      >
+        {act.pending ? "Saving…" : paid ? "Mark not paid" : "Mark paid"}
       </button>
       <Status state={act.state} />
       {dialog}

@@ -77,6 +77,7 @@ export default async function PropertyAdminPage({ params, searchParams }: PagePr
   type VisitRow = Pick<SiteVerification, "id" | "status" | "result" | "scheduled_at" | "assigned_to" | "visited_at" | "notes"> & {
     assignee_name: string | null;
   };
+  const partner = p.partner_id ? await db.one<{ id: string; name: string | null; email: string | null }>("SELECT id, name, email FROM users WHERE id = ?", [p.partner_id]) : null;
   const [owner, images, activity, requests, visits, verifier, staff, matchingClients, documents] = await Promise.all([
     db.one<Profile>("SELECT id, role, name, phone, wa_opt_out, created_at FROM users WHERE id = ?", [p.owner_id]),
     db.all<PropertyImage>("SELECT * FROM property_images WHERE property_id = ? ORDER BY sort_order, created_at", [id]),
@@ -309,6 +310,14 @@ export default async function PropertyAdminPage({ params, searchParams }: PagePr
                 </p>
               </div>
             </div>
+            {partner && (
+              <p className="mb-4 rounded-2xl bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-900 ring-1 ring-amber-200">
+                Given by partner{" "}
+                <Link href={`/admin/partners/${partner.id}`} className="underline">
+                  {partner.name ?? partner.email ?? "Partner"}
+                </Link>
+              </p>
+            )}
             <dl className="space-y-3 rounded-2xl bg-[var(--s-bg)] p-4">
               <div>
                 <dt className="text-[11px] font-bold tracking-wider text-[var(--s-muted)] uppercase">Address</dt>

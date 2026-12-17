@@ -1,7 +1,7 @@
 import "server-only";
 import { db, likeEscape } from "./db";
 import { bestSuggestions, type ScoredListing } from "./match-score";
-import type { Client, ClientStatus, ClientType, DealStatus, FeeStatus, ListingType, PropertyType } from "./types";
+import type { Client, ClientStatus, ClientType, DealStatus, FeeStatus, ListingType, PropertyStatus, PropertyType } from "./types";
 
 // Channel partner portal data (feature: partner). A partner is a user with role 'agent'
 // and agent_type 'broker'. Everything a partner sees is limited to clients they referred
@@ -208,6 +208,7 @@ export type PartnerOverviewRow = {
   leads: number;
   open_leads: number;
   won: number;
+  properties: number;
   deals: number;
   owed: number;
   paid: number;
@@ -221,6 +222,7 @@ function overviewSelect() {
             (SELECT COUNT(*) FROM clients c WHERE c.broker_id = u.id AND c.deleted_at IS NULL) AS leads,
             (SELECT COUNT(*) FROM clients c WHERE c.broker_id = u.id AND c.deleted_at IS NULL AND ${OPEN}) AS open_leads,
             (SELECT COUNT(*) FROM clients c WHERE c.broker_id = u.id AND c.deleted_at IS NULL AND c.status = 'won') AS won,
+            (SELECT COUNT(*) FROM properties p WHERE p.partner_id = u.id AND p.status <> 'draft') AS properties,
             (SELECT COUNT(*) FROM deals d WHERE d.partner_id = u.id AND d.status <> 'cancelled') AS deals,
             (SELECT COALESCE(SUM(${amt}), 0) FROM deals d WHERE d.partner_id = u.id AND d.status = 'closed' AND d.partner_paid = 0) AS owed,
             (SELECT COALESCE(SUM(${amt}), 0) FROM deals d WHERE d.partner_id = u.id AND d.status = 'closed' AND d.partner_paid = 1) AS paid,
@@ -233,6 +235,7 @@ const num = <T extends PartnerOverviewRow>(r: T): T => ({
   leads: Number(r.leads),
   open_leads: Number(r.open_leads),
   won: Number(r.won),
+  properties: Number(r.properties),
   deals: Number(r.deals),
   owed: Number(r.owed),
   paid: Number(r.paid),
@@ -274,9 +277,18 @@ export async function partnerProgrammeTotals() {
     `SELECT (SELECT COUNT(*) FROM users u WHERE ${PARTNER_WHERE} AND u.is_active = 1) AS partners,
             (SELECT COUNT(*) FROM clients c JOIN users u ON u.id = c.broker_id WHERE ${PARTNER_WHERE} AND c.deleted_at IS NULL) AS leads,
             (SELECT COUNT(*) FROM clients c JOIN users u ON u.id = c.broker_id WHERE ${PARTNER_WHERE} AND c.deleted_at IS NULL AND c.status = 'won') AS won,
+            (SELECT COUNT(*) FROM properties p JOIN users u ON u.id = p.partner_id WHERE ${PARTNER_WHERE} AND p.status <> 'draft') AS properties,
+            (SELECT COALESCE(SUM(${amt}), 0) FROM deals d WHERE d.partner_id IS NOT NULL AND d.status = 'closed' AND d.partner_paid = 1) AS paid,
             (SELECT COALESCE(SUM(${amt}), 0) FROM deals d WHERE d.partner_id IS NOT NULL AND d.status = 'closed' AND d.partner_paid = 0) AS owed`,
   );
-  return { partners: Number(row?.partners ?? 0), leads: Number(row?.leads ?? 0), won: Number(row?.won ?? 0), owed: Number(row?.owed ?? 0) };
+  return {
+    partners: Number(row?.partners ?? 0),
+    leads: Number(row?.leads ?? 0),
+    won: Number(row?.won ?? 0),
+    properties: Number(row?.properties ?? 0),
+    paid: Number(row?.paid ?? 0),
+    owed: Number(row?.owed ?? 0),
+  };
 }
 
 /** One partner for the admin detail page, or null when the id is not a partner. */
@@ -308,4 +320,34 @@ export async function partnerClientsForAdmin(partnerId: string, limit: number, o
 /** "40%" conversion text; "—" before there is anything to convert. */
 export function conversionRate(won: number, leads: number) {
   return leads > 0 ? `${Math.round((won / leads) * 100)}%` : "—";
+}
+
+// ---------------------------------------------------------------------------
+// Properties a partner submitted (properties.partner_id)
+// ---------------------------------------------------------------------------
+
+/** A property a partner gave us, as they (and the admin partner page) see it. No owner data. */
+export type PartnerPropertyRow = {
+  id: string;
+  reference_no: string;
+  title: string;
+  listing_type: ListingType;
+  locality: string | null;
+  price: number;
+  status: PropertyStatus;
+  created_at: string;
+};
+
+/** Properties a partner submitted, newest first (unfinished drafts left out). */
+export async function partnerProperties(partnerId: string, limit = 100, offset = 0) {
+  if (!/^[0-9a-f-]{36}$/i.test(partnerId)) return { rows: [] as PartnerPropertyRow[], total: 0 };
+  const [rows, total] = await Promise.all([
+    db.all<PartnerPropertyRow>(
+      `SELECT id, reference_no, title, listing_type, locality, price, status, created_at FROM properties
+        WHERE partner_id = ? AND status <> 'draft' ORDER BY created_at DESC, id LIMIT ? OFFSET ?`,
+      [partnerId, limit, offset],
+    ),
+    db.count("SELECT COUNT(*) FROM properties WHERE partner_id = ? AND status <> 'draft'", [partnerId]),
+  ]);
+  return { rows: rows.map((r) => ({ ...r, price: Number(r.price) })), total };
 }

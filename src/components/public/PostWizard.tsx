@@ -80,6 +80,7 @@ export function PostWizard({
   prefill = {},
   submittedRef,
   staffMode = false,
+  doneHref,
 }: {
   defaultCity: string;
   brandName: string;
@@ -91,6 +92,8 @@ export function PostWizard({
    * verifying on WhatsApp, nothing is kept in this browser, and it ends on the admin listing page.
    */
   staffMode?: boolean;
+  /** Staff mode: where to go after submitting (default: the new listing's admin page). */
+  doneHref?: string;
 }) {
   const router = useRouter();
   const [ownerInfo, setOwnerInfo] = useState({ name: "", phone: "" });
@@ -409,7 +412,7 @@ export function PostWizard({
       if (!fin.ok) throw new Error(fin.error);
       if (staffMode) {
         // Straight to the new listing, which waits in Submissions for the usual audit.
-        router.push(`/admin/properties/${current.id}`);
+        router.push(doneHref ?? `/admin/properties/${current.id}`);
         return;
       }
       setDoneRef(fin.ref);

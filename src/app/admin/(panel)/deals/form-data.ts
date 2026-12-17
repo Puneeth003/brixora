@@ -12,9 +12,9 @@ import type { ClientStatus, ClientType, ListingType } from "@/lib/types";
 // older client or listing already on the deal still shows.
 
 export async function dealFormOptions(
-  keep: { clientId?: string | null; propertyId?: string | null; agentId?: string | null; partnerId?: string | null } = {},
+  keep: { clientId?: string | null; propertyId?: string | null; staffIds?: string[]; partnerId?: string | null } = {},
 ) {
-  const keepStaff = [keep.agentId, keep.partnerId].filter((v): v is string => !!v);
+  const keepStaff = [...(keep.staffIds ?? []), keep.partnerId].filter((v): v is string => !!v);
   const [clients, listings, staff, kept, stages] = await Promise.all([
     db.all<{ id: string; name: string; type: ClientType; status: ClientStatus }>(
       `SELECT id, name, type, status FROM clients
@@ -29,7 +29,7 @@ export async function dealFormOptions(
       [keep.propertyId ?? "", keep.propertyId ?? ""],
     ),
     staffOptions(),
-    // The deal's own agent and partner, even if they have since been deactivated.
+    // The deal's own staff and partner, even if they have since been deactivated.
     keepStaff.length
       ? db.all<{ id: string; name: string | null; email: string | null; role: string; agent_type: string | null; is_active: number | boolean }>(
           `SELECT id, name, email, role, agent_type, is_active FROM users WHERE id IN (${keepStaff.map(() => "?").join(", ")})`,

@@ -133,6 +133,7 @@ export type Db = {
 
 export type Table =
   | "app_config"
+  | "deal_staff"
   | "users"
   | "sessions"
   | "otp_codes"

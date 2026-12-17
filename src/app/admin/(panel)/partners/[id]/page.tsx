@@ -6,7 +6,8 @@ import { CLIENT_TYPES, label } from "@/lib/crm-constants";
 import { ClientStatusBadge } from "@/components/crm/ClientStageBadge";
 import { partnerDeals } from "@/lib/deals";
 import { displayPhone, formatDate, formatPrice } from "@/lib/format";
-import { DEAL_STATUS_LABEL, conversionRate, partnerClientsForAdmin, partnerOverview } from "@/lib/partner";
+import { DEAL_STATUS_LABEL, conversionRate, partnerClientsForAdmin, partnerOverview, partnerProperties } from "@/lib/partner";
+import { statusLabel } from "@/lib/constants";
 import { Empty, PageHeader, Pagination, SectionHeading, StatCard, Table, pageFrom } from "@/components/admin/ui";
 
 export const metadata: Metadata = { title: "Partner" };
@@ -25,7 +26,7 @@ export default async function PartnerAdminPage({
   const page = pageFrom((await searchParams).page);
   const p = await partnerOverview(id);
   if (!p) notFound();
-  const [leads, deals] = await Promise.all([partnerClientsForAdmin(p.id, PER_PAGE, (page - 1) * PER_PAGE), partnerDeals(p.id)]);
+  const [leads, deals, props] = await Promise.all([partnerClientsForAdmin(p.id, PER_PAGE, (page - 1) * PER_PAGE), partnerDeals(p.id), partnerProperties(p.id, 200)]);
 
   return (
     <>
@@ -60,6 +61,8 @@ export default async function PartnerAdminPage({
         <StatCard label="Leads referred" value={p.leads} />
         <StatCard label="Active leads" value={p.open_leads} />
         <StatCard label="Conversions" value={`${p.won} (${conversionRate(p.won, p.leads)})`} />
+        <StatCard label="Properties given" value={p.properties} />
+        <StatCard label="Deals" value={p.deals} />
         <StatCard label="Commission owed" value={formatPrice(p.owed)} tone={p.owed > 0 ? "warn" : "default"} />
         <StatCard label="Commission paid" value={formatPrice(p.paid)} />
         <StatCard label="Expected from open deals" value={formatPrice(p.expected)} />
@@ -112,6 +115,39 @@ export default async function PartnerAdminPage({
         </Table>
       ) : (
         <Empty>No deals linked to this partner yet. Set the partner on a deal to track their share.</Empty>
+      )}
+
+      <SectionHeading count={props.total || undefined} className="mt-10">
+        Properties given
+      </SectionHeading>
+      {props.rows.length ? (
+        <Table>
+          <thead>
+            <tr>
+              <th>Property</th>
+              <th className="hidden md:table-cell">Price</th>
+              <th>Status</th>
+              <th className="hidden sm:table-cell">Submitted</th>
+            </tr>
+          </thead>
+          <tbody>
+            {props.rows.map((x) => (
+              <tr key={x.id} className="relative">
+                <td>
+                  <Link href={`/admin/properties/${x.id}`} className="font-bold text-[var(--s-text)] after:absolute after:inset-0 hover:text-[var(--brand)]">
+                    {x.title}
+                  </Link>
+                  <span className="block text-xs text-[var(--s-muted)]">{[x.reference_no, x.listing_type === "rent" ? "Rental" : "Sale", x.locality].filter(Boolean).join(" · ")}</span>
+                </td>
+                <td className="hidden whitespace-nowrap tabular-nums md:table-cell">{x.price ? formatPrice(x.price, x.listing_type) : "—"}</td>
+                <td className="whitespace-nowrap text-[var(--s-text-2)]">{statusLabel(x.status, x.listing_type)}</td>
+                <td className="hidden whitespace-nowrap text-[var(--s-muted)] sm:table-cell">{formatDate(x.created_at)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </Table>
+      ) : (
+        <Empty>No properties from this partner yet. Partners can submit one from their own area.</Empty>
       )}
 
       <SectionHeading count={p.leads || undefined} className="mt-10">
