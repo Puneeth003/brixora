@@ -12,6 +12,7 @@ import { PropertyStatusBadge } from "@/components/StatusBadge";
 import { openMemberClient, setMemberActive, setStaffActive } from "../../../crm-actions";
 import type { Agent, PropertyStatus } from "@/lib/types";
 import { MfaSwitch } from "./MfaSwitch";
+import { DeleteStaffButton } from "./DeleteStaffButton";
 import { PageAccess } from "./PageAccess";
 import { AGENT_DEFAULT, parsePermissions, permissionsConfigName } from "@/lib/permissions";
 
@@ -94,6 +95,14 @@ export default async function UserPage({ params, searchParams }: PageProps<"/adm
   const isActive = Boolean(Number(u.is_active));
   const hasPassword = Boolean(Number(u.has_password));
   const isMe = u.id === me.userId;
+  // What "Delete permanently" would change (shown in its confirm). Only for deactivated staff.
+  const deleteImpact =
+    staff && !isActive && !isMe
+      ? {
+          leads: await db.count("SELECT COUNT(*) FROM clients WHERE assigned_to = ? AND deleted_at IS NULL", [u.id]),
+          deals: await db.count("SELECT COUNT(*) FROM deals WHERE agent_id = ? OR partner_id = ?", [u.id, u.id]),
+        }
+      : null;
 
   let lastSeen: string | null = u.last_login_at;
   let staffStats = { open: 0, won: 0, referred: 0 };
@@ -302,7 +311,12 @@ export default async function UserPage({ params, searchParams }: PageProps<"/adm
                     <button className={isActive ? dangerBtn : softBtn}>{isActive ? "Deactivate (signs them out)" : "Reactivate"}</button>
                   </form>
                 )}
+                {/* Only once deactivated, so an active colleague can't be removed by one slip. */}
+                {!isMe && !isActive && deleteImpact && (
+                  <DeleteStaffButton userId={u.id} name={displayName} leads={deleteImpact.leads} deals={deleteImpact.deals} />
+                )}
               </div>
+              {!isMe && isActive && <p className="mt-2 text-xs text-[var(--s-muted)]">To delete this account permanently, deactivate it first.</p>}
               {u.email && (
                 <MfaSwitch userId={u.id} on={Boolean(Number(u.mfa_required))} enrolled={Boolean(Number(u.totp_enabled))} isMe={isMe} name={displayName} />
               )}

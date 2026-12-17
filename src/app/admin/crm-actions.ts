@@ -486,6 +486,33 @@ export async function setStaffActive(id: string, active: boolean) {
 }
 
 /**
+ * Deletes a staff account for good (admins only). Only a deactivated account, never your
+ * own. Their sign-ins, invite links and team places go with it; leads they were assigned
+ * become unassigned and deals / visits / history keep their records without the name
+ * (the database sets those links to empty). Activity log entries stay.
+ */
+export async function deleteStaffPermanently(id: string): Promise<{ ok: false; error: string } | void> {
+  const admin = await requireFullAdmin();
+  if (!isUuid(id)) return { ok: false, error: "Unknown user." };
+  if (id === admin.userId) return { ok: false, error: "You can't delete your own account." };
+  const u = await db.one<{ name: string | null; email: string | null; role: string; is_active: boolean | number }>(
+    "SELECT name, email, role, is_active FROM users WHERE id = ? AND role IN ('admin', 'agent')",
+    [id],
+  );
+  if (!u) return { ok: false, error: "That staff account no longer exists." };
+  if (Number(u.is_active)) return { ok: false, error: "Deactivate the account first, then delete it." };
+  try {
+    await db.run("DELETE FROM users WHERE id = ? AND role IN ('admin', 'agent') AND is_active = 0", [id]);
+  } catch (e) {
+    console.error("[users] delete failed", e);
+    return { ok: false, error: "Couldn't delete this account because other records still depend on it. Keep it deactivated instead." };
+  }
+  await logActivity({ entityType: "user", entityId: id, action: "deleted", actorType: "admin", actorId: admin.userId, diff: { name: u.name, email: u.email, role: u.role } });
+  revalidatePath("/admin", "layout");
+  redirect("/admin/users");
+}
+
+/**
  * Two-factor sign-in on/off for one staff user (admins only). On: the next request
  * asks for the authenticator code (and sets it up if they never have). Off: email and
  * password are enough.
