@@ -3,6 +3,7 @@ import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
 import { metaTemplates, TEMPLATES, whatsappConnection } from "@/lib/whatsapp";
 import { LIMITS, SUGGESTED_TEMPLATES, type TemplateCategory } from "@/lib/wa-template-types";
+import { libraryEntry } from "@/lib/wa-template-library";
 import { PageHeader } from "@/components/admin/ui";
 import { TemplateBuilder, type BuilderPrefill, type BuilderSuggestion } from "./TemplateBuilder";
 
@@ -13,7 +14,7 @@ const MEDIA = ["IMAGE", "VIDEO", "DOCUMENT"] as const;
 
 export default async function NewTemplatePage({ searchParams }: PageProps<"/admin/templates/new">) {
   await requireAdmin();
-  const { from, lang, for: forParam } = await searchParams;
+  const { from, lang, for: forParam, library } = await searchParams;
   const conn = await whatsappConnection();
   const ready = Boolean(conn?.wabaId);
   const meta = ready ? await metaTemplates() : null;
@@ -31,6 +32,14 @@ export default async function NewTemplatePage({ searchParams }: PageProps<"/admi
     let name = suggested.name;
     for (let i = 2; existing.some((t) => t.name === name && t.language === "en"); i++) name = `${suggested.name}_${i}`;
     suggestion = { key: website.key, purpose: website.purpose, draft: { ...suggested, name, language: "en" } };
+  }
+
+  // "?library=<name>" (Templates → Template library → Edit first): a ready-made template.
+  const lib = !suggestion && typeof library === "string" ? libraryEntry(library) : null;
+  if (lib) {
+    let name = lib.draft.name;
+    for (let i = 2; existing.some((t) => t.name === name && t.language === "en"); i++) name = `${lib.draft.name}_${i}`;
+    suggestion = { key: "library", purpose: lib.title, draft: { ...lib.draft, name, language: "en" } };
   }
 
   // "Copy as new": start from an existing template. Button links and phone numbers

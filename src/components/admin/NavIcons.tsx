@@ -153,6 +153,14 @@ export const NAV_ICONS: Record<string, React.ReactNode> = {
       <P d="M10.3 21a1.9 1.9 0 0 0 3.4 0" />
     </Svg>
   ),
+  // Matches to approve: a home with a tick.
+  matches: (
+    <Svg>
+      <P d="M3 11 12 4l9 7" />
+      <P d="M5 10v10h14V10" />
+      <P d="m9 15 2 2 4-4" />
+    </Svg>
+  ),
   sales: (
     <Svg>
       <P d="M3 3v18h18" />

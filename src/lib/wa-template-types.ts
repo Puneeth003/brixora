@@ -286,4 +286,54 @@ export const SUGGESTED_TEMPLATES: Record<string, Omit<TemplateDraft, "language">
     footer: "Brixora",
     buttons: [],
   },
+  // New-lead flow (src/lib/lead-matches.ts): thank-you, approved matches, staff alerts.
+  enquiry_welcome: {
+    name: "enquiry_welcome",
+    category: "UTILITY",
+    header: { format: "NONE" },
+    body: "Hi {{1}}, thank you for your enquiry about {{2}}.\n\n{{3}} will call you shortly. You can also reply to this message with any questions.",
+    bodyExamples: ["Anita", "the 3 BHK flat at Prestige Lakeside, Whitefield", "Priya from our team"],
+    footer: "Brixora",
+    buttons: [],
+  },
+  matches_ready: {
+    name: "matches_ready",
+    category: "UTILITY",
+    header: { format: "NONE" },
+    body:
+      "Hi {{1}}, based on your requirement for {{2}}, we've picked {{3}} properties for you.\n\n" +
+      "See them here: {{4}}\n\nTap below to book a site visit or to ask for more options.",
+    bodyExamples: ["Anita", "a 2 BHK flat in Whitefield under ₹80 L", "5", "https://brixora.in/s/Xk3vQ9pLm2RtY7wNa4bCdE"],
+    footer: "Brixora",
+    buttons: [{ type: "QUICK_REPLY", text: "Book a visit" }, { type: "QUICK_REPLY", text: "Show more options" }],
+  },
+  new_listing_for_you: {
+    name: "new_listing_for_you",
+    category: "UTILITY",
+    header: { format: "NONE" },
+    body:
+      "Hi {{1}}, a new property matching your requirement has just been listed: {{2}} in {{3}} at {{4}}.\n\n" +
+      "See the details here: {{5}}\n\nTap below to book a site visit.",
+    bodyExamples: ["Anita", "3 BHK flat at Prestige Lakeside", "Whitefield", "₹1.15 Cr", "https://brixora.in/s/Xk3vQ9pLm2RtY7wNa4bCdE"],
+    footer: "Brixora",
+    buttons: [{ type: "QUICK_REPLY", text: "Book a visit" }, { type: "QUICK_REPLY", text: "Not interested" }],
+  },
+  staff_matches_pending: {
+    name: "staff_matches_pending",
+    category: "UTILITY",
+    header: { format: "NONE" },
+    body: "Property matches are waiting for your approval: {{1}}.\n\nReview and send them here: {{2}}\n\nNothing goes to the client until you send it.",
+    bodyExamples: ["5 matches for Anita (2 BHK flat in Whitefield)", "https://brixora.in/admin/matches"],
+    footer: "Brixora",
+    buttons: [],
+  },
+  staff_new_lead: {
+    name: "staff_new_lead",
+    category: "UTILITY",
+    header: { format: "NONE" },
+    body: "New lead assigned to you: {{1}}, {{2}}, looking for {{3}}.\n\nOpen the lead here: {{4}}\n\nPlease call them as soon as you can.",
+    bodyExamples: ["Anita", "+91 98450 12345", "a 2 BHK flat in Whitefield", "https://brixora.in/admin/clients/3f2a9c1e-7b4d-4e8a-9f10-2c6b5d8e1a47"],
+    footer: "Brixora",
+    buttons: [],
+  },
 };

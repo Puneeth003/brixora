@@ -11,6 +11,7 @@ import type { ActionState } from "@/lib/types";
 import type { MetaTemplate } from "@/lib/whatsapp";
 import { DatePicker } from "@/components/DatePicker";
 import { describeClientAudience } from "@/lib/broadcast-audience-text";
+import { libraryEntry } from "@/lib/wa-template-library";
 import { EMPTY_LEAD_FILTERS, LeadFilters, activeFilterCount, leadFiltersToSpec, type LeadFilterState, type ListingOption } from "./LeadFilters";
 
 // Admin → Broadcasts → New: a four-step wizard (template, audience, personalise, review).
@@ -948,6 +949,15 @@ export function NewBroadcast({
                   )}
                   {needMedia && <span className="rounded-lg bg-[var(--s-seg)] px-2 py-0.5 font-bold text-[var(--s-text-2)]">{tpl.headerFormat!.toLowerCase()} header</span>}
                 </div>
+              )}
+              {tpl && libraryEntry(tpl.name) && (
+                // Library templates (Templates → Template library) say who they're for and what each variable is.
+                <p className="mt-2 rounded-xl bg-[var(--s-brand-soft)] px-3 py-2 text-xs text-[var(--s-text-2)]">
+                  <strong className="text-[var(--s-text)]">Send to:</strong> {libraryEntry(tpl.name)!.audience}
+                  <br />
+                  <strong className="text-[var(--s-text)]">Variables:</strong>{" "}
+                  {libraryEntry(tpl.name)!.vars.map((v, i) => `{{${i + 1}}} ${v}`).join(" · ")}
+                </p>
               )}
             </Card>
           )}

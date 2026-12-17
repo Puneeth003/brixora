@@ -5,10 +5,11 @@ import { readBodyLimited } from "@/lib/read-body";
 import { env } from "@/lib/env";
 import { optIn, optOut, recordBroadcastReply, recordBroadcastStatus } from "@/lib/broadcast";
 import { normalizePhone } from "@/lib/whatsapp";
+import { onButtonReply } from "@/lib/lead-matches";
 import { connection } from "next/server";
 
 // Meta WhatsApp webhook: delivery status updates (website messages and broadcasts),
-// replies to broadcasts, and inbound STOP / START replies.
+// replies to broadcasts, inbound STOP / START replies, and lead reply buttons (lib/lead-matches).
 // Configure in Meta App → WhatsApp → Configuration:
 //   Callback URL  https://<your domain>/api/whatsapp/webhook
 //   Verify token  WHATSAPP_VERIFY_TOKEN
@@ -106,6 +107,8 @@ export async function POST(request: Request) {
           await db.update("users", { wa_opt_out: false }, "phone = ?", [phone]);
           await optIn(phone);
         }
+        // Template quick replies ("Book a visit", "Show more options", "Not interested"…).
+        if (m.type === "button" && m.button?.text) await onButtonReply(phone, m.button.text);
       }
     }
   }

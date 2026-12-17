@@ -8,6 +8,7 @@ import { configValue, db } from "@/lib/db";
 import { parsePermissions, permissionsConfigName } from "@/lib/permissions";
 import { getSite } from "@/lib/site-settings";
 import { reminderBadgeCount } from "@/lib/reminders";
+import { pendingDraftCount } from "@/lib/lead-matches";
 import { fromNow, startOfTodayIstIso } from "@/lib/time";
 import { AdminSidebar, UserCard } from "@/components/admin/AdminNav";
 import { adminSignOut } from "../actions";
@@ -105,6 +106,8 @@ async function Shell({ children }: { children: React.ReactNode }) {
     // Own reminders due by the end of today (feature: reminders).
     partner ? 0 : reminderBadgeCount(staff),
   ]);
+  // Lead matches waiting for approval (table from migration 018; 0 if it isn't there yet).
+  const matches = partner ? 0 : await pendingDraftCount(staff).catch(() => 0);
   const color = (name: string) => {
     const v = theme.find((t) => t.name === name)?.value;
     return v && /^#[0-9a-f]{6}$/i.test(v) ? v : undefined;
@@ -146,6 +149,7 @@ async function Shell({ children }: { children: React.ReactNode }) {
           saleLeads: Number(enquiries?.sale ?? 0),
           rentLeads: Number(enquiries?.rent ?? 0),
           reminders,
+          matches,
         }}
         footer={<UserCard name={displayName} email={staff.email} role={partner ? "partner" : staff.role} signOut={signOut} />}
       />

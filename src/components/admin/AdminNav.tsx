@@ -28,6 +28,8 @@ type Counts = {
   rentLeads: number;
   /** The signed-in person's open reminders due by the end of today (Leads → My reminders). */
   reminders: number;
+  /** Lead matches waiting for approval that this person may send (Leads → Matches to approve). */
+  matches?: number;
 };
 type Item = {
   href: string;
@@ -84,6 +86,8 @@ function sectionsFor({ role, isPartner, desk, perms }: NavContext, counts: Count
   const leads: Item[] = [
     { href: "/admin/sales", label: "Sales overview", icon: "sales" },
     { href: "/admin/clients", label: "Leads", icon: "clients", count: counts.enquiries, tone: "bad" },
+    // Auto-picked listings for leads, sent only once someone approves them (lib/lead-matches).
+    { href: "/admin/matches", label: "Matches to approve", icon: "matches", count: counts.matches ?? 0, tone: "warn" },
   ];
   // The admin's Sale / Rent / All switch (null or the buy desk show as All).
   const tab: "sale" | "rent" | "all" = desk === "sale" ? "sale" : desk === "rent" ? "rent" : "all";

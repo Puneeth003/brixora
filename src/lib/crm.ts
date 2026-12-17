@@ -122,6 +122,16 @@ export async function advanceStage(clientId: string, from: string[], to: string,
   return changeClientStage(c, to, { actorId }, tx);
 }
 
+/**
+ * New-lead WhatsApp flow (lib/lead-matches): thank-you, matches for approval, staff alerts.
+ * Runs after the response; loaded lazily because lead-matches imports this file.
+ */
+function leadArrivedLater(clientId: string, created: boolean) {
+  void import("./lead-matches")
+    .then((m) => m.inBackground("lead arrival", () => m.leadArrived(clientId, { created })))
+    .catch((err) => console.error("[crm] lead-matches not loaded", err));
+}
+
 /** Brings a lead back out of Trash (a trashed number that enquires again). */
 async function restoreFromTrash(clientId: string, why: string) {
   const restored = await db.run("UPDATE clients SET deleted_at = NULL, deleted_by = NULL WHERE id = ? AND deleted_at IS NOT NULL", [clientId]);
@@ -204,6 +214,7 @@ export async function recordEnquiryInCrm(e: {
         })
         .catch((err) => console.error("[crm] visit request failed", err));
     }
+    leadArrivedLater(clientId!, !existing);
     return clientId!;
   } catch (err) {
     // The enquiry itself is already saved; the CRM link must never fail it.
@@ -279,6 +290,7 @@ export async function recordRequirementInCrm(e: {
   await logClientActivity({ clientId: clientId!, type: "enquiry", body: e.summary });
   // Desk + round-robin owner for the lead; never fails the requirement.
   await assignLead(clientId!).catch((err) => console.error("[crm] assign failed", err));
+  leadArrivedLater(clientId!, !existing);
   return clientId!;
 }
 
@@ -413,6 +425,8 @@ export async function createOrMergeLead(input: LeadIntake, attempt = 0): Promise
 
     await logClientActivity({ clientId, type: input.activityType ?? "enquiry", body: input.message?.slice(0, 4000) || null, propertyId: input.propertyId ?? null, actorId: input.actorId ?? null });
     if (input.assign !== false) await assignLead(clientId, { actorId: input.actorId ?? null }).catch((err) => console.error("[crm] assign failed", err));
+    // Automatic intake only (integrations, Lead Ads): not CSV imports or staff typing a lead in.
+    if (!input.actorId) leadArrivedLater(clientId, created);
     return { ok: true, clientId, created, restored, reopened };
   } catch (err) {
     console.error("[crm] lead intake failed", err);

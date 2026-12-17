@@ -929,7 +929,7 @@ export function TemplateBuilder({
     startSubmit(async () => {
       try {
         // Link it to the website message only while it's still the suggested one (not after "Start over").
-        const res = await createTemplate(draft, suggestion && copied ? suggestion.key : undefined);
+        const res = await createTemplate(draft, suggestion && copied && suggestion.key !== "library" ? suggestion.key : undefined);
         if (res?.ok) {
           finished.current = true;
           clearDraft();
@@ -962,7 +962,11 @@ export function TemplateBuilder({
       {suggestion && copied && !done && (
         <div className="mb-6 rounded-2xl bg-[var(--s-brand-soft)] px-4 py-3 text-sm text-[var(--s-text-2)]">
           Creating the template for: <strong className="text-[var(--s-text)]">{suggestion.purpose}</strong>.{" "}
-          {suggestion.key === "otp_login" ? "Link it in Settings once Meta approves it." : "It will be linked automatically once submitted."}
+          {suggestion.key === "library"
+            ? "A ready-made template from the library: change anything you like before submitting."
+            : suggestion.key === "otp_login"
+              ? "Link it in Settings once Meta approves it."
+              : "It will be linked automatically once submitted."}
         </div>
       )}
       {!suggestion && prefill && copied && !done && (

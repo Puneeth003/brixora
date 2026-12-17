@@ -5,8 +5,9 @@ import { logActivity, SETTINGS_ENTITY_ID } from "@/lib/activity";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
-import { graphVersion, TEMPLATES, whatsappConnection } from "@/lib/whatsapp";
-import { templateProblems, toMetaComponents, type TemplateButton, type TemplateDraft } from "@/lib/wa-template-types";
+import { graphVersion, metaTemplates, templateSettings, TEMPLATES, whatsappConnection } from "@/lib/whatsapp";
+import { SUGGESTED_TEMPLATES, templateProblems, toMetaComponents, type TemplateButton, type TemplateDraft } from "@/lib/wa-template-types";
+import { TEMPLATE_LIBRARY } from "@/lib/wa-template-library";
 import type { ActionState } from "@/lib/types";
 
 // Admin → WhatsApp → Templates: create message templates in Meta (they go to Meta's
@@ -86,15 +87,9 @@ export async function createTemplate(raw: unknown, forKey?: string): Promise<Act
   if (problems.length) return { ok: false, error: problems[0] };
   try {
     const c = await conn();
-    const res = await fetch(`https://graph.facebook.com/${await graphVersion()}/${c.wabaId}/message_templates`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${c.token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ name: draft.name, language: draft.language, category: draft.category, components: toMetaComponents(draft) }),
-      cache: "no-store",
-      signal: AbortSignal.timeout(20_000),
-    });
-    const json = await res.json().catch(() => ({}));
-    if (!res.ok) return { ok: false, error: metaError(json, res.status) };
+    const sent = await submitToMeta(c, draft);
+    if (!sent.ok) return { ok: false, error: sent.error };
+    const json = sent.json;
     await logActivity({
       entityType: "settings",
       entityId: SETTINGS_ENTITY_ID,
@@ -129,6 +124,101 @@ export async function createTemplate(raw: unknown, forKey?: string): Promise<Act
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Couldn't reach Meta." };
   }
+}
+
+type Conn = Awaited<ReturnType<typeof conn>>;
+
+/** POSTs one checked draft to Meta. */
+async function submitToMeta(c: Conn, draft: TemplateDraft): Promise<{ ok: true; json: { status?: string; category?: string } } | { ok: false; error: string }> {
+  const res = await fetch(`https://graph.facebook.com/${await graphVersion()}/${c.wabaId}/message_templates`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${c.token}`, "Content-Type": "application/json" },
+    // allow_category_change: Meta may re-file it (e.g. Utility → Marketing) instead of rejecting it.
+    body: JSON.stringify({ name: draft.name, language: draft.language, category: draft.category, allow_category_change: true, components: toMetaComponents(draft) }),
+    cache: "no-store",
+    signal: AbortSignal.timeout(20_000),
+  });
+  const json = await res.json().catch(() => ({}));
+  return res.ok ? { ok: true, json } : { ok: false, error: metaError(json, res.status) };
+}
+
+const linkWebsiteMessage = (key: string, name: string, lang: string) =>
+  db.run("INSERT INTO app_config (name, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)", [`tpl:${key}`, JSON.stringify({ name, lang })]);
+
+export type BatchResult = { name: string; ok: boolean; message: string };
+
+/**
+ * Templates → "Create all missing": submits every library template and every website
+ * message's suggested template that Meta doesn't have yet (English), and links website
+ * messages that aren't linked (to the existing template when Meta already has it).
+ * The login code is left alone: it already works and is linked by hand.
+ */
+export async function createMissingTemplates(): Promise<{ ok: boolean; error?: string; results: BatchResult[] }> {
+  const admin = await requireAdmin();
+  let c: Conn;
+  try {
+    c = await conn();
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "WhatsApp isn't set up.", results: [] };
+  }
+  const meta = await metaTemplates();
+  if (!meta) return { ok: false, error: "Couldn't load the templates from Meta. Try again in a minute.", results: [] };
+  const lang = (await env("WHATSAPP_TEMPLATE_LANG")) || "en";
+  const has = (name: string) => meta.some((t) => t.name === name && t.language === lang);
+  const settings = await templateSettings();
+
+  const jobs: { draft: TemplateDraft; forKey?: string }[] = [];
+  for (const t of TEMPLATES) {
+    const suggested = SUGGESTED_TEMPLATES[t.key];
+    if (t.key === "otp_login" || settings[t.key].added || !suggested) continue;
+    jobs.push({ draft: { ...suggested, language: lang }, forKey: t.key });
+  }
+  for (const l of TEMPLATE_LIBRARY) jobs.push({ draft: { ...l.draft, language: lang } });
+
+  const results: BatchResult[] = [];
+  for (const job of jobs) {
+    const { draft, forKey } = job;
+    if (has(draft.name)) {
+      if (forKey) {
+        await linkWebsiteMessage(forKey, draft.name, lang);
+        results.push({ name: draft.name, ok: true, message: "Already in Meta, now linked." });
+      }
+      continue;
+    }
+    const problems = templateProblems(draft);
+    if (problems.length) {
+      results.push({ name: draft.name, ok: false, message: problems[0] });
+      continue;
+    }
+    try {
+      const sent = await submitToMeta(c, draft);
+      if (!sent.ok) {
+        results.push({ name: draft.name, ok: false, message: sent.error });
+        continue;
+      }
+      if (forKey) await linkWebsiteMessage(forKey, draft.name, lang);
+      const status = String(sent.json.status ?? "PENDING");
+      const filed = sent.json.category && sent.json.category !== draft.category ? `, filed as ${String(sent.json.category).toLowerCase()}` : "";
+      results.push({ name: draft.name, ok: true, message: `${status === "APPROVED" ? "Approved" : "Sent for review"}${filed}${forKey ? ", linked" : ""}.` });
+    } catch (e) {
+      results.push({ name: draft.name, ok: false, message: e instanceof Error ? e.message : "Couldn't reach Meta." });
+    }
+  }
+
+  const created = results.filter((r) => r.ok).length;
+  if (created) {
+    await logActivity({
+      entityType: "settings",
+      entityId: SETTINGS_ENTITY_ID,
+      action: "template_created",
+      actorType: "admin",
+      actorId: admin.userId,
+      diff: { names: results.filter((r) => r.ok).map((r) => r.name).join(", ").slice(0, 900), batch: true },
+    });
+  }
+  revalidatePath("/admin/templates");
+  revalidatePath("/admin/settings");
+  return { ok: true, results };
 }
 
 /** Deletes one language of a template (with its id) or every language (name only). */

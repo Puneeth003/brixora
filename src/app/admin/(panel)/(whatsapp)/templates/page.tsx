@@ -4,6 +4,9 @@ import { requireAdmin } from "@/lib/auth";
 import { metaTemplates, templateSettings, TEMPLATES } from "@/lib/whatsapp";
 import { Empty, PageHeader, StatCard, Tabs } from "@/components/admin/ui";
 import { RefreshButton, TemplateCards } from "./TemplateCards";
+import { TemplateLibrary, type LibraryRow } from "./TemplateLibrary";
+import { LIBRARY_GROUP_LABELS, TEMPLATE_LIBRARY } from "@/lib/wa-template-library";
+import { SUGGESTED_TEMPLATES } from "@/lib/wa-template-types";
 
 export const metadata: Metadata = { title: "WhatsApp templates" };
 
@@ -94,6 +97,36 @@ export default async function TemplatesPage({ searchParams }: PageProps<"/admin/
     .sort((a, b) => a.name.localeCompare(b.name) || a.language.localeCompare(b.language));
 
   const count = (statuses: string[]) => templates.filter((t) => statuses.includes(t.status)).length;
+
+  // Template library: the website's new-lead messages, then the broadcast library.
+  const statusOf = (name: string) => templates.find((t) => t.name === name)?.status ?? null;
+  const FLOW = ["enquiry_welcome", "matches_ready", "new_listing_for_you", "staff_matches_pending", "staff_new_lead"] as const;
+  const library: LibraryRow[] = [
+    ...TEMPLATES.filter((t) => t.key !== "otp_login" && SUGGESTED_TEMPLATES[t.key] && (FLOW.includes(t.key as (typeof FLOW)[number]) || !settings[t.key].added)).map((t) => {
+      const d = SUGGESTED_TEMPLATES[t.key];
+      const linked = settings[t.key].added ? settings[t.key].name : d.name;
+      return {
+        name: linked,
+        title: t.purpose,
+        purpose: "Sent by the website on its own.",
+        group: "Website message" as const,
+        vars: t.params,
+        audience: "Automatic",
+        body: d.body,
+        status: statusOf(linked),
+      };
+    }),
+    ...TEMPLATE_LIBRARY.map((l) => ({
+      name: l.draft.name,
+      title: l.title,
+      purpose: l.purpose,
+      group: LIBRARY_GROUP_LABELS[l.group] as LibraryRow["group"],
+      vars: l.vars,
+      audience: l.audience,
+      body: l.draft.body,
+      status: statusOf(l.draft.name),
+    })),
+  ];
   const filtered = Boolean(q) || category !== "all";
 
   return (
@@ -103,6 +136,8 @@ export default async function TemplatesPage({ searchParams }: PageProps<"/admin/
         description="Message templates in your WhatsApp Business Account. New ones go to Meta for review before they can be sent."
         actions={actions}
       />
+
+      <TemplateLibrary rows={library} />
 
       <div className="s-stats mb-7">
         <StatCard label="Templates" value={templates.length} />
