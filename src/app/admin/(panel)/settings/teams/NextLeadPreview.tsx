@@ -5,7 +5,7 @@ import { Dropdown } from "@/components/Dropdown";
 import { previewNextLead, type NextLeadPreview as Preview } from "@/app/admin/team-actions";
 import { DESKS } from "@/lib/desks";
 
-// Settings → Teams & assignment: "Who gets the next lead?" Runs the rules for a pretend lead
+// Automations → Lead routing: "Who gets the next lead?" Runs the rules for a pretend lead
 // without moving any rotation, so it can be tried as often as you like.
 
 type Option = { value: string; label: string };

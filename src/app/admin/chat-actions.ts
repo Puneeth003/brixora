@@ -243,6 +243,7 @@ export async function saveChatSettings(s: InboxSettings): Promise<Result> {
     reopenOnReply: Boolean(s.reopenOnReply),
   });
   revalidatePath("/admin/chats/settings");
+  revalidatePath("/admin/automations/whatsapp-replies");
   return { ok: true };
 }
 
@@ -260,6 +261,7 @@ export async function saveQuickReply(id: number | null, shortcut: string, body: 
     throw e;
   }
   revalidatePath("/admin/chats/settings");
+  revalidatePath("/admin/automations/whatsapp-replies");
   revalidatePath("/admin/chats");
   return { ok: true };
 }
@@ -268,6 +270,7 @@ export async function deleteQuickReply(id: number): Promise<Result> {
   await requireFullAdmin();
   await db.run("DELETE FROM wa_quick_replies WHERE id = ?", [Number(id)]);
   revalidatePath("/admin/chats/settings");
+  revalidatePath("/admin/automations/whatsapp-replies");
   revalidatePath("/admin/chats");
   return { ok: true };
 }

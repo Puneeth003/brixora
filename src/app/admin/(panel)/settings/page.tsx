@@ -17,7 +17,6 @@ import { EnvVariables } from "./EnvVariables";
 import { WhatsAppConnect } from "./WhatsAppConnect";
 import { CopyText, WhatsAppHealth } from "./WhatsAppHealth";
 import { WhatsAppTemplates } from "./WhatsAppTemplates";
-import { LeadAssignmentSettings } from "@/components/admin/LeadAssignmentSettings";
 import { SETTINGS_SECTIONS, SettingsNav, type SettingsSectionKey } from "./SettingsNav";
 import { TwoFactorPolicy, type MfaGroupStats } from "./TwoFactorPolicy";
 import { MFA_GROUPS, mfaGroupOf, mfaLock, mfaRequiredFor } from "@/lib/mfa-groups";
@@ -150,7 +149,11 @@ async function OrganizationSection() {
           refPrefix={get("ref_prefix") ?? "BRX"}
         />
       </Card>
-      <LeadAssignmentSettings />
+      <Card title="Lead assignment" description="Automatic assignment and the lead routing rules are in Automations.">
+        <Link href="/admin/automations/routing" className="btn-secondary">
+          Open Automations → Lead routing
+        </Link>
+      </Card>
       <Card title="Website details" description="Brand name and the contact details shown across the public site, emails and legal pages. Saving updates every page straight away, with no redeploy. A contact field left empty isn't shown anywhere on the website.">
         <SiteDetailsForm
           fields={fields}

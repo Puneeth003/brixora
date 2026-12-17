@@ -15,7 +15,7 @@ const AUTO_SEND = [
 ];
 
 /** Admins: what the new-lead flow does on its own. Saves on every change. */
-export function MatchSettingsForm({ initial }: { initial: LeadMatchSettings }) {
+export function MatchSettingsForm({ initial, open }: { initial: LeadMatchSettings; open?: boolean }) {
   const [s, setS] = useState(initial);
   const [pending, start] = useTransition();
   const [saved, setSaved] = useState<string | null>(null);
@@ -29,7 +29,7 @@ export function MatchSettingsForm({ initial }: { initial: LeadMatchSettings }) {
   };
 
   return (
-    <details className="mb-5 rounded-[24px] bg-white p-4 shadow-[var(--s-shadow)] sm:p-5">
+    <details open={open} className="mb-5 rounded-[24px] bg-white p-4 shadow-[var(--s-shadow)] sm:p-5">
       <summary className="cursor-pointer text-sm font-bold">Automatic messages for new leads</summary>
       <div className="mt-4 space-y-4 text-sm">
         <div className="flex items-start justify-between gap-4">

@@ -151,7 +151,7 @@ export default async function WebhookPage({ params, searchParams }: PageProps<"/
         </div>
       </Card>
 
-      <Card title="Lead settings" description="How leads from this webhook are filed. Assignment rules (Teams & assignment) run first, then the desk's round-robin.">
+      <Card title="Lead settings" description="How leads from this webhook are filed. Assignment rules (Automations → Lead routing) run first, then the desk's round-robin.">
         <WebhookSettingsForm
           v={{ id: w.id, name: w.name, desk: w.desk ?? "", clientType: w.client_type ?? "", stage: w.default_stage, source: w.default_source ?? "", requireSignature: w.require_signature }}
           sources={options.sourceOptions}

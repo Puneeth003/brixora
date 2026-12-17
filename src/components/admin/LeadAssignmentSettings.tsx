@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { DESKS, type Desk } from "@/lib/desks";
 import { AutoAssignSwitch } from "@/components/crm/assign/AutoAssignSwitch";
 
-// Settings → Organization card (feature: assign): the "Assign new leads automatically"
+// Automations → Lead routing card (feature: assign): the "Assign new leads automatically"
 // switch (app_config auto_assign_leads, '1' = on). Admin only.
 
 export async function LeadAssignmentSettings() {

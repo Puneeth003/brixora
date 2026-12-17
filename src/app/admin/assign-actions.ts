@@ -15,7 +15,7 @@ import type { ActionState } from "@/lib/types";
 const isUuid = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const FIRST_CALLBACK_MS = 2 * 60 * 60 * 1000;
 
-/** Settings → Organization: switch automatic lead assignment on or off. */
+/** Automations → Lead routing: switch automatic lead assignment on or off. */
 export async function setAutoAssign(on: boolean): Promise<ActionState> {
   const admin = await requireAdmin();
   const next = on === true ? "1" : "0";
@@ -26,6 +26,7 @@ export async function setAutoAssign(on: boolean): Promise<ActionState> {
     await logActivity({ entityType: "settings", entityId: SETTINGS_ENTITY_ID, action: "settings_changed", actorType: "admin", actorId: admin.userId, diff: changes });
   }
   revalidatePath("/admin/settings");
+  revalidatePath("/admin/automations/routing");
   revalidatePath("/admin/clients");
   return { ok: true, message: next === "1" ? "New leads will be assigned automatically." : "New leads will wait in the Unassigned queue." };
 }
@@ -71,7 +72,7 @@ export async function retryAutoAssign(_prev: ActionState, formData: FormData): P
     filter.values,
   );
   if (!rows.length) return { ok: true, message: "No unassigned leads left." };
-  if (!(await autoAssignOn())) return { ok: false, error: "Automatic assignment is switched off in Settings → Organization." };
+  if (!(await autoAssignOn())) return { ok: false, error: "Automatic assignment is switched off in Automations → Lead routing." };
 
   let assigned = 0;
   for (const r of rows) {

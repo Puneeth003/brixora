@@ -70,7 +70,7 @@ export async function UnassignedLeads({ staff, desk, inPopup = false }: { staff:
   }));
 
   const reason = !autoOn
-    ? "Automatic assignment is switched off in Settings → Organization, so new leads wait here."
+    ? "Automatic assignment is switched off in Automations → Lead routing, so new leads wait here."
     : emptyDesks.length
       ? `No agent is on the ${emptyDesks.map((d) => deskLabel(d)).join(", ")} yet, so those leads can't be assigned automatically. Give an agent a desk on their staff page, or assign by hand.`
       : "These leads arrived before anyone could take them. Try the round-robin again, or assign by hand.";

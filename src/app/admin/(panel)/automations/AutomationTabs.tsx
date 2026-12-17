@@ -1,19 +1,30 @@
 import Link from "next/link";
 
-/**
- * Sub-navigation for Automations (admins): the journeys, and the auto-picked listings
- * waiting for approval (/admin/matches, lib/lead-matches). The sidebar has one item for both.
- */
-export function AutomationTabs({ active, matches }: { active: "journeys" | "matches"; matches: number }) {
-  const tabs = [
-    { key: "journeys", href: "/admin/automations", label: "Journeys", count: 0 },
-    { key: "matches", href: "/admin/matches", label: "Matches to approve", count: matches },
-  ];
+// Sub-navigation for Automations (admins): everything that runs by itself lives here.
+//   Journeys            the drag-and-click builder (lib/automations)
+//   Lead routing        auto-assign on / off and the assignment rules (lib/assign, assign-rules)
+//   WhatsApp replies    welcome, away and keyword auto-replies (lib/wa-inbox settings)
+//   New-lead messages   thank-you, auto-picked matches, auto-send (lib/lead-matches settings)
+//   Matches to approve  the matches waiting for someone to send (/admin/matches)
+// The sidebar has one Automations item for all of them.
+
+export type AutomationTab = "journeys" | "routing" | "replies" | "new-leads" | "matches";
+
+const TABS: { key: AutomationTab; href: string; label: string }[] = [
+  { key: "journeys", href: "/admin/automations", label: "Journeys" },
+  { key: "routing", href: "/admin/automations/routing", label: "Lead routing" },
+  { key: "replies", href: "/admin/automations/whatsapp-replies", label: "WhatsApp auto-replies" },
+  { key: "new-leads", href: "/admin/automations/new-leads", label: "New-lead messages" },
+  { key: "matches", href: "/admin/matches", label: "Matches to approve" },
+];
+
+export function AutomationTabs({ active, matches = 0 }: { active: AutomationTab; matches?: number }) {
   return (
     <nav aria-label="Automations" className="mb-6 max-w-full overflow-x-auto">
       <div className="inline-flex gap-0.5 rounded-2xl bg-[var(--s-seg)] p-1">
-        {tabs.map((t) => {
+        {TABS.map((t) => {
           const on = active === t.key;
+          const count = t.key === "matches" ? matches : 0;
           return (
             <Link
               key={t.key}
@@ -24,7 +35,7 @@ export function AutomationTabs({ active, matches }: { active: "journeys" | "matc
               }`}
             >
               {t.label}
-              {t.count > 0 && <span className="rounded-md bg-amber-100 px-1.5 py-px text-[11px] font-bold text-amber-800 tabular-nums">{t.count}</span>}
+              {count > 0 && <span className="rounded-md bg-amber-100 px-1.5 py-px text-[11px] font-bold text-amber-800 tabular-nums">{count}</span>}
             </Link>
           );
         })}

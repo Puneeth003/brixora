@@ -6,7 +6,7 @@ import { setAutoAssign } from "@/app/admin/assign-actions";
 import { useConfirm } from "@/components/ConfirmDialog";
 import type { ActionState } from "@/lib/types";
 
-/** On/off switch for automatic lead assignment (Settings → Organization). */
+/** On/off switch for automatic lead assignment (Automations → Lead routing). */
 export function AutoAssignSwitch({ on }: { on: boolean }) {
   const router = useRouter();
   const [confirm, dialog] = useConfirm();

@@ -31,6 +31,7 @@ const MAX_TARGETS = 50;
 
 function refresh() {
   revalidatePath(PAGE);
+  revalidatePath("/admin/automations/routing");
   revalidatePath("/admin/workload");
 }
 

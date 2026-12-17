@@ -64,5 +64,6 @@ export async function saveMatchSettings(input: { welcome: boolean; drafts: boole
     autoSendHours: (AUTO_SEND_CHOICES as readonly number[]).includes(hours) ? hours : (await leadMatchSettings()).autoSendHours,
   });
   revalidatePath("/admin/matches");
+  revalidatePath("/admin/automations/new-leads");
   return { ok: true };
 }

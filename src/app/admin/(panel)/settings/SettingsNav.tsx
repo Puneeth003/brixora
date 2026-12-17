@@ -20,7 +20,7 @@ export const LEAD_SETUP_PAGES = [
   { key: "lead-tags", href: "/admin/settings/lead-tags", label: "Lead tags", hint: "Coloured tags for leads" },
   { key: "lead-sources", href: "/admin/settings/lead-sources", label: "Lead sources & integrations", hint: "Sources, portal and website webhooks" },
   { key: "facebook-ads", href: "/admin/settings/facebook-ads", label: "Facebook & Instagram ads", hint: "Lead Ads forms into the CRM" },
-  { key: "teams", href: "/admin/settings/teams", label: "Teams & assignment", hint: "Teams, managers and lead routing rules" },
+  { key: "teams", href: "/admin/settings/teams", label: "Teams", hint: "Teams, managers and team leads" },
 ] as const;
 /** Deal setup pages (admins). */
 export const DEAL_SETUP_PAGES = [{ key: "commission", href: "/admin/settings/commission", label: "Commission", hint: "Standard brokerage fee and shares" }] as const;

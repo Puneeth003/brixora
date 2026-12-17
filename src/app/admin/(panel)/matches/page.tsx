@@ -2,12 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { requireStaff } from "@/lib/auth";
-import { leadMatchSettings, pendingDrafts } from "@/lib/lead-matches";
+import { pendingDrafts } from "@/lib/lead-matches";
 import { publicImageUrl } from "@/lib/site";
 import { templateSettings } from "@/lib/whatsapp";
 import { Empty, PageHeader } from "@/components/admin/ui";
 import { MatchDraftCard, type DraftView } from "./MatchDraftCard";
-import { MatchSettingsForm } from "./MatchSettingsForm";
 import { AutomationTabs } from "../automations/AutomationTabs";
 
 export const metadata: Metadata = { title: "Matches to approve" };
@@ -18,7 +17,7 @@ export default async function MatchesPage() {
   const staff = await requireStaff();
   await connection();
   const isAdmin = staff.role === "admin";
-  const [drafts, settings, templates] = await Promise.all([pendingDrafts(staff), leadMatchSettings(), templateSettings()]);
+  const [drafts, templates] = await Promise.all([pendingDrafts(staff), templateSettings()]);
 
   const missing = (["enquiry_welcome", "matches_ready", "new_listing_for_you", "staff_matches_pending", "staff_new_lead"] as const).filter((k) => !templates[k].added);
   const views: DraftView[] = drafts.map((d) => ({
@@ -52,7 +51,15 @@ export default async function MatchesPage() {
         </p>
       )}
 
-      {isAdmin && <MatchSettingsForm initial={settings} />}
+      {isAdmin && (
+        <p className="mb-5 text-sm text-[var(--s-muted)]">
+          Thank-you message, how matches are picked and automatic sending:{" "}
+          <Link href="/admin/automations/new-leads" className="font-bold underline">
+            Automations → New-lead messages
+          </Link>
+          .
+        </p>
+      )}
 
       {views.length ? (
         <ul className="space-y-4">
