@@ -332,7 +332,7 @@ async function EnvSection() {
       </Card>
       <Card
         title="Environment variables"
-        description="WhatsApp and email keys used by the website. Values saved here take effect within 15 seconds, with no redeploy, and override the hosting panel's. They're stored encrypted; saved secrets are never shown again."
+        description="WhatsApp keys used by the website. Email (SMTP) settings live in the hosting panel only. Values saved here take effect within 15 seconds, with no redeploy, and override the hosting panel's. They're stored encrypted; saved secrets are never shown again."
       >
         <EnvVariables vars={vars} />
       </Card>

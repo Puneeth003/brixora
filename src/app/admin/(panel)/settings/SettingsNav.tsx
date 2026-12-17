@@ -9,7 +9,7 @@ export const SETTINGS_SECTIONS = [
   { key: "users", label: "Users & roles", hint: "Staff accounts and workload", adminOnly: true },
   { key: "whatsapp", label: "WhatsApp", hint: "Cloud API number and health check", adminOnly: true },
   { key: "templates", label: "WhatsApp templates", hint: "Names, language, test sends", adminOnly: true },
-  { key: "env", label: "Environment variables", hint: "WhatsApp and email keys", adminOnly: true },
+  { key: "env", label: "Environment variables", hint: "WhatsApp keys", adminOnly: true },
   { key: "security", label: "Security", hint: "Sign-in and integrations", adminOnly: true },
 ] as const;
 export type SettingsSectionKey = (typeof SETTINGS_SECTIONS)[number]["key"];

@@ -158,6 +158,11 @@ export function EnvVariables({ vars }: { vars: EnvVar[] }) {
     const remove: string[] = [];
     for (const v of changed) {
       const value = (values[v.name] ?? "").trim();
+      // Meta IDs are all digits: an email or word here is almost always the browser's autofill.
+      if (value && /_ID$/.test(v.name) && !/^\d+$/.test(value)) {
+        setState({ ok: false, error: `${v.name} should be a number from Meta, not “${value}”. Clear it and paste the right value.` });
+        return;
+      }
       if (value) toSet[v.name] = value;
       // Clearing a saved, visible value removes it; an empty secret box just means "keep".
       else if (v.saved && !v.secret) remove.push(v.name);
@@ -274,7 +279,11 @@ export function EnvVariables({ vars }: { vars: EnvVar[] }) {
                         onChange={(e) => set(v.name, e.target.value)}
                         onPaste={onPaste}
                         placeholder={v.secret && v.saved ? "•••••••• saved. Type to replace" : v.onServer ? `Using the hosting panel's value. ${v.hint}` : v.hint}
-                        autoComplete="off"
+                        // "new-password" stops the browser filling a saved login (email + password) in here.
+                        name={`env-${v.name}`}
+                        autoComplete={v.secret ? "new-password" : "off"}
+                        data-1p-ignore
+                        data-lpignore="true"
                         spellCheck={false}
                         className={`input font-mono text-xs ${v.secret ? "pr-10" : ""}`}
                       />
