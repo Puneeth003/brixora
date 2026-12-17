@@ -1,9 +1,12 @@
 import "server-only";
+import { lookup } from "node:dns/promises";
 import { after } from "next/server";
 import { db, uuid } from "./db";
 import { changeClientStage, logClientActivity } from "./crm";
 import { clientDesk } from "./desks";
 import { formatPrice } from "./format";
+import { sendMail } from "./mail";
+import { draftMatches } from "./lead-matches";
 import { nextAssignee } from "./assign";
 import { stageMap } from "./lead-stages";
 import { mergedStages, stageLabel } from "./lead-stages-shared";
@@ -171,7 +174,19 @@ const LOOKBACK_MS = 3 * 60_000;
 const BATCH = 300;
 const STOP_WORDS = ["STOP", "UNSUBSCRIBE", "STOP PROMOTIONS", "START", "SUBSCRIBE"];
 
-type Marks = { lead?: string; stage?: number; wa?: string; tag?: string };
+/** How far each event source has been read: timestamps, except stage changes (row id). */
+type Marks = { lead?: string; stage?: number; wa?: string; tag?: string; asg?: string; visit?: string; visitUpd?: string };
+type DateMark = "lead" | "wa" | "tag" | "asg" | "visit" | "visitUpd";
+/** Triggers read from a table in order (the others are checked per automation: quiet, follow-up). */
+const SCANNED: { type: TriggerType; mark: DateMark | "stage" }[] = [
+  { type: "lead_created", mark: "lead" },
+  { type: "stage_changed", mark: "stage" },
+  { type: "whatsapp_received", mark: "wa" },
+  { type: "tag_added", mark: "tag" },
+  { type: "lead_assigned", mark: "asg" },
+  { type: "visit_booked", mark: "visit" },
+  { type: "visit_updated", mark: "visitUpd" },
+];
 
 type Event = { key: string; at: string; clientId: string | null; phone: string | null; data: Record<string, string> };
 
@@ -207,6 +222,16 @@ function matches(a: Automation, e: Event): boolean {
     }
     case "tag_added":
       return str(c.tag) === e.data.tag;
+    case "lead_assigned":
+      return !str(c.user) || str(c.user) === e.data.owner;
+    case "visit_booked":
+      return true;
+    case "visit_updated":
+      return list(c.statuses).includes(e.data.status);
+    case "lead_quiet":
+      return !str(c.stage) || str(c.stage) === e.data.stage;
+    case "follow_up_due":
+      return true;
   }
 }
 
@@ -249,7 +274,71 @@ async function eventsFor(type: TriggerType, marks: Marks): Promise<Event[]> {
       if (rows.length) marks.tag = iso(rows[rows.length - 1].created_at);
       return rows.map((r) => ({ key: `tag:${r.client_id}:${r.tag_id}:${new Date(r.created_at).getTime()}`, at: r.created_at, clientId: r.client_id, phone: r.phone, data: { tag: String(r.tag_id) } }));
     }
+    case "lead_assigned": {
+      // Every assignment (rules, round-robin, by hand, by a journey) is on the lead's timeline.
+      const rows = await db.all<{ id: string; client_id: string; created_at: string; phone: string; assigned_to: string | null }>(
+        `SELECT a.id, a.client_id, a.created_at, c.phone, c.assigned_to FROM client_activities a JOIN clients c ON c.id = a.client_id
+          WHERE a.type = 'assigned' AND a.created_at >= ? AND c.deleted_at IS NULL AND c.assigned_to IS NOT NULL ORDER BY a.created_at LIMIT ?`,
+        [since(marks.asg!), BATCH],
+      );
+      if (rows.length) marks.asg = iso(rows[rows.length - 1].created_at);
+      return rows.map((r) => ({ key: `asg:${r.id}`, at: r.created_at, clientId: r.client_id, phone: r.phone, data: { owner: r.assigned_to ?? "" } }));
+    }
+    case "visit_booked": {
+      const rows = await db.all<{ id: string; client_id: string; created_at: string; phone: string; status: string }>(
+        `SELECT v.id, v.client_id, v.created_at, c.phone, v.status FROM lead_visits v JOIN clients c ON c.id = v.client_id
+          WHERE v.created_at >= ? AND c.deleted_at IS NULL ORDER BY v.created_at LIMIT ?`,
+        [since(marks.visit!), BATCH],
+      );
+      if (rows.length) marks.visit = iso(rows[rows.length - 1].created_at);
+      return rows.map((r) => ({ key: `visit:${r.id}`, at: r.created_at, clientId: r.client_id, phone: r.phone, data: { status: r.status } }));
+    }
+    case "visit_updated": {
+      const rows = await db.all<{ id: string; client_id: string; updated_at: string; phone: string; status: string }>(
+        `SELECT v.id, v.client_id, v.updated_at, c.phone, v.status FROM lead_visits v JOIN clients c ON c.id = v.client_id
+          WHERE v.updated_at >= ? AND v.status IN ('done', 'no_show', 'cancelled') AND c.deleted_at IS NULL ORDER BY v.updated_at LIMIT ?`,
+        [since(marks.visitUpd!), BATCH],
+      );
+      if (rows.length) marks.visitUpd = iso(rows[rows.length - 1].updated_at);
+      return rows.map((r) => ({ key: `visitupd:${r.id}:${r.status}`, at: r.updated_at, clientId: r.client_id, phone: r.phone, data: { status: r.status } }));
+    }
+    case "lead_quiet":
+    case "follow_up_due":
+      return [];
   }
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * Time-based triggers, per automation (each has its own number of days): leads that went
+ * quiet, and follow-up dates that arrived, since the automation was switched on (at most
+ * two days back). The event key holds the time, so each quiet spell / follow-up fires once.
+ */
+async function timedEvents(a: Automation, now: Date): Promise<Event[]> {
+  const from = new Date(Math.max(new Date(a.enabled_at ?? now).getTime(), now.getTime() - 2 * DAY_MS));
+  if (a.trigger.type === "lead_quiet") {
+    const days = Math.min(90, Math.max(1, Number(str(a.trigger.config.days)) || 7));
+    const rows = await db.all<{ id: string; phone: string; status: string; last_contact_at: string }>(
+      `SELECT id, phone, status, last_contact_at FROM clients
+        WHERE deleted_at IS NULL AND status NOT IN ('won', 'lost') AND last_contact_at IS NOT NULL
+          AND last_contact_at <= ? AND last_contact_at >= ? ORDER BY last_contact_at LIMIT ?`,
+      [new Date(now.getTime() - days * DAY_MS), new Date(from.getTime() - days * DAY_MS), BATCH],
+    );
+    return rows.map((r) => {
+      const last = new Date(r.last_contact_at).getTime();
+      return { key: `quiet:${r.id}:${last}`, at: new Date(last + days * DAY_MS).toISOString(), clientId: r.id, phone: r.phone, data: { stage: r.status, days: String(days) } };
+    });
+  }
+  if (a.trigger.type === "follow_up_due") {
+    const rows = await db.all<{ id: string; phone: string; next_follow_up: string }>(
+      `SELECT id, phone, next_follow_up FROM clients
+        WHERE deleted_at IS NULL AND status NOT IN ('won', 'lost') AND next_follow_up <= ? AND next_follow_up >= ? ORDER BY next_follow_up LIMIT ?`,
+      [now, from, BATCH],
+    );
+    return rows.map((r) => ({ key: `fu:${r.id}:${new Date(r.next_follow_up).getTime()}`, at: r.next_follow_up, clientId: r.id, phone: r.phone, data: {} }));
+  }
+  return [];
 }
 
 /** Wakes journeys waiting for a reply from numbers that just wrote. */
@@ -281,6 +370,11 @@ function startText(t: TriggerType, e: Event) {
   if (t === "stage_changed") return `Moved ${e.data.from || "?"} → ${e.data.to}`;
   if (t === "whatsapp_received") return `WhatsApp: ${(e.data.body || "(media)").slice(0, 120)}`;
   if (t === "tag_added") return "Tag added";
+  if (t === "lead_assigned") return "Lead assigned";
+  if (t === "visit_booked") return "Site visit booked";
+  if (t === "visit_updated") return `Site visit ${e.data.status === "no_show" ? "no-show" : e.data.status}`;
+  if (t === "lead_quiet") return `No contact for ${e.data.days} days`;
+  if (t === "follow_up_due") return "Follow-up date reached";
   return `New lead (${e.data.source || "unknown source"})`;
 }
 
@@ -310,39 +404,35 @@ export function kickAutomations() {
 async function pass() {
   const now = new Date();
   const marks = await readMarks();
-  const fresh = !marks.lead || marks.stage === undefined || !marks.wa || !marks.tag;
-  if (fresh) {
-    // First run: start reading from now, never from the beginning of time.
-    const top = await db.one<{ id: number | null }>("SELECT MAX(id) AS id FROM client_stage_changes");
-    marks.lead ??= now.toISOString();
-    marks.wa ??= now.toISOString();
-    marks.tag ??= now.toISOString();
-    marks.stage ??= top?.id ?? 0;
-    await saveMarks(marks);
-  }
+  // First run (or a new event source): start reading from now, never from the beginning.
+  const before = JSON.stringify(marks);
+  for (const { mark } of SCANNED) if (mark !== "stage") marks[mark] ??= now.toISOString();
+  marks.stage ??= (await db.one<{ id: number | null }>("SELECT MAX(id) AS id FROM client_stage_changes"))?.id ?? 0;
+  if (JSON.stringify(marks) !== before) await saveMarks(marks);
 
   const automations = (await db.all<AutomationRow>("SELECT * FROM automations WHERE enabled = 1")).map(parseAutomation);
-  const types = [...new Set(automations.map((a) => a.trigger.type))];
-  const before: Marks = { ...marks };
-  for (const type of ["lead_created", "stage_changed", "whatsapp_received", "tag_added"] as TriggerType[]) {
-    if (!types.includes(type)) {
+  const types = new Set(automations.map((a) => a.trigger.type));
+  const waBefore = marks.wa;
+  const start = async (a: Automation, e: Event) => {
+    if (!a.enabled_at || new Date(e.at) < new Date(a.enabled_at) || !matches(a, e)) return;
+    await startRun(a, e).catch((err) => console.error(`[automations] start ${a.id} failed`, err));
+  };
+
+  for (const { type, mark } of SCANNED) {
+    if (!types.has(type)) {
       // Nobody listens: just move the mark along.
-      if (type === "lead_created") marks.lead = now.toISOString();
-      if (type === "whatsapp_received") marks.wa = now.toISOString();
-      if (type === "tag_added") marks.tag = now.toISOString();
-      if (type === "stage_changed") marks.stage = (await db.one<{ id: number | null }>("SELECT MAX(id) AS id FROM client_stage_changes"))?.id ?? marks.stage;
+      if (mark === "stage") marks.stage = (await db.one<{ id: number | null }>("SELECT MAX(id) AS id FROM client_stage_changes"))?.id ?? marks.stage;
+      else marks[mark] = now.toISOString();
       continue;
     }
     const events = await eventsFor(type, marks);
-    for (const e of events) {
-      for (const a of automations) {
-        if (a.trigger.type !== type || !a.enabled_at || new Date(e.at) < new Date(a.enabled_at)) continue;
-        if (!matches(a, e)) continue;
-        await startRun(a, e).catch((err) => console.error(`[automations] start ${a.id} failed`, err));
-      }
-    }
+    for (const e of events) for (const a of automations) if (a.trigger.type === type) await start(a, e);
   }
-  await wakeOnReplies(before);
+  for (const a of automations) {
+    if (a.trigger.type !== "lead_quiet" && a.trigger.type !== "follow_up_due") continue;
+    for (const e of await timedEvents(a, now)) await start(a, e);
+  }
+  await wakeOnReplies({ wa: waBefore });
   await saveMarks(marks);
   await runDue();
 }
@@ -538,7 +628,125 @@ async function runStep(a: Automation, run: RunRow, step: Step, log: RunLogEntry[
       ok("Note added.");
       return { next: "continue" };
     }
+    case "wait_hours": {
+      const settings = await inboxSettings();
+      const ms = msUntilOpen(settings, Date.now());
+      if (!ms) return done("Open now: going on.");
+      ok(`Closed now: waiting ${Math.round(ms / 60_000)} minutes for business hours.`);
+      return { next: "wait", ms, reply: false };
+    }
+    case "set_temperature": {
+      if (!needLead() || !lead) return { next: "continue" };
+      const t = str(c.temperature);
+      if (lead.temperature === t) return done(`Already ${t}.`);
+      await db.update("clients", { temperature: t }, "id = ?", [lead.id]);
+      await logClientActivity({ clientId: lead.id, type: "temperature", body: `Marked ${t} (${by})` });
+      return done(`Marked ${t}.`);
+    }
+    case "set_follow_up": {
+      if (!needLead() || !lead) return { next: "continue" };
+      const at = new Date(Date.now() + waitMs(c));
+      await db.update("clients", { next_follow_up: at }, "id = ?", [lead.id]);
+      return done(`Follow-up set for ${at.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}.`);
+    }
+    case "prepare_matches": {
+      if (!needLead() || !lead) return { next: "continue" };
+      const draft = await draftMatches(lead, "new_lead");
+      return draft ? done(`${draft.count} match${draft.count === 1 ? "" : "es"} ready in Matches to approve.`) : done("No new matches (already waiting, sent recently, or nothing suits).");
+    }
+    case "send_email": {
+      if (!needLead() || !lead) return { next: "continue" };
+      if (!lead.email) return done("Skipped: the lead has no email address.");
+      const subject = (await fill(str(c.subject), lead, phone)).slice(0, 200);
+      const text = await fill(str(c.text), lead, phone);
+      await sendMail({ to: lead.email, subject, text, html: htmlOf(text) });
+      return done(`Emailed ${lead.email}.`);
+    }
+    case "email_staff": {
+      const who = str(c.who) || "owner";
+      const userId = who === "owner" ? (lead?.assigned_to ?? null) : who;
+      const u = userId ? await db.one<{ email: string | null; name: string | null }>("SELECT email, name FROM users WHERE id = ? AND is_active = 1", [userId]) : null;
+      if (!u?.email) return skip(who === "owner" ? "Not sent: the lead has no owner with an email address." : "Not sent: that person has no email address.");
+      const subject = (await fill(str(c.subject), lead, phone)).slice(0, 200);
+      const link = lead ? `\n\nOpen the lead: ${await siteUrl()}/admin/clients/${lead.id}` : "";
+      const text = `${await fill(str(c.text), lead, phone)}${link}\n\n(${by})`;
+      await sendMail({ to: u.email, subject, text, html: htmlOf(text) });
+      return done(`Emailed ${u.name ?? u.email}.`);
+    }
+    case "webhook": {
+      const url = str(c.url).trim();
+      if (!safeWebhookUrl(url)) return skip("Not sent: the address must be a public https:// address.");
+      // The name must not point inside our own network either.
+      const addrs = await lookup(new URL(url).hostname, { all: true }).catch(() => []);
+      if (!addrs.length || addrs.some((x) => !safeWebhookUrl(`https://${x.family === 6 ? `[${x.address}]` : x.address}/`))) return skip("Not sent: that address can't be reached from here (private network or unknown name).");
+      const stages = mergedStages(await stageMap());
+      const payload = {
+        automation: a.name,
+        sent_at: new Date().toISOString(),
+        trigger: a.trigger.type,
+        lead: lead
+          ? {
+              id: lead.id,
+              name: lead.name,
+              phone: lead.phone,
+              email: lead.email,
+              stage: stageLabel(stages, lead.status),
+              stage_key: lead.status,
+              source: lead.source,
+              desk: clientDesk(lead),
+              temperature: lead.temperature,
+              owner: lead.owner_name,
+              localities: lead.localities,
+              budget_min: lead.budget_min,
+              budget_max: lead.budget_max,
+              property: lead.property_title,
+              created_at: lead.created_at,
+            }
+          : { phone },
+      };
+      try {
+        const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "User-Agent": "Brixora-Automations" }, body: JSON.stringify(payload), redirect: "error", signal: AbortSignal.timeout(10_000), cache: "no-store" });
+        return res.ok ? done(`Sent (HTTP ${res.status}).`) : skip(`The other app answered HTTP ${res.status}.`);
+      } catch (e) {
+        return skip(`Couldn't reach the address: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
   }
+}
+
+/** Time until business hours (Live chat settings, India time); 0 when open now. Looks 8 days ahead. */
+function msUntilOpen(s: Awaited<ReturnType<typeof inboxSettings>>, now: number) {
+  if (!s.days.length || isBusinessHours(s, now)) return 0;
+  const step = 15 * 60_000;
+  const start = Math.ceil(now / step) * step;
+  for (let t = start; t < now + 8 * DAY_MS; t += step) if (isBusinessHours(s, t)) return t - now;
+  return 0;
+}
+
+function htmlOf(text: string) {
+  const esc = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.5">${esc.replace(/\n/g, "<br>")}</div>`;
+}
+
+async function siteUrl() {
+  const { site } = await import("./site");
+  return site.url.replace(/\/$/, "");
+}
+
+/** Webhooks only to public https addresses (no localhost, private or link-local IPs). */
+export function safeWebhookUrl(raw: string) {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (u.protocol !== "https:" || u.username || u.password) return false;
+  const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal") || (!h.includes(".") && !h.includes(":"))) return false;
+  if (/^(127\.|10\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(h)) return false;
+  if (h.includes(":") && (h === "::1" || h.startsWith("fc") || h.startsWith("fd") || h.startsWith("fe80") || h.startsWith("::ffff:"))) return false;
+  return true;
 }
 
 /** "1 day", "3 hours". */
@@ -579,6 +787,16 @@ async function check(step: Step, lead: Lead | null, phone: string | null, run: R
       const open = windowOpen(conv?.last_inbound_at, Date.now());
       return op === "no" ? !open : open;
     }
+    case "temperature":
+      return is(lead?.temperature ?? "");
+    case "email":
+      return op === "no" ? !lead?.email : Boolean(lead?.email);
+    case "visit": {
+      const has = Boolean(lead && (await db.one("SELECT 1 AS x FROM lead_visits WHERE client_id = ? AND status IN ('requested', 'confirmed') AND scheduled_at >= UTC_TIMESTAMP(3) LIMIT 1", [lead.id])));
+      return op === "no" ? !has : has;
+    }
+    case "random":
+      return Math.random() * 100 < (Number(op) || 50);
   }
   return false;
 }

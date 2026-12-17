@@ -10,7 +10,9 @@ import {
   CONDITIONS,
   STEPS,
   STEP_GROUPS,
+  TEMPERATURES,
   TRIGGERS,
+  VISIT_OUTCOMES,
   UNITS,
   VARIABLES,
   blankStep,
@@ -77,7 +79,7 @@ function describe(s: Step, L: BuilderLookups): string {
       if (!def) return "Choose what to check";
       const op = def.ops.find((o) => o.value === str(c.op))?.label ?? "";
       if (!def.needsValue) return `${def.label}? ${op}`;
-      const opts = str(c.field) === "stage" ? L.stages : str(c.field) === "source" ? L.sources : str(c.field) === "tag" ? L.tags : DESKS;
+      const opts = str(c.field) === "stage" ? L.stages : str(c.field) === "source" ? L.sources : str(c.field) === "tag" ? L.tags : str(c.field) === "temperature" ? TEMPERATURES : DESKS;
       return `${def.label} ${op} ${str(c.value) ? labelOf(opts, str(c.value)) : "…"}`;
     }
     case "change_stage":
@@ -96,6 +98,22 @@ function describe(s: Step, L: BuilderLookups): string {
       return str(c.text) ? cut(str(c.text), 70) : "Write the note";
     case "stop":
       return "Nothing after this runs";
+    case "wait_hours":
+      return "Until business hours (Live chat settings)";
+    case "set_temperature":
+      return str(c.temperature) ? labelOf(TEMPERATURES, str(c.temperature)) : "Choose";
+    case "set_follow_up":
+      return `In ${str(c.amount) || "?"} ${str(c.unit)}`;
+    case "prepare_matches":
+      return "Best listings, waiting in Matches to approve";
+    case "send_email":
+      return str(c.subject) ? `“${cut(str(c.subject), 60)}”` : "Write the email";
+    case "email_staff": {
+      const who = str(c.who) === "owner" || !str(c.who) ? "the owner" : labelOf(L.staff, str(c.who));
+      return `To ${who}: ${cut(str(c.subject), 50)}`;
+    }
+    case "webhook":
+      return str(c.url) ? cut(str(c.url).replace(/^https:\/\//, ""), 50) : "Paste the address";
   }
 }
 
@@ -113,6 +131,16 @@ function describeTrigger(t: Trigger, L: BuilderLookups) {
       return !str(c.match) || str(c.match) === "any" ? "Any message" : `Message ${str(c.match) === "exact" ? "is exactly" : "contains"} “${str(c.keyword)}”`;
     case "tag_added":
       return str(c.tag) ? labelOf(L.tags, str(c.tag)) : "Choose the tag";
+    case "lead_assigned":
+      return str(c.user) ? `To ${labelOf(L.staff, str(c.user))}` : "To anyone";
+    case "visit_booked":
+      return "Any new site visit";
+    case "visit_updated":
+      return list(c.statuses).length ? list(c.statuses).map((x) => labelOf(VISIT_OUTCOMES, x)).join(" / ") : "Choose which";
+    case "lead_quiet":
+      return `No contact for ${str(c.days) || "?"} days${str(c.stage) ? ` in ${labelOf(L.stages, str(c.stage))}` : ""}`;
+    case "follow_up_due":
+      return "When the lead's next follow-up time arrives";
   }
 }
 
@@ -737,6 +765,27 @@ function TriggerPanel({ trigger, lookups, description, setDescription, onChange,
         </>
       )}
       {trigger.type === "tag_added" && <Dropdown label="Tag" variant="field" value={str(c.tag)} onChange={(v) => set({ tag: v })} options={lookups.tags} placeholder="Choose a tag" searchable />}
+      {trigger.type === "lead_assigned" && (
+        <Dropdown label="Assigned to" variant="field" value={str(c.user)} onChange={(v) => set({ user: v })} options={[{ value: "", label: "Anyone" }, ...lookups.staff]} searchable />
+      )}
+      {trigger.type === "visit_booked" && <p className="text-xs text-[var(--s-muted)]">Starts when a site visit is requested on the website or scheduled by the team.</p>}
+      {trigger.type === "visit_updated" && (
+        <div>
+          <span className={labelCls}>When a visit is marked</span>
+          <Chips options={VISIT_OUTCOMES} value={list(c.statuses)} onChange={(v) => set({ statuses: v })} />
+        </div>
+      )}
+      {trigger.type === "lead_quiet" && (
+        <>
+          <div>
+            <span className={labelCls}>Days without contact (calls, WhatsApp, emails, visits logged)</span>
+            <input type="number" min={1} max={90} value={str(c.days)} onChange={(e) => set({ days: e.target.value })} className={input} placeholder="7" />
+          </div>
+          <Dropdown label="Only in stage (optional)" variant="field" value={str(c.stage)} onChange={(v) => set({ stage: v })} options={[{ value: "", label: "Any open stage" }, ...lookups.stages]} searchable />
+          <p className="text-xs text-[var(--s-muted)]">Checked every minute. Leads already quiet when you switch it on aren&apos;t included, only ones that go quiet after.</p>
+        </>
+      )}
+      {trigger.type === "follow_up_due" && <p className="text-xs text-[var(--s-muted)]">Uses the lead&apos;s next follow-up date (set on the lead, or by the “Set follow-up date” step).</p>}
 
       <label className="block border-t border-[var(--s-border)] pt-4">
         <span className={labelCls}>Notes for the team (optional)</span>
@@ -842,7 +891,7 @@ function StepPanel({ step, lookups, onChange, onDelete, onClose }: { step: Step;
       break;
     case "condition": {
       const def = CONDITIONS.find((d) => d.field === str(c.field)) ?? CONDITIONS[0];
-      const values = def.field === "stage" ? lookups.stages : def.field === "source" ? lookups.sources : def.field === "tag" ? lookups.tags : DESKS;
+      const values = def.field === "stage" ? lookups.stages : def.field === "source" ? lookups.sources : def.field === "tag" ? lookups.tags : def.field === "temperature" ? TEMPERATURES : DESKS;
       body = (
         <>
           <Dropdown label="Check" variant="field" value={def.field} onChange={(v) => onChange({ field: v, op: CONDITIONS.find((d) => d.field === v)?.ops[0].value ?? "", value: "" })} options={CONDITIONS.map((d) => ({ value: d.field, label: d.label }))} />
@@ -885,6 +934,54 @@ function StepPanel({ step, lookups, onChange, onDelete, onClose }: { step: Step;
       break;
     case "stop":
       body = <p className="text-sm text-[var(--s-muted)]">The journey ends here for the lead. Useful inside an If / else branch.</p>;
+      break;
+    case "wait_hours":
+      body = <p className="text-sm text-[var(--s-muted)]">If you&apos;re closed right now, the journey pauses until the next opening time set in WhatsApp auto-replies (business hours). If you&apos;re open, it goes straight on.</p>;
+      break;
+    case "set_temperature":
+      body = <Dropdown label="Mark the lead" variant="field" value={str(c.temperature)} onChange={(v) => set({ temperature: v })} options={TEMPERATURES} />;
+      break;
+    case "set_follow_up":
+      body = <Duration c={c} set={set} label="Next follow-up in" />;
+      break;
+    case "prepare_matches":
+      body = (
+        <p className="text-sm text-[var(--s-muted)]">
+          Picks the best-fitting live listings for the lead&apos;s requirement and puts them in Matches to approve. Nothing is sent until someone approves (or automatic sending is on in New-lead messages). Skipped for owners and closed leads.
+        </p>
+      );
+      break;
+    case "send_email":
+      body = (
+        <>
+          <VarText label="Subject" value={str(c.subject)} onChange={(v) => set({ subject: v })} rows={1} max={200} />
+          <VarText label="Email" value={str(c.text)} onChange={(v) => set({ text: v })} rows={6} max={2000} placeholder="Hi {first_name}, …" />
+          <p className="text-xs text-[var(--s-muted)]">Leads without an email address are skipped.</p>
+        </>
+      );
+      break;
+    case "email_staff":
+      body = (
+        <>
+          <Dropdown label="Send to" variant="field" value={str(c.who) || "owner"} onChange={(v) => set({ who: v })} options={[{ value: "owner", label: "The lead's owner" }, ...lookups.staff]} searchable />
+          <VarText label="Subject" value={str(c.subject)} onChange={(v) => set({ subject: v })} rows={1} max={200} />
+          <VarText label="Message" value={str(c.text)} onChange={(v) => set({ text: v })} rows={4} max={2000} />
+          <p className="text-xs text-[var(--s-muted)]">A link to the lead is added at the end.</p>
+        </>
+      );
+      break;
+    case "webhook":
+      body = (
+        <>
+          <label className="block">
+            <span className={labelCls}>Send to (https address)</span>
+            <input value={str(c.url)} onChange={(e) => set({ url: e.target.value.trim() })} className={input} placeholder="https://hooks.zapier.com/…" />
+          </label>
+          <p className="text-xs text-[var(--s-muted)]">
+            Sends the lead&apos;s name, phone, email, stage, source, desk, temperature, owner, areas, budget and enquired property as JSON (POST). Use a Zapier or Make “Catch hook”, a Google Apps Script, or your own server.
+          </p>
+        </>
+      );
       break;
   }
 

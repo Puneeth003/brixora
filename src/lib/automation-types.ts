@@ -5,7 +5,16 @@
 // no); every other step runs in order. A run remembers the id of the next step to run, so
 // the tree can be walked again after a wait (findStep / nextAfter).
 
-export type TriggerType = "lead_created" | "stage_changed" | "whatsapp_received" | "tag_added";
+export type TriggerType =
+  | "lead_created"
+  | "stage_changed"
+  | "whatsapp_received"
+  | "tag_added"
+  | "lead_assigned"
+  | "visit_booked"
+  | "visit_updated"
+  | "lead_quiet"
+  | "follow_up_due";
 
 export type StepType =
   | "send_template"
@@ -20,7 +29,14 @@ export type StepType =
   | "reminder"
   | "note"
   | "chat_status"
-  | "stop";
+  | "stop"
+  | "wait_hours"
+  | "set_temperature"
+  | "set_follow_up"
+  | "prepare_matches"
+  | "send_email"
+  | "email_staff"
+  | "webhook";
 
 /** Step settings. Every value is a string or a string list, so forms stay simple. */
 export type StepConfig = Record<string, string | string[] | undefined>;
@@ -28,16 +44,21 @@ export type StepConfig = Record<string, string | string[] | undefined>;
 export type Step = { id: string; type: StepType; config: StepConfig; yes?: Step[]; no?: Step[] };
 export type Trigger = { type: TriggerType; config: StepConfig };
 
-export type ConditionField = "replied" | "stage" | "source" | "tag" | "owner" | "desk" | "hours" | "window";
+export type ConditionField = "replied" | "stage" | "source" | "tag" | "owner" | "desk" | "hours" | "window" | "temperature" | "email" | "visit" | "random";
 
 export const TRIGGERS: { type: TriggerType; label: string; hint: string; icon: string }[] = [
   { type: "lead_created", label: "New lead arrives", hint: "Any new lead: website, WhatsApp, Facebook, portals, added by the team", icon: "✨" },
   { type: "stage_changed", label: "Lead moves stage", hint: "A lead is moved to a stage (by anyone, or by another automation)", icon: "🔀" },
   { type: "whatsapp_received", label: "WhatsApp message received", hint: "A customer writes to your WhatsApp number (optionally containing a word)", icon: "💬" },
   { type: "tag_added", label: "Tag added to a lead", hint: "Someone tags a lead, e.g. Hot or NRI", icon: "🏷️" },
+  { type: "lead_assigned", label: "Lead assigned", hint: "A lead gets an owner (automatically or by hand), optionally a particular person", icon: "👤" },
+  { type: "visit_booked", label: "Site visit booked", hint: "A site visit is requested or scheduled for a lead", icon: "📅" },
+  { type: "visit_updated", label: "Site visit done / missed / cancelled", hint: "A visit is marked done, no-show or cancelled", icon: "🏠" },
+  { type: "lead_quiet", label: "Lead goes quiet", hint: "An open lead nobody has contacted for some days", icon: "🌙" },
+  { type: "follow_up_due", label: "Follow-up date reached", hint: "The lead's next follow-up date and time arrives", icon: "📌" },
 ];
 
-export type StepGroup = "WhatsApp" | "Timing" | "Logic" | "Lead";
+export type StepGroup = "WhatsApp" | "Messages" | "Timing" | "Logic" | "Lead";
 
 export const STEPS: { type: StepType; label: string; hint: string; icon: string; group: StepGroup; color: string }[] = [
   { type: "send_template", label: "Send WhatsApp template", hint: "An approved template: works any time", icon: "📨", group: "WhatsApp", color: "#10b981" },
@@ -53,9 +74,16 @@ export const STEPS: { type: StepType; label: string; hint: string; icon: string;
   { type: "remove_tag", label: "Remove tag", hint: "Untag the lead", icon: "🏷️", group: "Lead", color: "#3b82f6" },
   { type: "reminder", label: "Create reminder", hint: "Remind the owner (or someone) to follow up", icon: "⏰", group: "Lead", color: "#3b82f6" },
   { type: "note", label: "Add note", hint: "Write on the lead's timeline", icon: "📝", group: "Lead", color: "#3b82f6" },
+  { type: "wait_hours", label: "Wait for business hours", hint: "Pause until you're open (Live chat business hours)", icon: "🕘", group: "Timing", color: "#f59e0b" },
+  { type: "set_temperature", label: "Set temperature", hint: "Hot, warm or cold", icon: "🌡️", group: "Lead", color: "#3b82f6" },
+  { type: "set_follow_up", label: "Set follow-up date", hint: "Next follow-up in hours or days", icon: "📌", group: "Lead", color: "#3b82f6" },
+  { type: "prepare_matches", label: "Prepare property matches", hint: "Pick the best listings for the lead, to approve and send", icon: "🏘️", group: "Lead", color: "#3b82f6" },
+  { type: "send_email", label: "Email the lead", hint: "Only leads with an email address", icon: "✉️", group: "Messages", color: "#0ea5e9" },
+  { type: "email_staff", label: "Email the team", hint: "Tell the owner or a colleague by email", icon: "📣", group: "Messages", color: "#0ea5e9" },
+  { type: "webhook", label: "Send to another app (webhook)", hint: "POST the lead's details to a URL (Zapier, Make, Sheets…)", icon: "🔗", group: "Messages", color: "#0ea5e9" },
 ];
 
-export const STEP_GROUPS: StepGroup[] = ["WhatsApp", "Timing", "Logic", "Lead"];
+export const STEP_GROUPS: StepGroup[] = ["WhatsApp", "Messages", "Timing", "Logic", "Lead"];
 
 export const CONDITIONS: { field: ConditionField; label: string; ops: { value: string; label: string }[]; needsValue: boolean }[] = [
   { field: "replied", label: "Customer replied on WhatsApp (since this journey started)", ops: [{ value: "yes", label: "Yes" }, { value: "no", label: "No" }], needsValue: false },
@@ -66,6 +94,32 @@ export const CONDITIONS: { field: ConditionField; label: string; ops: { value: s
   { field: "desk", label: "Lead's desk", ops: [{ value: "is", label: "is" }, { value: "not", label: "is not" }], needsValue: true },
   { field: "hours", label: "Inside business hours (Live chat settings)", ops: [{ value: "yes", label: "Yes" }, { value: "no", label: "No" }], needsValue: false },
   { field: "window", label: "24-hour WhatsApp window is open", ops: [{ value: "yes", label: "Yes" }, { value: "no", label: "No" }], needsValue: false },
+  { field: "temperature", label: "Lead's temperature", ops: [{ value: "is", label: "is" }, { value: "not", label: "is not" }], needsValue: true },
+  { field: "email", label: "Lead has an email address", ops: [{ value: "yes", label: "Yes" }, { value: "no", label: "No" }], needsValue: false },
+  { field: "visit", label: "Lead has an upcoming site visit", ops: [{ value: "yes", label: "Yes" }, { value: "no", label: "No" }], needsValue: false },
+  {
+    field: "random",
+    label: "Random split (A/B test): share going to Yes",
+    ops: [
+      { value: "50", label: "50%" },
+      { value: "25", label: "25%" },
+      { value: "75", label: "75%" },
+      { value: "10", label: "10%" },
+    ],
+    needsValue: false,
+  },
+];
+
+export const TEMPERATURES = [
+  { value: "hot", label: "🔥 Hot" },
+  { value: "warm", label: "Warm" },
+  { value: "cold", label: "🧊 Cold" },
+];
+
+export const VISIT_OUTCOMES = [
+  { value: "done", label: "Done" },
+  { value: "no_show", label: "No-show" },
+  { value: "cancelled", label: "Cancelled" },
 ];
 
 /** Words a message can contain; replaced with the lead's details when sent. */
@@ -213,6 +267,10 @@ export function blankStep(type: StepType): Step {
     assign: { to: "auto" },
     reminder: { inHours: "2", who: "owner", message: "Follow up with {first_name}" },
     chat_status: { status: "pending" },
+    set_temperature: { temperature: "hot" },
+    set_follow_up: { amount: "1", unit: "days" },
+    email_staff: { who: "owner", subject: "{name} needs attention", text: "{name} ({phone}) — stage {stage}." },
+    send_email: { subject: "Your property search with us" },
   };
   return { id: newStepId(), type, config: { ...(defaults[type] ?? {}) }, ...(type === "condition" ? { yes: [], no: [] } : {}) };
 }
@@ -249,6 +307,15 @@ export function stepProblem(s: Step): string | null {
       return str(c.message).trim() && Number(str(c.inHours)) >= 0 ? null : "Write the reminder.";
     case "chat_status":
       return ["open", "pending", "resolved"].includes(str(c.status)) ? null : "Pick the status.";
+    case "set_temperature":
+      return ["hot", "warm", "cold"].includes(str(c.temperature)) ? null : "Pick the temperature.";
+    case "set_follow_up":
+      return waitMs(c) > 0 ? null : "Set when (up to 90 days).";
+    case "send_email":
+    case "email_staff":
+      return str(c.subject).trim() && str(c.text).trim() ? null : "Write the subject and the message.";
+    case "webhook":
+      return /^https:\/\/[^\s/]+\.[^\s]+$/i.test(str(c.url).trim()) ? null : "Paste the https:// address to send to.";
     default:
       return null;
   }
@@ -257,6 +324,8 @@ export function stepProblem(s: Step): string | null {
 export function triggerProblem(t: Trigger): string | null {
   if (t.type === "stage_changed" && !str(t.config.to)) return "Pick the stage that starts this journey.";
   if (t.type === "tag_added" && !str(t.config.tag)) return "Pick the tag that starts this journey.";
+  if (t.type === "lead_quiet" && !(Number(str(t.config.days)) >= 1 && Number(str(t.config.days)) <= 90)) return "Set after how many days (1–90).";
+  if (t.type === "visit_updated" && !list(t.config.statuses).length) return "Tick at least one: done, no-show or cancelled.";
   if (t.type === "whatsapp_received" && str(t.config.match) && str(t.config.match) !== "any" && !str(t.config.keyword).trim()) return "Type the word to look for, or choose Any message.";
   return null;
 }
@@ -270,6 +339,75 @@ export type Recipe = { key: string; name: string; description: string; trigger: 
 const s = (type: StepType, config: StepConfig = {}, branches?: { yes?: Step[]; no?: Step[] }): Step => ({ ...blankStep(type), config: { ...blankStep(type).config, ...config }, ...(branches ?? {}) });
 
 export const RECIPES: Recipe[] = [
+  {
+    key: "visit_booked",
+    name: "Site visit booked: confirm and remind",
+    description: "When a visit is booked, set the lead hot, remind the owner to confirm, and follow up the day after.",
+    trigger: { type: "visit_booked", config: {} },
+    steps: () => [
+      s("set_temperature", { temperature: "hot" }),
+      s("reminder", { inHours: "0", who: "owner", message: "Confirm {first_name}'s site visit: time, address and who meets them." }),
+      s("set_follow_up", { amount: "1", unit: "days" }),
+    ],
+  },
+  {
+    key: "visit_done",
+    name: "After a site visit: feedback and more options",
+    description: "Two hours after a visit is marked done, prepare fresh matches and remind the owner to ask how it went.",
+    trigger: { type: "visit_updated", config: { statuses: ["done"] } },
+    steps: () => [
+      s("wait", { amount: "2", unit: "hours" }),
+      s("prepare_matches"),
+      s("reminder", { inHours: "0", who: "owner", message: "Ask {first_name} how the visit went; new matches are ready to approve." }),
+    ],
+  },
+  {
+    key: "no_show",
+    name: "Missed site visit: rebook",
+    description: "When a visit is a no-show or cancelled, remind the owner to rebook and mark the lead warm.",
+    trigger: { type: "visit_updated", config: { statuses: ["no_show", "cancelled"] } },
+    steps: () => [s("set_temperature", { temperature: "warm" }), s("reminder", { inHours: "1", who: "owner", message: "{first_name} missed the visit: call to rebook." })],
+  },
+  {
+    key: "quiet",
+    name: "Quiet leads: nudge after 7 days",
+    description: "An open lead nobody has contacted for 7 days gets a WhatsApp template and the owner gets a reminder; still quiet 3 days later, it's marked cold.",
+    trigger: { type: "lead_quiet", config: { days: "7" } },
+    steps: () => [
+      s("send_template"),
+      s("reminder", { inHours: "0", who: "owner", message: "{first_name} has been quiet for a week: we sent a nudge, give them a call." }),
+      s("wait_reply", { amount: "3", unit: "days" }),
+      s("condition", { field: "replied", op: "no" }, { yes: [s("set_temperature", { temperature: "cold" })] }),
+    ],
+  },
+  {
+    key: "follow_up",
+    name: "Follow-up due: alert the owner",
+    description: "When a lead's follow-up time arrives, email the owner and add a reminder.",
+    trigger: { type: "follow_up_due", config: {} },
+    steps: () => [s("email_staff", { who: "owner", subject: "Follow up with {name} now", text: "{name} ({phone}) is due for a follow-up. Stage: {stage}." }), s("reminder", { inHours: "0", who: "owner", message: "Follow-up due: {first_name}" })],
+  },
+  {
+    key: "hot_tag",
+    name: "Hot tag: alert and send to Google Sheets",
+    description: "When a lead is tagged, email the owner and send the lead's details to another app through a webhook (Zapier, Make, Google Sheets…).",
+    trigger: { type: "tag_added", config: {} },
+    steps: () => [s("set_temperature", { temperature: "hot" }), s("email_staff", { who: "owner" }), s("webhook")],
+  },
+  {
+    key: "assigned",
+    name: "New owner: introduce the agent",
+    description: "When a lead is assigned, wait for business hours and send a template introducing the agent ({agent_name}, {agent_phone}).",
+    trigger: { type: "lead_assigned", config: {} },
+    steps: () => [s("wait_hours"), s("send_template")],
+  },
+  {
+    key: "ab_test",
+    name: "A/B test two templates",
+    description: "Half of new leads get one template, half another; check later in the history which got more replies.",
+    trigger: { type: "lead_created", config: {} },
+    steps: () => [s("condition", { field: "random", op: "50" }, { yes: [s("send_template")], no: [s("send_template")] })],
+  },
   {
     key: "follow_up",
     name: "Follow up new leads who don't reply",
