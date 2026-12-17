@@ -40,5 +40,8 @@ export default async function AutomationPage({ params, searchParams }: { params:
     staff: staff.filter((u) => u.agent_type !== "broker").map((u) => ({ value: u.id, label: `${u.name ?? u.email ?? "Unnamed"}${u.role === "admin" ? " (admin)" : ""}` })),
   };
 
-  return <Builder initial={initial} lookups={lookups} />;
+  // Keyed so opening another automation, a recipe or a blank one starts fresh: Next keeps
+  // the same component between /automations/[id] pages, and the builder's state with it.
+  const key = initial.id ?? `new-${typeof sp.recipe === "string" ? sp.recipe : "blank"}-${String(sp.n ?? "")}`;
+  return <Builder key={key} initial={initial} lookups={lookups} />;
 }
