@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const TABS = [
+  { href: "/admin/chats", label: "Live chat" },
   { href: "/admin/broadcasts", label: "Broadcasts" },
   { href: "/admin/templates", label: "Templates" },
   { href: "/admin/messages", label: "Message log" },

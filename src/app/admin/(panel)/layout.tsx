@@ -9,6 +9,7 @@ import { getMfaPolicy, staffWithoutMfa } from "@/lib/mfa-policy";
 import { parsePermissions, permissionsConfigName } from "@/lib/permissions";
 import { getSite } from "@/lib/site-settings";
 import { reminderBadgeCount } from "@/lib/reminders";
+import { unreadChats } from "@/lib/wa-inbox";
 import { pendingDraftCount } from "@/lib/lead-matches";
 import { fromNow, startOfTodayIstIso } from "@/lib/time";
 import { AdminSidebar, UserCard } from "@/components/admin/AdminNav";
@@ -109,6 +110,8 @@ async function Shell({ children }: { children: React.ReactNode }) {
   ]);
   // Lead matches waiting for approval (table from migration 018; 0 if it isn't there yet).
   const matches = partner ? 0 : await pendingDraftCount(staff).catch(() => 0);
+  // WhatsApp chats with unread customer messages (table from migration 019; 0 if missing).
+  const chats = partner ? 0 : await unreadChats(staff).catch(() => 0);
   const color = (name: string) => {
     const v = theme.find((t) => t.name === name)?.value;
     return v && /^#[0-9a-f]{6}$/i.test(v) ? v : undefined;
@@ -147,6 +150,7 @@ async function Shell({ children }: { children: React.ReactNode }) {
           saleLeads: Number(enquiries?.sale ?? 0),
           rentLeads: Number(enquiries?.rent ?? 0),
           reminders,
+          chats,
           matches,
         }}
         footer={<UserCard name={displayName} email={staff.email} role={partner ? "partner" : staff.role} signOut={signOut} />}

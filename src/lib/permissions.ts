@@ -12,6 +12,7 @@ export type PermissionKey =
   | "trash"
   | "reminders"
   | "inbox"
+  | "chats"
   | "calendar"
   | "site_visits"
   | "sales"
@@ -38,6 +39,7 @@ export const PAGE_PERMISSIONS: PagePermission[] = [
   { key: "leads", label: "Leads", hint: "Sale and rent leads (their desk decides which)", group: "Leads", paths: ["/admin/clients"] },
   { key: "reminders", label: "My reminders", group: "Leads", paths: ["/admin/reminders"] },
   { key: "inbox", label: "Inbox", group: "Leads", paths: ["/admin/inbox"] },
+  { key: "chats", label: "WhatsApp live chat", hint: "Their own leads' chats and new chats nobody has taken", group: "Leads", paths: ["/admin/chats"] },
   { key: "calendar", label: "Calendar", group: "Leads", paths: ["/admin/calendar"] },
   { key: "site_visits", label: "Site visits", group: "Leads", paths: ["/admin/visits"] },
   { key: "sales", label: "Sales overview", group: "Leads", paths: ["/admin/sales"] },
@@ -59,7 +61,7 @@ export const PAGE_PERMISSIONS: PagePermission[] = [
 ];
 
 /** What agents and auditors could always open, used until their ticks are saved. */
-export const AGENT_DEFAULT: PermissionKey[] = ["dashboard", "leads", "reminders", "inbox", "calendar", "site_visits", "sales", "site_audits"];
+export const AGENT_DEFAULT: PermissionKey[] = ["dashboard", "leads", "reminders", "inbox", "chats", "calendar", "site_visits", "sales", "site_audits"];
 
 const KEYS = new Set<string>(PAGE_PERMISSIONS.map((p) => p.key));
 

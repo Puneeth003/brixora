@@ -28,6 +28,8 @@ type Counts = {
   rentLeads: number;
   /** The signed-in person's open reminders due by the end of today (Leads → My reminders). */
   reminders: number;
+  /** WhatsApp chats with unread customer messages (Live chat). */
+  chats?: number;
   /** Lead matches waiting for approval that this person may send (Leads → Matches to approve). */
   matches?: number;
 };
@@ -83,6 +85,8 @@ function sectionsFor({ role, isPartner, desk, perms }: NavContext, counts: Count
   const reminders: Item = { href: "/admin/reminders", label: "My reminders", icon: "reminders", count: counts.reminders, tone: "warn" };
   const calendar: Item = { href: "/admin/calendar", label: "Calendar", icon: "calendar" };
   const inbox: Item = { href: "/admin/inbox", label: "Inbox", icon: "inbox", count: counts.unread, tone: "bad" };
+  // WhatsApp live chat (AiSensy / WATI style team inbox, lib/wa-inbox).
+  const chats: Item = { href: "/admin/chats", label: "WhatsApp chats", icon: "chat", count: counts.chats ?? 0, tone: "bad" };
   const leads: Item[] = [
     { href: "/admin/sales", label: "Sales overview", icon: "sales" },
     { href: "/admin/clients", label: "Leads", icon: "clients", count: counts.enquiries, tone: "bad" },
@@ -106,7 +110,7 @@ function sectionsFor({ role, isPartner, desk, perms }: NavContext, counts: Count
       return !key || (perms ?? AGENT_DEFAULT).includes(key);
     };
     const sections: Section[] = [
-      { items: [{ href: "/admin", label: "Dashboard", icon: "dashboard" }, reminders, calendar, inbox] },
+      { items: [{ href: "/admin", label: "Dashboard", icon: "dashboard" }, reminders, calendar, inbox, chats] },
       {
         title: "Leads",
         items: [
@@ -147,7 +151,7 @@ function sectionsFor({ role, isPartner, desk, perms }: NavContext, counts: Count
   // shows (and which count the badge carries).
   const adminLeads: Item[] = leads.map((it) => (it.href === "/admin/clients" ? { ...it, count: forTab(counts.saleLeads, counts.rentLeads) } : it));
   return [
-    { items: [{ href: "/admin", label: "Dashboard", icon: "dashboard" }, reminders, calendar, inbox] },
+    { items: [{ href: "/admin", label: "Dashboard", icon: "dashboard" }, reminders, calendar, inbox, chats] },
     {
       title: tab === "sale" ? "For sale" : tab === "rent" ? "For rent" : "Listings",
       // The property side, in the order the work happens: submitted → live → changes.

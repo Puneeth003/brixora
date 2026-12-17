@@ -145,6 +145,10 @@ export default async function ClientPage({ params }: PageProps<"/admin/clients/[
               <a href={wa} target="_blank" rel="noopener" className="lp-chip wa">
                 <IconWhatsApp /> WhatsApp
               </a>
+              {/* The team inbox: history, replies and templates from the brokerage number. */}
+              <Link href={`/admin/chats?c=${c.phone}`} className="lp-chip wa">
+                <IconWhatsApp /> Chat history
+              </Link>
               {c.email && (
                 <a href={`mailto:${c.email}`} className="lp-chip mail">
                   <IconMail /> <span className="truncate">{c.email}</span>

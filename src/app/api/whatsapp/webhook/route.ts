@@ -5,11 +5,14 @@ import { readBodyLimited } from "@/lib/read-body";
 import { env } from "@/lib/env";
 import { optIn, optOut, recordBroadcastReply, recordBroadcastStatus } from "@/lib/broadcast";
 import { normalizePhone } from "@/lib/whatsapp";
+import { recordChatStatus, recordInbound, type InboundWa } from "@/lib/wa-inbox";
+import { nowMs } from "@/lib/time";
 import { onButtonReply } from "@/lib/lead-matches";
 import { connection } from "next/server";
 
 // Meta WhatsApp webhook: delivery status updates (website messages and broadcasts),
 // replies to broadcasts, inbound STOP / START replies, and lead reply buttons (lib/lead-matches).
+// Every customer message is also saved for Admin → WhatsApp → Live chat (lib/wa-inbox).
 // Configure in Meta App → WhatsApp → Configuration:
 //   Callback URL  https://<your domain>/api/whatsapp/webhook
 //   Verify token  WHATSAPP_VERIFY_TOKEN
@@ -20,7 +23,8 @@ const STOP_WORDS = ["STOP", "UNSUBSCRIBE", "STOP PROMOTIONS"];
 const START_WORDS = ["START", "SUBSCRIBE"];
 
 type StatusEvent = { id: string; status: string; errors?: { title?: string; message?: string }[] };
-type InboundMessage = { from: string; type: string; text?: { body: string }; button?: { text: string } };
+type InboundMessage = InboundWa;
+type WaContact = { wa_id?: string; profile?: { name?: string } };
 
 async function validSignature(body: string, header: string | null) {
   const secret = await env("WHATSAPP_APP_SECRET");
@@ -66,7 +70,7 @@ export async function POST(request: Request) {
     return Response.json({ error: "Invalid signature" }, { status: 401 });
   }
 
-  let payload: { entry?: { changes?: { value?: { statuses?: StatusEvent[]; messages?: InboundMessage[] } }[] }[] };
+  let payload: { entry?: { changes?: { value?: { statuses?: StatusEvent[]; messages?: InboundMessage[]; contacts?: WaContact[] } }[] }[] };
   try {
     payload = JSON.parse(body);
   } catch {
@@ -85,6 +89,7 @@ export async function POST(request: Request) {
       for (const s of value.statuses ?? []) {
         const error = s.errors?.[0]?.message ?? s.errors?.[0]?.title ?? null;
         if (await recordBroadcastStatus(s.id, s.status, error)) continue;
+        if (await recordChatStatus(s.id, s.status, error)) continue;
         const msg = await db.one<{ id: string; status: string }>("SELECT id, status FROM messages WHERE wa_message_id = ? LIMIT 1", [s.id]);
         if (!msg) continue;
         if (s.status === "failed") {
@@ -100,6 +105,9 @@ export async function POST(request: Request) {
         const text = (m.text?.body ?? m.button?.text ?? "").trim().toUpperCase();
         const phone = normalizePhone(m.from);
         await recordBroadcastReply(phone);
+        // Live chat: the message itself, the lead link and any auto-reply.
+        const profile = value.contacts?.find((c) => normalizePhone(c.wa_id ?? "") === phone)?.profile?.name ?? null;
+        await recordInbound(m, profile, nowMs());
         if (STOP_WORDS.includes(text)) {
           await db.update("users", { wa_opt_out: true }, "phone = ?", [phone]);
           await optOut(phone, "reply");

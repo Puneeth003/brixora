@@ -161,6 +161,10 @@ export type Table =
   | "broadcasts"
   | "broadcast_recipients"
   | "wa_optouts"
+  // WhatsApp live chat (migration 019)
+  | "wa_conversations"
+  | "wa_chat_messages"
+  | "wa_quick_replies"
   | "lead_shortlists"
   | "lead_shortlist_items"
   | "lead_shortlist_views"
