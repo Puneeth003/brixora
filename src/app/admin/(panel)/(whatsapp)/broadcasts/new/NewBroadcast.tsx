@@ -36,6 +36,9 @@ type Draft = {
   members: boolean;
   enquiries: boolean;
   days: string;
+  /** Numbers pasted straight in (like the Opt-outs page), for this broadcast only. */
+  paste: boolean;
+  pasted: string;
   upload: boolean;
   text: string;
   fileName: string | null;
@@ -68,6 +71,8 @@ const EMPTY: Draft = {
   members: false,
   enquiries: false,
   days: "30",
+  paste: false,
+  pasted: "",
   upload: false,
   text: "",
   fileName: null,
@@ -165,6 +170,28 @@ function parseCsv(input: string, delimiter = detectDelimiter(input)): string[][]
   row.push(cell.trim());
   rows.push(row);
   return rows.filter((r) => r.some((c) => c !== ""));
+}
+
+/**
+ * "Paste numbers" box: one per line or separated by commas / semicolons. A line with spaces
+ * ("+91 98765 43210") is one number when it reads as one, else each word is tried on its own.
+ */
+function parsePastedNumbers(text: string): { phones: string[]; bad: number } {
+  const phones: string[] = [];
+  let bad = 0;
+  for (const piece of text.split(/[\n\r,;]+/)) {
+    const t = piece.trim();
+    if (!t) continue;
+    if (looksLikePhone(t)) {
+      phones.push(t);
+      continue;
+    }
+    for (const word of t.split(/\s+/)) {
+      if (looksLikePhone(word)) phones.push(word);
+      else if (/\d{5,}/.test(word)) bad++;
+    }
+  }
+  return { phones, bad };
 }
 
 type ParsedList = { headers: string[]; rows: string[][]; hasHeader: boolean; autoPhone: number; autoName: number };
@@ -506,6 +533,11 @@ export function NewBroadcast({
     });
   }, [list, phoneCol, nameCol]);
   const badRows = useMemo(() => contacts.filter((c) => !looksLikePhone(c.phone)).length, [contacts]);
+  const pasted = useMemo(() => (d.paste ? parsePastedNumbers(d.pasted) : { phones: [], bad: 0 }), [d.paste, d.pasted]);
+  const allContacts = useMemo(
+    () => [...(d.upload ? contacts : []), ...pasted.phones.map((phone) => ({ phone, fields: {} as Record<string, string> }))],
+    [d.upload, contacts, pasted.phones],
+  );
 
   const spec: AudienceSpec = useMemo(
     () => ({
@@ -513,13 +545,13 @@ export function NewBroadcast({
       skipRecentDays: Number(d.skipRecent) > 0 ? Number(d.skipRecent) : null,
       members: d.members,
       enquiries: d.enquiries ? { days: d.days === "all" ? null : Number(d.days) } : null,
-      contacts: d.upload ? contacts : [],
+      contacts: allContacts,
     }),
-    [d.clients, d.lf, d.skipRecent, d.members, d.enquiries, d.days, d.upload, contacts],
+    [d.clients, d.lf, d.skipRecent, d.members, d.enquiries, d.days, allContacts],
   );
   const specKey = useMemo(() => JSON.stringify(spec), [spec]);
-  const hasSource = d.clients || d.members || d.enquiries || (d.upload && contacts.length > 0);
-  const tooManyRows = contacts.length > maxRecipients;
+  const hasSource = d.clients || d.members || d.enquiries || allContacts.length > 0;
+  const tooManyRows = allContacts.length > maxRecipients;
 
   // Count the audience on the server, 500 ms after the last change.
   useEffect(() => {
@@ -553,7 +585,8 @@ export function NewBroadcast({
     const timer = setTimeout(() => {
       try {
         const big = contacts.length > DRAFT_MAX_ROWS || d.text.length > 1_000_000;
-        const save: Draft = big ? { ...d, text: "", fileName: null, phoneCol: null, nameCol: null, uploadDropped: true } : d;
+        let save: Draft = big ? { ...d, text: "", fileName: null, phoneCol: null, nameCol: null, uploadDropped: true } : d;
+        if (save.pasted.length > 200_000) save = { ...save, pasted: "" };
         localStorage.setItem(DRAFT_KEY, JSON.stringify(save));
       } catch {
         // Storage full or blocked: the draft just isn't kept.
@@ -649,11 +682,13 @@ export function NewBroadcast({
 
   // ----- Validation -----
   const audienceError = !hasSource
-    ? d.upload && !d.clients && !d.members && !d.enquiries
-      ? "Upload a file or paste numbers."
+    ? (d.upload || d.paste) && !d.clients && !d.members && !d.enquiries
+      ? d.paste && !d.upload
+        ? "Paste at least one number."
+        : "Upload a file or paste numbers."
       : "Choose who should get the broadcast."
     : tooManyRows
-      ? `The list has ${formatNumber(contacts.length)} rows. A broadcast can go to at most ${formatNumber(maxRecipients)} people.`
+      ? `The lists have ${formatNumber(allContacts.length)} numbers. A broadcast can go to at most ${formatNumber(maxRecipients)} people.`
       : counting
         ? "Counting the audience…"
         : current && !current.ok
@@ -966,6 +1001,38 @@ export function NewBroadcast({
           {step === 1 && (
             <Card title="Choose the audience" description="Tick one or more sources. Everyone is combined, duplicate numbers are sent once, and people who opted out are left out.">
               <div className="space-y-3">
+                <SourceCard
+                  id="src-paste-numbers"
+                  title={`Paste numbers${d.paste && pasted.phones.length ? ` · ${formatNumber(pasted.phones.length)}` : ""}`}
+                  description="Type or paste phone numbers for this broadcast only. They aren't added to your leads."
+                  checked={d.paste}
+                  onChange={(on) => update({ paste: on })}
+                  icon={<Icon d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2" />}
+                >
+                  <div>
+                    <label htmlFor="src-paste-box" className="label">
+                      Numbers
+                    </label>
+                    <p className="mb-2 text-xs text-[var(--s-muted)]">One per line or separated by commas. 10-digit Indian numbers get +91 added.</p>
+                    <textarea
+                      id="src-paste-box"
+                      value={d.pasted}
+                      onChange={(e) => update({ pasted: e.target.value })}
+                      rows={6}
+                      spellCheck={false}
+                      placeholder={"9876543210\n+91 98765 43211\n9123456789, 9988776655"}
+                      className="input w-full font-mono text-sm"
+                    />
+                    {d.pasted.trim() && (
+                      <p className="mt-1.5 text-xs font-semibold text-[var(--s-text-2)]">
+                        {plural(pasted.phones.length, "number")} found
+                        {pasted.bad > 0 && <span className="text-[var(--s-late)]">, {formatNumber(pasted.bad)} that don&apos;t look like phone numbers (left out)</span>}
+                        . Repeats and opted-out numbers are skipped automatically.
+                      </p>
+                    )}
+                  </div>
+                </SourceCard>
+
                 <SourceCard
                   id="src-clients"
                   title={`CRM leads${d.clients && activeFilterCount(d.lf) ? ` · ${activeFilterCount(d.lf)} filter${activeFilterCount(d.lf) === 1 ? "" : "s"}` : ""}`}
@@ -1323,6 +1390,7 @@ export function NewBroadcast({
                             d.clients && "CRM leads",
                             d.members && "website members",
                             d.enquiries && `enquiries (${DAY_OPTIONS.find((o) => o.value === d.days)?.label.toLowerCase()})`,
+                            d.paste && pasted.phones.length > 0 && `${plural(pasted.phones.length, "pasted number")}`,
                             d.upload && contacts.length > 0 && (d.fileName ?? "a pasted list"),
                           ]
                             .filter(Boolean)
