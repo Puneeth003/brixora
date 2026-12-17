@@ -272,14 +272,14 @@ function NavSection({ s, all, leadsDesk, onNavigate }: { s: Section; all: Item[]
   );
 }
 
-function NavList({ sections, switchDesk, onNavigate }: { sections: Section[]; switchDesk: string; onNavigate?: () => void }) {
+function NavList({ sections, all, switchDesk, onNavigate }: { sections: Section[]; all?: Item[]; switchDesk: string; onNavigate?: () => void }) {
   // Which of Sale leads / Rent leads is open: the page's ?desk=, else the Sale / Rent switch.
   const deskParam = useSearchParams().get("desk");
   const leadsDesk = deskParam === "sale" || deskParam === "rent" || deskParam === "all" ? deskParam : switchDesk;
   return (
     <nav className="space-y-2.5">
       {sections.map((s, i) => (
-        <NavSection key={i} s={s} all={sections.flatMap((x) => x.items)} leadsDesk={leadsDesk} onNavigate={onNavigate} />
+        <NavSection key={i} s={s} all={all ?? sections.flatMap((x) => x.items)} leadsDesk={leadsDesk} onNavigate={onNavigate} />
       ))}
     </nav>
   );
@@ -375,6 +375,17 @@ export function AdminSidebar({
   const { nav: deskNav, pending } = useDeskNav(nav.desk);
   const desk = isAdmin ? deskNav : null;
   const tabs = (onNavigate?: () => void) => (desk ? <DeskTabs desk={desk} pending={pending} onNavigate={onNavigate} /> : null);
+  // Admins: the untitled top group (Dashboard, My reminders, Calendar, Inbox) sits above the
+  // Sale / Rent / All switch, which only filters the sections below it.
+  const allItems = sections.flatMap((x) => x.items);
+  const top = desk && sections[0] && !sections[0].title ? sections.slice(0, 1) : [];
+  const rest = top.length ? sections.slice(1) : sections;
+  const topList = (onNavigate?: () => void) =>
+    top.length ? (
+      <div className="px-3 pb-2">
+        <NavList sections={top} all={allItems} switchDesk={deskNav.current} onNavigate={onNavigate} />
+      </div>
+    ) : null;
   // The drawer closes itself on navigation (NavList onNavigate) and on Esc.
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -392,9 +403,10 @@ export function AdminSidebar({
         <div className="px-4 pt-4 pb-3">
           <Brand nav={nav} brandName={brandName} />
         </div>
+        {topList()}
         {tabs()}
         <div className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3 transition-opacity ${pending ? "opacity-60" : ""}`} aria-busy={pending}>
-          <NavList sections={sections} switchDesk={deskNav.current} />
+          <NavList sections={rest} all={allItems} switchDesk={deskNav.current} />
         </div>
         <div className="px-3 pt-1.5 pb-2.5">{footer}</div>
       </aside>
@@ -413,9 +425,10 @@ export function AdminSidebar({
             <div className="px-4 pt-6 pb-5">
               <Brand nav={nav} brandName={brandName} />
             </div>
+            {topList(() => setOpen(false))}
             {tabs(() => setOpen(false))}
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3">
-              <NavList sections={sections} switchDesk={deskNav.current} onNavigate={() => setOpen(false)} />
+              <NavList sections={rest} all={allItems} switchDesk={deskNav.current} onNavigate={() => setOpen(false)} />
             </div>
             <div className="px-3 pt-1.5 pb-2.5">{footer}</div>
           </aside>
