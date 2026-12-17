@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { dealStaff, getDeal, shareOf } from "@/lib/deals";
+import { isCommissionPending } from "@/lib/deal-constants";
 import { deskLabel } from "@/lib/desks";
 import { formatDate, formatNumber, formatPrice } from "@/lib/format";
 import { nowMs } from "@/lib/time";
@@ -44,7 +45,7 @@ export default async function DealPage({ params, searchParams }: { params: Promi
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-[26px] leading-tight font-extrabold tracking-tight">{deal.title}</h1>
-            <DealStatusBadge status={deal.status} />
+            <DealStatusBadge status={deal.status} clientStatus={deal.client_status} />
             {deal.status !== "cancelled" && <FeeStatusBadge status={deal.fee_status} />}
           </div>
           <p className="mt-1 text-sm text-[var(--s-muted)]">
@@ -98,7 +99,16 @@ export default async function DealPage({ params, searchParams }: { params: Promi
         <aside className="min-w-0 space-y-6">
           {deal.status !== "closed" && (
             <section className="card p-6">
-              <h2 className="mb-3 text-lg font-extrabold tracking-tight">{deal.status === "cancelled" ? "Cancelled" : "Close the deal"}</h2>
+              <h2 className="mb-3 text-lg font-extrabold tracking-tight">
+                {deal.status === "cancelled" ? "Cancelled" : isCommissionPending(deal.status, deal.client_status) ? "Commission pending" : "Close the deal"}
+              </h2>
+              {isCommissionPending(deal.status, deal.client_status) && (
+                <ol className="mb-4 list-decimal space-y-1 rounded-2xl bg-amber-50 py-3 pr-3 pl-8 text-sm text-amber-900">
+                  <li>Check the deal value, the fee and each person&apos;s share in Details, and save.</li>
+                  <li>Close the deal below.</li>
+                  <li>Then mark each person paid as you pay them.</li>
+                </ol>
+              )}
               <DealStatusControls id={deal.id} status={deal.status} dealType={deal.deal_type} hasClient={Boolean(deal.client_id)} hasListing={Boolean(deal.property_id)} today={today} />
             </section>
           )}

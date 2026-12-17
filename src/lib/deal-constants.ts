@@ -14,6 +14,14 @@ export const FEE_STATUSES: { value: FeeStatus; label: string; color: string }[] 
   { value: "paid", label: "Fee paid", color: "bg-emerald-100 text-emerald-800" },
 ];
 
+/**
+ * "Commission pending": the lead is already Won but the deal is still open, waiting for an
+ * admin to check the fee and shares and close it (see won-gate.ts).
+ */
+export function isCommissionPending(status: DealStatus, clientStatus: string | null | undefined) {
+  return status === "in_progress" && clientStatus === "won";
+}
+
 export function isDealStatus(v: unknown): v is DealStatus {
   return v === "in_progress" || v === "closed" || v === "cancelled";
 }

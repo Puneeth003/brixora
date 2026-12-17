@@ -2,9 +2,12 @@ import "server-only";
 import type { Staff } from "./auth";
 import { db } from "./db";
 import type { LeadStage } from "./lead-stages-shared";
+import { ensurePendingDeal } from "./pending-deal";
 
-// An admin moving a lead to a "won" stage records its deal first (the Won pop-up,
-// WonDealDialog → saveWonDeal), so every won lead is in Deals. Agents move leads as before.
+// Every won lead ends up in Deals. An admin moving a lead to the "won" stage (whatever it is
+// named) fills in its deal first (the Won pop-up, WonDealDialog → saveWonDeal); any other
+// move to Won (an agent's, or a bulk move) creates the deal as "Commission pending" for an
+// admin to check, close and pay out (afterWonMove).
 
 export const NEEDS_DEAL_ERROR = "Record the deal to mark this lead won.";
 
@@ -13,4 +16,14 @@ export async function needsWonDeal(staff: Pick<Staff, "role">, clientId: string,
   if (staff.role !== "admin" || stage.kind !== "won") return false;
   const deal = await db.one<{ id: string }>("SELECT id FROM deals WHERE client_id = ? AND status = 'closed' LIMIT 1", [clientId]);
   return !deal;
+}
+
+/** After a lead moved to a won stage: its pending deal, if it has no deal yet. Never fails the move. */
+export async function afterWonMove(clientId: string, stage: Pick<LeadStage, "kind">, actorId: string | null) {
+  if (stage.kind !== "won") return;
+  try {
+    await ensurePendingDeal(clientId, actorId);
+  } catch (err) {
+    console.error("[won] pending deal not created", clientId, err);
+  }
 }

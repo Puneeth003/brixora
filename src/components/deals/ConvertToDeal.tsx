@@ -15,10 +15,10 @@ export async function ConvertToDeal({ client, staff }: { client: Client; staff: 
     return (
       <Link
         href={`/admin/deals/${deal.id}`}
-        className={`${cls} ${deal.status === "closed" ? "bg-emerald-100 text-emerald-800 hover:bg-emerald-200" : "bg-sky-100 text-sky-800 hover:bg-sky-200"}`}
+        className={`${cls} ${deal.status === "closed" ? "bg-emerald-100 text-emerald-800 hover:bg-emerald-200" : client.status === "won" ? "bg-amber-100 text-amber-800 hover:bg-amber-200" : "bg-sky-100 text-sky-800 hover:bg-sky-200"}`}
         title={deal.title}
       >
-        {deal.status === "closed" ? "Deal closed" : "Deal in progress"} →
+        {deal.status === "closed" ? "Deal closed" : client.status === "won" ? "Commission pending" : "Deal in progress"} →
       </Link>
     );
   }

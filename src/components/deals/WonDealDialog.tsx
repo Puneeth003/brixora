@@ -6,8 +6,9 @@ import { DealForm } from "./DealForm";
 
 // The "Won" pop-up. When an admin moves a lead to Won, its deal is recorded first: deal
 // value, brokerage fee and who gets what, pre-filled from the lead, its listing and the
-// standard commission (Settings → Commission), all editable. Saving records the deal as
-// Closed in Deals and moves the lead to Won (saveWonDeal). Cancel leaves the lead as it was.
+// standard commission (Settings → Commission), all editable. Saving records the deal in
+// Deals as "Commission pending" and moves the lead to Won (saveWonDeal); an admin closes it
+// once the shares are final, then marks each person paid. Cancel leaves the lead as it was.
 
 export function WonDealDialog({ clientId, onClose }: { clientId: string | null; onClose: (saved: string | null) => void }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -61,7 +62,7 @@ export function WonDealDialog({ clientId, onClose }: { clientId: string | null; 
                 Deal done{setup?.ok ? `: ${setup.clientName}` : ""}
               </h2>
               <p className="mt-0.5 text-sm text-zinc-600">
-                Check the deal value, the brokerage fee and who gets commission. Saving records it in Deals as closed and marks the lead Won.
+                Check the deal value, the brokerage fee and who gets commission. Saving marks the lead Won and puts the deal in Deals as commission pending.
               </p>
             </div>
             <button type="button" onClick={() => onClose(null)} aria-label="Close" className="grid size-9 place-items-center rounded-xl text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900">
@@ -88,7 +89,7 @@ export function WonDealDialog({ clientId, onClose }: { clientId: string | null; 
               agents={setup.agents}
               partners={setup.partners}
               defaults={setup.defaults}
-              won={{ clientName: setup.clientName, today: setup.today, onCancel: () => onClose(null), onDone: (message) => onClose(message) }}
+              won={{ clientName: setup.clientName, onCancel: () => onClose(null), onDone: (message) => onClose(message) }}
             />
           )}
         </div>

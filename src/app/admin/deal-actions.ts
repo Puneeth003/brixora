@@ -328,7 +328,6 @@ export type WonDealSetup =
   | {
       ok: true;
       clientName: string;
-      today: string;
       initial: DealFormValues;
       listings: ListingOption[];
       agents: DropdownOption[];
@@ -377,7 +376,6 @@ export async function wonDealSetup(clientId: string): Promise<WonDealSetup> {
   return {
     ok: true,
     clientName: pre.client.name,
-    today: new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10),
     initial,
     listings: options.listings,
     agents: options.agents,
@@ -387,8 +385,9 @@ export async function wonDealSetup(clientId: string): Promise<WonDealSetup> {
 }
 
 /**
- * Saves the Won pop-up: records the client's deal as Closed (creating it, or updating and
- * closing the deal already in progress), which moves the lead to Won.
+ * Saves the Won pop-up: records the client's deal in Deals as "Commission pending" (a deal
+ * in progress, created or updated) and moves the lead to Won. An admin then checks the
+ * shares, closes the deal (listing marked sold for a sale) and marks each person paid.
  */
 export async function saveWonDeal(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const admin = await requireAdmin();
@@ -396,8 +395,6 @@ export async function saveWonDeal(_prev: ActionState, formData: FormData): Promi
   if (!isUuid(clientId)) return { ok: false, error: "Lead not found." };
   const id = opt(formData.get("id"));
   if (id && !isUuid(id)) return { ok: false, error: "Deal not found." };
-  const closedAt = closingDate(formData.get("closed_on"));
-  if (!closedAt) return { ok: false, error: "Choose a closing date that isn't in the future." };
 
   const before = id ? await db.one<Pick<Deal, "id" | "client_id" | "status" | "partner_id">>("SELECT id, client_id, status, partner_id FROM deals WHERE id = ?", [id]) : null;
   if (id && (!before || before.client_id !== clientId)) return { ok: false, error: "Deal not found. Reload and try again." };
@@ -407,9 +404,12 @@ export async function saveWonDeal(_prev: ActionState, formData: FormData): Promi
   if (!read.ok) return read;
   const f = { ...read.fields, client_id: clientId };
 
-  const result = await transaction(async (tx: Db): Promise<{ error: string } | Closed> => {
-    const lead = await tx.one<{ id: string; deleted_at: string | null }>("SELECT id, deleted_at FROM clients WHERE id = ? FOR UPDATE", [clientId]);
-    if (!lead || lead.deleted_at) return { error: "Lead not found." };
+  const error = await transaction(async (tx: Db): Promise<string | null> => {
+    const lead = await tx.one<Pick<Client, "id" | "status" | "desk" | "type" | "listing_type"> & { deleted_at: string | null }>(
+      "SELECT id, status, desk, type, listing_type, deleted_at FROM clients WHERE id = ? FOR UPDATE",
+      [clientId],
+    );
+    if (!lead || lead.deleted_at) return "Lead not found.";
     let dealId: string;
     if (before) {
       const keys = Object.keys(f) as (keyof typeof f)[];
@@ -417,20 +417,23 @@ export async function saveWonDeal(_prev: ActionState, formData: FormData): Promi
         `UPDATE deals SET ${keys.map((k) => `\`${k}\` = ?`).join(", ")}, fee_status = ${feeStatusSql()} WHERE id = ? AND status = 'in_progress' AND fee_received <= ?`,
         [...keys.map((k) => f[k]), before.id, f.fee_amount],
       );
-      if (!res.affectedRows) return { error: "This deal was just changed, or more fee has been received than this fee. Reload and try again." };
+      if (!res.affectedRows) return "This deal was just changed, or more fee has been received than this fee. Reload and try again.";
       dealId = before.id;
     } else {
-      if (await clientHasOpenDeal(tx, clientId)) return { error: "This lead's deal in progress was just created. Reload and try again." };
+      if (await clientHasOpenDeal(tx, clientId)) return "This lead's deal in progress was just created. Reload and try again.";
       dealId = uuid();
       await tx.insert("deals", { id: dealId, ...f, created_by: admin.userId });
     }
     await saveTeam(tx, dealId, read.team);
-    return closeInTx(tx, dealId, closedAt, admin.userId);
+    // Every desk has the "won" stage (it can be renamed); the deal stays open until an admin closes it.
+    if (lead.status !== "won") await changeClientStage(lead, "won", { actorId: admin.userId }, tx);
+    await logClientActivity({ clientId, type: "deal", body: `Deal recorded, commission pending: ${f.title} · ${rs(f.deal_value)}${f.deal_type === "rent" ? "/month" : ""}`, propertyId: f.property_id, actorId: admin.userId }, tx);
+    return null;
   });
-  if ("error" in result) return { ok: false, error: result.error };
-  await afterClose(result, admin.userId);
+  if (error) return { ok: false, error };
+  revalidateDeal(undefined, clientId);
   revalidatePath("/admin", "layout");
-  return { ok: true, message: result.sold ? "Deal saved in Deals, lead marked Won and listing marked sold." : "Deal saved in Deals and lead marked Won." };
+  return { ok: true, message: "Lead marked Won. The deal is in Deals as commission pending: check the shares there, then close it." };
 }
 
 /** Settings → Commission: the standard fee and shares that pre-fill new deals. */

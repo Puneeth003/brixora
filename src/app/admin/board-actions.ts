@@ -5,7 +5,7 @@ import { requireStaff } from "@/lib/auth";
 import { changeClientStage, loadClientFor } from "@/lib/crm";
 import { clientDesk, deskLabel } from "@/lib/desks";
 import { findStage, stagesFor } from "@/lib/lead-stages";
-import { NEEDS_DEAL_ERROR, needsWonDeal } from "@/lib/won-gate";
+import { afterWonMove, NEEDS_DEAL_ERROR, needsWonDeal } from "@/lib/won-gate";
 
 // Leads board (Clients → Board): moving a card to another stage. Re-checks the session and
 // that this staff member may see the lead; the move only happens when the lead is still
@@ -35,6 +35,7 @@ export async function moveBoardCard(input: { clientId: string; from: string; to:
   // Moves only if the lead is still in `from` (what the board showed).
   const moved = await changeClientStage({ ...client, status: from }, to, { actorId: staff.userId, lostReason: lostReason || null });
   if (!moved) return { ok: false, reason: "stale", error: `Someone else moved ${client.name} meanwhile.` };
+  await afterWonMove(client.id, stage, staff.userId);
   revalidatePath("/admin", "layout");
   return { ok: true };
 }

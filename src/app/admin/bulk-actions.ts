@@ -1,6 +1,6 @@
 "use server";
 
-import { needsWonDeal } from "@/lib/won-gate";
+import { afterWonMove } from "@/lib/won-gate";
 import { revalidatePath } from "next/cache";
 import { requireAdmin, requireStaff, type Staff } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -92,7 +92,7 @@ export async function bulkStage(input: { ids: string[]; stage: string; lostReaso
   let moved = 0;
   let same = 0;
   let raced = 0;
-  let needDeal = 0;
+  let pendingDeals = 0;
   const offDesk = new Set<Desk>();
   let offDeskCount = 0;
   let label = key;
@@ -109,19 +109,20 @@ export async function bulkStage(input: { ids: string[]; stage: string; lostReaso
       same++;
       continue;
     }
-    // Admins record each won lead's deal in the Won pop-up, one lead at a time.
-    if (await needsWonDeal(staff, c.id, stage)) {
-      needDeal++;
-      continue;
-    }
     const ok = await changeClientStage(c, key, { actorId: staff.userId, lostReason: stage.kind === "lost" ? lostReason : null });
-    if (ok) moved++;
-    else raced++;
+    if (ok) {
+      moved++;
+      // Won in bulk: each lead's deal goes into Deals as commission pending.
+      if (stage.kind === "won") {
+        await afterWonMove(c.id, stage, staff.userId);
+        pendingDeals++;
+      }
+    } else raced++;
   }
   const notes: string[] = [];
   if (same) notes.push(`${plural(same, "lead was", "leads were")} already there.`);
   if (offDeskCount) notes.push(`${plural(offDeskCount, "lead")} skipped: the ${[...offDesk].map((d) => deskLabel(d).toLowerCase()).join(" and ")} has no such stage.`);
-  if (needDeal) notes.push(`${plural(needDeal, "lead")} skipped: open each lead and move it to ${label} to record its deal.`);
+  if (pendingDeals) notes.push(`Their deals are in Deals as commission pending.`);
   if (raced) notes.push(`${plural(raced, "lead")} changed by someone else meanwhile.`);
   if (!moved && !same) return { ok: false, error: notes.join(" ") || "No lead could be moved." };
   if (moved) revalidatePath("/admin", "layout");

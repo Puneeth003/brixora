@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useActionState, useId, useState } from "react";
-import { DatePicker } from "@/components/DatePicker";
 import { Dropdown, type DropdownOption } from "@/components/Dropdown";
 import { saveDeal, saveWonDeal } from "@/app/admin/deal-actions";
 import type { CommissionDefaults } from "@/lib/commission-constants";
@@ -15,8 +14,8 @@ import type { ActionState, ListingType } from "@/lib/types";
 // the deal value. Several staff can share a deal, each with their own %; every share is
 // shown in rupees as you type.
 //
-// `won`: the "mark this lead Won" pop-up (WonDealDialog). The client is fixed, there is a
-// closing date, and saving records the deal as Closed and moves the lead to Won.
+// `won`: the "mark this lead Won" pop-up (WonDealDialog). The client is fixed, and saving
+// records the deal in Deals as "Commission pending" and moves the lead to Won.
 
 export type DealFormValues = {
   id?: string;
@@ -61,7 +60,7 @@ export function DealForm({
   cancelHref?: string;
   /** Standard fee and shares (Settings → Commission), filled in when a listing is picked. */
   defaults?: CommissionDefaults;
-  won?: { clientName: string; today: string; onCancel: () => void; onDone: (message: string) => void };
+  won?: { clientName: string; onCancel: () => void; onDone: (message: string) => void };
 }) {
   const [state, action, pending] = useActionState<ActionState, FormData>(async (prev, fd) => {
     if (!won) return saveDeal(prev, fd);
@@ -69,7 +68,6 @@ export function DealForm({
     if (res?.ok) won.onDone(res.message ?? "Deal saved.");
     return res;
   }, null);
-  const [closedOn, setClosedOn] = useState(won?.today ?? "");
   const fid = useId();
   const [propertyId, setPropertyId] = useState(initial.property_id);
   const [dealType, setDealType] = useState<ListingType>(initial.deal_type);
@@ -285,28 +283,13 @@ export function DealForm({
         {tooMuch && <p className="mt-3 text-xs font-bold text-[var(--s-late)]">The shares add up to more than 100% of the fee.</p>}
       </div>
 
-      {won && (
-        <>
-          <Caption>Closing</Caption>
-          <div>
-            <label className="label" htmlFor={`${fid}-closed-on`}>
-              Closing date
-            </label>
-            <DatePicker id={`${fid}-closed-on`} name="closed_on" value={closedOn} onChange={setClosedOn} max={won.today} required />
-          </div>
-          <p className="self-end pb-2 text-xs text-[var(--s-muted)]">
-            {dealType === "sale" ? "Saved as a closed deal. A sale listing is marked sold and the owner is told." : "Saved as a closed deal. A rental listing stays as it is."}
-          </p>
-        </>
-      )}
-
       <Caption>Notes</Caption>
       <Field label="Notes" className="sm:col-span-2">
         <textarea name="notes" rows={3} maxLength={4000} defaultValue={initial.notes} className="input" placeholder="Token amount, agreement date, anything worth remembering" />
       </Field>
 
       <div className="flex flex-wrap items-center gap-3 border-t border-[var(--s-border)] pt-4 sm:col-span-2">
-        <button className="btn-primary px-5" disabled={pending || tooMuch || (!!won && !closedOn)}>
+        <button className="btn-primary px-5" disabled={pending || tooMuch}>
           {pending ? "Saving…" : won ? "Save deal & mark Won" : initial.id ? "Save deal" : "Create deal"}
         </button>
         {won ? (
@@ -318,6 +301,7 @@ export function DealForm({
             Cancel
           </Link>
         )}
+        {won && !state && <p className="text-xs text-[var(--s-muted)]">Saved in Deals as commission pending. Close it there once the shares are final.</p>}
         {state && <p className={`text-xs font-bold ${state.ok ? "text-[var(--brand)]" : "text-[var(--s-late)]"}`}>{state.ok ? state.message : state.error}</p>}
       </div>
     </form>

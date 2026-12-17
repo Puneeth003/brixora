@@ -2,7 +2,7 @@
 
 import { recordInBin } from "@/lib/bin";
 
-import { NEEDS_DEAL_ERROR, needsWonDeal } from "@/lib/won-gate";
+import { afterWonMove, NEEDS_DEAL_ERROR, needsWonDeal } from "@/lib/won-gate";
 import { createInviteToken } from "@/lib/staff-invite";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -184,8 +184,9 @@ export async function changeClientStatus(_prev: StageState, formData: FormData):
 
   const moved = await changeClientStage(client, status, { actorId: staff.userId, lostReason });
   if (!moved) return { ok: false, error: "Someone else just changed this client's stage. Reload to see it." };
+  await afterWonMove(client.id, stage, staff.userId);
   revalidatePath("/admin", "layout");
-  return { ok: true, message: "Stage updated." };
+  return { ok: true, message: stage.kind === "won" ? "Stage updated. The deal is in Deals as commission pending for an admin." : "Stage updated." };
 }
 
 const LOGGABLE = ["note", "call", "whatsapp", "email", "meeting", "site_visit"] as const;

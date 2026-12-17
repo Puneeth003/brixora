@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { isCommissionPending } from "@/lib/deal-constants";
 import Link from "next/link";
 import { connection } from "next/server";
 import { requireAdmin } from "@/lib/auth";
@@ -236,6 +237,7 @@ export default async function DealsPage({ searchParams }: { searchParams: Promis
                         <Link href={`/admin/deals/${d.id}`} className="font-bold text-[var(--s-text)] hover:text-[var(--brand)]">
                           {d.title}
                         </Link>
+                        {isCommissionPending(d.status, d.client_status) && <span className="badge ml-2 bg-amber-100 text-amber-800">Commission pending</span>}
                         <span className="block text-xs text-[var(--s-muted)]">
                           {[d.client_name, d.reference_no, deskLabel(d.desk)].filter(Boolean).join(" · ")}
                         </span>
