@@ -199,7 +199,7 @@ export function StagesEditor({ desk, deskName, stages, counts }: { desk: Desk; d
         <DeleteStageDialog
           stage={deleting}
           count={counts[deleting.key]?.n ?? 0}
-          targets={stages.filter((s) => s.id !== deleting.id)}
+          targets={stages.filter((s) => s.id !== deleting.id && s.kind !== "won")}
           onClose={(res) => {
             setDeleting(null);
             if (res) setDelState(res);

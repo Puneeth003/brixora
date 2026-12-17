@@ -1,5 +1,6 @@
 "use server";
 
+import { NEEDS_DEAL_ERROR, needsWonDeal } from "@/lib/won-gate";
 import { createInviteToken } from "@/lib/staff-invite";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -163,7 +164,10 @@ async function assigneeName(id: string | null) {
   return `Assigned to ${u?.name ?? u?.email ?? "agent"}`;
 }
 
-export async function changeClientStatus(_prev: ActionState, formData: FormData): Promise<ActionState> {
+/** ActionState, plus `needsDeal` when an admin must record the deal first (the Won pop-up). */
+export type StageState = { ok: boolean; error?: string; message?: string; needsDeal?: boolean } | null;
+
+export async function changeClientStatus(_prev: StageState, formData: FormData): Promise<StageState> {
   const staff = await requireStaff();
   const client = await loadClientFor(staff, String(formData.get("id") ?? ""));
   if (!client) return { ok: false, error: "Client not found." };
@@ -174,6 +178,7 @@ export async function changeClientStatus(_prev: ActionState, formData: FormData)
   const lostReason = opt(formData.get("lost_reason"));
   if (stage.kind === "lost" && !lostReason) return { ok: false, error: "Add a reason for losing this client." };
   if (status === client.status) return { ok: true, message: "No change." };
+  if (await needsWonDeal(staff, client.id, stage)) return { ok: false, error: NEEDS_DEAL_ERROR, needsDeal: true };
 
   const moved = await changeClientStage(client, status, { actorId: staff.userId, lostReason });
   if (!moved) return { ok: false, error: "Someone else just changed this client's stage. Reload to see it." };

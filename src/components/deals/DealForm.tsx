@@ -2,8 +2,10 @@
 
 import Link from "next/link";
 import { useActionState, useId, useState } from "react";
+import { DatePicker } from "@/components/DatePicker";
 import { Dropdown, type DropdownOption } from "@/components/Dropdown";
-import { saveDeal } from "@/app/admin/deal-actions";
+import { saveDeal, saveWonDeal } from "@/app/admin/deal-actions";
+import type { CommissionDefaults } from "@/lib/commission-constants";
 import { shareOf } from "@/lib/deal-constants";
 import { STAFF_DESKS, deskForListingType, staffSideDesk, type Desk } from "@/lib/desks";
 import { formatNumber } from "@/lib/format";
@@ -12,6 +14,9 @@ import type { ActionState, ListingType } from "@/lib/types";
 // Create / edit a deal. The fee can be typed in rupees or worked out from a percentage of
 // the deal value. Several staff can share a deal, each with their own %; every share is
 // shown in rupees as you type.
+//
+// `won`: the "mark this lead Won" pop-up (WonDealDialog). The client is fixed, there is a
+// closing date, and saving records the deal as Closed and moves the lead to Won.
 
 export type DealFormValues = {
   id?: string;
@@ -45,15 +50,26 @@ export function DealForm({
   agents,
   partners,
   cancelHref,
+  defaults,
+  won,
 }: {
   initial: DealFormValues;
   clients: DropdownOption[];
   listings: ListingOption[];
   agents: DropdownOption[];
   partners: DropdownOption[];
-  cancelHref: string;
+  cancelHref?: string;
+  /** Standard fee and shares (Settings → Commission), filled in when a listing is picked. */
+  defaults?: CommissionDefaults;
+  won?: { clientName: string; today: string; onCancel: () => void; onDone: (message: string) => void };
 }) {
-  const [state, action, pending] = useActionState<ActionState, FormData>(saveDeal, null);
+  const [state, action, pending] = useActionState<ActionState, FormData>(async (prev, fd) => {
+    if (!won) return saveDeal(prev, fd);
+    const res = await saveWonDeal(prev, fd);
+    if (res?.ok) won.onDone(res.message ?? "Deal saved.");
+    return res;
+  }, null);
+  const [closedOn, setClosedOn] = useState(won?.today ?? "");
   const fid = useId();
   const [propertyId, setPropertyId] = useState(initial.property_id);
   const [dealType, setDealType] = useState<ListingType>(initial.deal_type);
@@ -78,6 +94,12 @@ export function DealForm({
     setDealType(l.listing_type);
     if (!desk) setDesk(deskForListingType(l.listing_type));
     if (!value.trim() && l.price) setValue(String(l.price));
+    // The standard fee, when none has been typed yet.
+    if (defaults && !feePct.trim() && !feeAmount.trim()) {
+      if (l.listing_type === "sale" && defaults.sale_fee_pct) setFeePct(String(defaults.sale_fee_pct));
+      const rent = digits(value) ?? l.price;
+      if (l.listing_type === "rent" && rent && defaults.rent_fee_months) setFeeAmount(String(Math.round(rent * defaults.rent_fee_months)));
+    }
     if (!title.trim()) setTitle(l.title);
   }
 
@@ -97,18 +119,26 @@ export function DealForm({
     <form action={action} className="grid gap-x-4 gap-y-4 sm:grid-cols-2">
       {initial.id && <input type="hidden" name="id" value={initial.id} />}
       <Caption first>Who and what</Caption>
-      <Field label="Client" htmlFor={`${fid}-client`}>
-        <Dropdown
-          id={`${fid}-client`}
-          variant="field"
-          name="client_id"
-          label="Client"
-          defaultValue={initial.client_id}
-          options={[{ value: "", label: "No client" }, ...clients]}
-          searchable={clients.length > 8}
-          searchPlaceholder="Search clients…"
-        />
-      </Field>
+      {won ? (
+        <div>
+          <input type="hidden" name="client_id" value={initial.client_id} />
+          <p className="label">Client</p>
+          <p className="input flex items-center font-bold">{won.clientName}</p>
+        </div>
+      ) : (
+        <Field label="Client" htmlFor={`${fid}-client`}>
+          <Dropdown
+            id={`${fid}-client`}
+            variant="field"
+            name="client_id"
+            label="Client"
+            defaultValue={initial.client_id}
+            options={[{ value: "", label: "No client" }, ...clients]}
+            searchable={clients.length > 8}
+            searchPlaceholder="Search clients…"
+          />
+        </Field>
+      )}
       <Field label="Listing" htmlFor={`${fid}-listing`}>
         <Dropdown
           id={`${fid}-listing`}
@@ -255,18 +285,39 @@ export function DealForm({
         {tooMuch && <p className="mt-3 text-xs font-bold text-[var(--s-late)]">The shares add up to more than 100% of the fee.</p>}
       </div>
 
+      {won && (
+        <>
+          <Caption>Closing</Caption>
+          <div>
+            <label className="label" htmlFor={`${fid}-closed-on`}>
+              Closing date
+            </label>
+            <DatePicker id={`${fid}-closed-on`} name="closed_on" value={closedOn} onChange={setClosedOn} max={won.today} required />
+          </div>
+          <p className="self-end pb-2 text-xs text-[var(--s-muted)]">
+            {dealType === "sale" ? "Saved as a closed deal. A sale listing is marked sold and the owner is told." : "Saved as a closed deal. A rental listing stays as it is."}
+          </p>
+        </>
+      )}
+
       <Caption>Notes</Caption>
       <Field label="Notes" className="sm:col-span-2">
         <textarea name="notes" rows={3} maxLength={4000} defaultValue={initial.notes} className="input" placeholder="Token amount, agreement date, anything worth remembering" />
       </Field>
 
       <div className="flex flex-wrap items-center gap-3 border-t border-[var(--s-border)] pt-4 sm:col-span-2">
-        <button className="btn-primary px-5" disabled={pending || tooMuch}>
-          {pending ? "Saving…" : initial.id ? "Save deal" : "Create deal"}
+        <button className="btn-primary px-5" disabled={pending || tooMuch || (!!won && !closedOn)}>
+          {pending ? "Saving…" : won ? "Save deal & mark Won" : initial.id ? "Save deal" : "Create deal"}
         </button>
-        <Link href={cancelHref} className="btn-secondary px-4">
-          Cancel
-        </Link>
+        {won ? (
+          <button type="button" className="btn-secondary px-4" onClick={won.onCancel} disabled={pending}>
+            Cancel
+          </button>
+        ) : (
+          <Link href={cancelHref ?? "/admin/deals"} className="btn-secondary px-4">
+            Cancel
+          </Link>
+        )}
         {state && <p className={`text-xs font-bold ${state.ok ? "text-[var(--brand)]" : "text-[var(--s-late)]"}`}>{state.ok ? state.message : state.error}</p>}
       </div>
     </form>

@@ -3,7 +3,9 @@
 import { PasswordInput } from "@/components/admin/PasswordInput";
 import { Dropdown } from "@/components/Dropdown";
 import { useActionState, useId, useState } from "react";
-import { addClientActivity, changeClientStatus, changeOwnPassword, replyToEnquiry, saveAgent, saveClient, sendAgentWelcome } from "@/app/admin/crm-actions";
+import { useRouter } from "next/navigation";
+import { WonDealDialog } from "@/components/deals/WonDealDialog";
+import { addClientActivity, changeClientStatus, type StageState, changeOwnPassword, replyToEnquiry, saveAgent, saveClient, sendAgentWelcome } from "@/app/admin/crm-actions";
 import { ACTIVITY_TYPES, AGENT_TYPES, CLIENT_SOURCES, CLIENT_TYPES } from "@/lib/crm-constants";
 import { stageBadgeStyle, type LeadStage } from "@/lib/lead-stages-shared";
 import { PROPERTY_TYPES } from "@/lib/constants";
@@ -213,39 +215,64 @@ function Field({ label, children, className = "", htmlFor }: { label: string; ch
 
 /** The lead's stage, picked from its desk's stages (`stages`: stagesFor(clientDesk(client))). */
 export function StatusForm({ client, stages }: { client: Pick<Client, "id" | "status" | "lost_reason">; stages: LeadStage[] }) {
-  const [state, action, pending] = useActionState(changeClientStatus, null);
+  const router = useRouter();
+  // Admin moving the lead to Won: the server asks for the deal first (the Won pop-up).
+  const [dealFor, setDealFor] = useState<string | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+  const [state, action, pending] = useActionState(async (prev: StageState, fd: FormData) => {
+    const res = await changeClientStatus(prev, fd);
+    if (res?.needsDeal) setDealFor(client.id);
+    return res;
+  }, null);
   const [status, setStatus] = useState(client.status);
   const lost = stages.find((s) => s.key === status)?.kind === "lost";
   return (
-    <form action={action} className="space-y-3">
-      <input type="hidden" name="id" value={client.id} />
-      <div className="flex flex-wrap gap-1 rounded-2xl bg-[var(--s-seg)] p-1">
-        {stages.map((s) => (
-          <label
-            key={s.key}
-            style={status === s.key ? stageBadgeStyle(s.color) : undefined}
-            className={`flex-1 cursor-pointer whitespace-nowrap rounded-xl px-3 py-2 text-center text-sm font-bold transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[var(--brand)] ${
-              status === s.key ? "shadow-[var(--s-field-shadow)]" : "text-[var(--s-muted)] hover:bg-white/70 hover:text-[var(--s-text)]"
-            }`}
-          >
-            <input type="radio" name="status" value={s.key} checked={status === s.key} onChange={() => setStatus(s.key)} className="sr-only" />
-            {s.label}
-          </label>
-        ))}
-      </div>
-      {lost && <input name="lost_reason" defaultValue={client.lost_reason ?? ""} placeholder="Why was this client lost?" className="input" required />}
-      {status !== client.status && (
-        <div className="flex items-center gap-3">
-          <button className="btn-primary px-4 py-2 text-sm" disabled={pending}>
-            {pending ? "Saving…" : "Update stage"}
-          </button>
-          <button type="button" className="text-sm font-bold text-[var(--s-muted)] hover:text-[var(--s-text)]" onClick={() => setStatus(client.status)}>
-            Cancel
-          </button>
+    <>
+      {/* Outside the stage form: the pop-up holds a form of its own. */}
+      <WonDealDialog
+        clientId={dealFor}
+        onClose={(message) => {
+          setDealFor(null);
+          if (message) {
+            setSaved(message);
+            router.refresh();
+          } else setStatus(client.status);
+        }}
+      />
+      <form action={action} className="space-y-3">
+        <input type="hidden" name="id" value={client.id} />
+        <div className="flex flex-wrap gap-1 rounded-2xl bg-[var(--s-seg)] p-1">
+          {stages.map((s) => (
+            <label
+              key={s.key}
+              style={status === s.key ? stageBadgeStyle(s.color) : undefined}
+              className={`flex-1 cursor-pointer whitespace-nowrap rounded-xl px-3 py-2 text-center text-sm font-bold transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[var(--brand)] ${
+                status === s.key ? "shadow-[var(--s-field-shadow)]" : "text-[var(--s-muted)] hover:bg-white/70 hover:text-[var(--s-text)]"
+              }`}
+            >
+              <input type="radio" name="status" value={s.key} checked={status === s.key} onChange={() => setStatus(s.key)} className="sr-only" />
+              {s.label}
+            </label>
+          ))}
         </div>
-      )}
-      <Status state={state} />
-    </form>
+        {lost && <input name="lost_reason" defaultValue={client.lost_reason ?? ""} placeholder="Why was this client lost?" className="input" required />}
+        {status !== client.status && (
+          <div className="flex items-center gap-3">
+            <button className="btn-primary px-4 py-2 text-sm" disabled={pending}>
+              {pending ? "Saving…" : "Update stage"}
+            </button>
+            <button type="button" className="text-sm font-bold text-[var(--s-muted)] hover:text-[var(--s-text)]" onClick={() => setStatus(client.status)}>
+              Cancel
+            </button>
+          </div>
+        )}
+        {saved && status === client.status ? (
+          <p className="text-xs font-bold text-[var(--brand)]">{saved}</p>
+        ) : (
+          !state?.needsDeal && <Status state={state} />
+        )}
+      </form>
+    </>
   );
 }
 

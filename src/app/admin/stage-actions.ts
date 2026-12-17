@@ -153,6 +153,8 @@ export async function deleteStage(_prev: ActionState, fd: FormData): Promise<Act
   if (stage.is_system || stage.kind !== "open") return { ok: false, error: "New, Won and Lost can be renamed but not deleted." };
   const target = await db.one<LeadStageRow>("SELECT * FROM lead_stages WHERE desk = ? AND stage_key = ?", [stage.desk, moveTo]);
   if (!target || target.id === stage.id) return { ok: false, error: "Choose the stage its leads should move to." };
+  // Won leads get their deal recorded one by one (the Won pop-up), so not in bulk here.
+  if (target.kind === "won") return { ok: false, error: "Move them to an open stage or Lost. Mark won leads one at a time so each deal is recorded." };
 
   const note = `The stage “${stage.label}” was removed.`;
   const moved = await transaction(async (tx) => {

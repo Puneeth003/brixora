@@ -10,6 +10,11 @@ import { feeStatusSql, isUuid } from "@/lib/deals";
 import { isDesk } from "@/lib/desks";
 import { formatNumber } from "@/lib/format";
 import { notify } from "@/lib/whatsapp";
+import { saveCommissionDefaults, type CommissionDefaults } from "@/lib/commission";
+import { dealPrefill } from "@/lib/deal-prefill";
+import { dealFormOptions } from "./(panel)/deals/form-data";
+import type { DealFormValues, ListingOption } from "@/components/deals/DealForm";
+import type { DropdownOption } from "@/components/Dropdown";
 import type { ActionState, Client, Deal, ListingType } from "@/lib/types";
 
 // Deals & commission actions. Admin only: every action re-checks the session itself, and
@@ -247,46 +252,58 @@ export async function closeDeal(_prev: ActionState, formData: FormData): Promise
   const closedAt = closingDate(formData.get("closed_on"));
   if (!closedAt) return { ok: false, error: "Choose a closing date that isn't in the future." };
 
-  type Sold = { id: string; reference_no: string; owner_id: string; from: string } | null;
-  const result = await transaction(async (tx: Db): Promise<{ error: string } | { deal: Deal; sold: Sold }> => {
-    const deal = await tx.one<Deal>("SELECT * FROM deals WHERE id = ? FOR UPDATE", [id]);
-    if (!deal) return { error: "Deal not found." };
-    if (deal.status !== "in_progress") return { error: deal.status === "closed" ? "This deal is already closed." : "A cancelled deal can't be closed. Reopen it first." };
-    if (!(await tx.update("deals", { status: "closed", closed_at: closedAt }, "id = ? AND status = 'in_progress'", [id]))) return { error: "This deal was just changed. Reload and try again." };
-
-    if (deal.client_id) {
-      const client = await tx.one<Pick<Client, "id" | "status" | "desk" | "type" | "listing_type">>(
-        "SELECT id, status, desk, type, listing_type FROM clients WHERE id = ? FOR UPDATE",
-        [deal.client_id],
-      );
-      // Every desk has the "won" stage; the label comes from the client's desk.
-      if (client && client.status !== "won") await changeClientStage(client, "won", { actorId: admin.userId }, tx);
-      const fee = deal.fee_amount ? ` · fee ${rs(deal.fee_amount)}` : "";
-      await logClientActivity(
-        { clientId: deal.client_id, type: "deal", body: `Deal closed: ${deal.title} · ${rs(deal.deal_value)}${deal.deal_type === "rent" ? "/month" : ""}${fee}`, propertyId: deal.property_id, actorId: admin.userId },
-        tx,
-      );
-    }
-
-    let sold: Sold = null;
-    if (deal.deal_type === "sale" && deal.property_id) {
-      const p = await tx.one<{ id: string; status: string; reference_no: string; owner_id: string; listing_type: ListingType }>(
-        "SELECT id, status, reference_no, owner_id, listing_type FROM properties WHERE id = ? FOR UPDATE",
-        [deal.property_id],
-      );
-      // Only a sale listing is marked sold; a rental listing is left as it is.
-      if (p && p.listing_type === "sale" && (p.status === "approved" || p.status === "sold_pending")) {
-        const done = await tx.update("properties", { status: "sold", sold_at: closedAt, featured: false }, "id = ? AND status IN ('approved', 'sold_pending')", [p.id]);
-        if (done) sold = { id: p.id, reference_no: p.reference_no, owner_id: p.owner_id, from: p.status };
-      }
-    }
-    return { deal, sold };
-  });
+  const result = await transaction((tx: Db) => closeInTx(tx, id, closedAt, admin.userId));
   if ("error" in result) return { ok: false, error: result.error };
+  return { ok: true, message: await afterClose(result, admin.userId) };
+}
 
-  const { deal, sold } = result;
+type Sold = { id: string; reference_no: string; owner_id: string; from: string } | null;
+type Closed = { deal: Deal; sold: Sold; won: boolean };
+
+/**
+ * Inside a transaction: closes a deal in progress, moves its client to Won (logged on the
+ * timeline) and, for a sale, marks the sale listing sold (only from live or awaiting-sold).
+ */
+async function closeInTx(tx: Db, id: string, closedAt: Date, actorId: string): Promise<{ error: string } | Closed> {
+  const deal = await tx.one<Deal>("SELECT * FROM deals WHERE id = ? FOR UPDATE", [id]);
+  if (!deal) return { error: "Deal not found." };
+  if (deal.status !== "in_progress") return { error: deal.status === "closed" ? "This deal is already closed." : "A cancelled deal can't be closed. Reopen it first." };
+  if (!(await tx.update("deals", { status: "closed", closed_at: closedAt }, "id = ? AND status = 'in_progress'", [id]))) return { error: "This deal was just changed. Reload and try again." };
+
+  let won = false;
+  if (deal.client_id) {
+    const client = await tx.one<Pick<Client, "id" | "status" | "desk" | "type" | "listing_type">>(
+      "SELECT id, status, desk, type, listing_type FROM clients WHERE id = ? FOR UPDATE",
+      [deal.client_id],
+    );
+    // Every desk has the "won" stage; the label comes from the client's desk.
+    if (client && client.status !== "won") won = await changeClientStage(client, "won", { actorId }, tx);
+    const fee = deal.fee_amount ? ` · fee ${rs(deal.fee_amount)}` : "";
+    await logClientActivity(
+      { clientId: deal.client_id, type: "deal", body: `Deal closed: ${deal.title} · ${rs(deal.deal_value)}${deal.deal_type === "rent" ? "/month" : ""}${fee}`, propertyId: deal.property_id, actorId },
+      tx,
+    );
+  }
+
+  let sold: Sold = null;
+  if (deal.deal_type === "sale" && deal.property_id) {
+    const p = await tx.one<{ id: string; status: string; reference_no: string; owner_id: string; listing_type: ListingType }>(
+      "SELECT id, status, reference_no, owner_id, listing_type FROM properties WHERE id = ? FOR UPDATE",
+      [deal.property_id],
+    );
+    // Only a sale listing is marked sold; a rental listing is left as it is.
+    if (p && p.listing_type === "sale" && (p.status === "approved" || p.status === "sold_pending")) {
+      const done = await tx.update("properties", { status: "sold", sold_at: closedAt, featured: false }, "id = ? AND status IN ('approved', 'sold_pending')", [p.id]);
+      if (done) sold = { id: p.id, reference_no: p.reference_no, owner_id: p.owner_id, from: p.status };
+    }
+  }
+  return { deal, sold, won };
+}
+
+/** After the close is committed: the sold listing's follow-ups and fresh pages. Returns the message. */
+async function afterClose({ deal, sold }: Closed, actorId: string) {
   if (sold) {
-    await logActivity({ entityType: "property", entityId: sold.id, action: "sold", actorType: "admin", actorId: admin.userId, diff: { status: { from: sold.from, to: "sold" }, deal_id: deal.id } });
+    await logActivity({ entityType: "property", entityId: sold.id, action: "sold", actorType: "admin", actorId, diff: { status: { from: sold.from, to: "sold" }, deal_id: deal.id } });
     // Same follow-ups as marking a listing sold by hand: open visits and a pending "sold" request are settled.
     await db.update("site_verifications", { status: "cancelled" }, "property_id = ? AND status = 'scheduled'", [sold.id]);
     await db.update("change_requests", { status: "approved", reviewed_at: new Date() }, "property_id = ? AND type = 'sold' AND status = 'pending'", [sold.id]);
@@ -296,9 +313,140 @@ export async function closeDeal(_prev: ActionState, formData: FormData): Promise
     await notify(owner?.phone, "sold_confirmed", [sold.reference_no]);
     revalidatePath(`/admin/properties/${sold.id}`);
   }
-  revalidateDeal(id, deal.client_id);
+  revalidateDeal(deal.id, deal.client_id);
   const notes = [deal.client_id ? "client marked Won" : null, sold ? "listing marked sold" : null].filter(Boolean);
-  return { ok: true, message: `Deal closed${notes.length ? `: ${notes.join(", ")}` : ""}.` };
+  return `Deal closed${notes.length ? `: ${notes.join(", ")}` : ""}.`;
+}
+
+// ---------------------------------------------------------------------------
+// "Won" pop-up: an admin moving a lead to Won records its deal first (WonDealDialog).
+// ---------------------------------------------------------------------------
+
+export type WonDealSetup =
+  | { ok: false; error: string }
+  | {
+      ok: true;
+      clientName: string;
+      today: string;
+      initial: DealFormValues;
+      listings: ListingOption[];
+      agents: DropdownOption[];
+      partners: DropdownOption[];
+      defaults: CommissionDefaults;
+    };
+
+/**
+ * What the Won pop-up opens with: the client's deal in progress if there is one, otherwise a
+ * new deal pre-filled from the client, their listing and the standard commission.
+ */
+export async function wonDealSetup(clientId: string): Promise<WonDealSetup> {
+  await requireAdmin();
+  if (!isUuid(clientId)) return { ok: false, error: "Lead not found." };
+  const pre = await dealPrefill({ clientId });
+  if (!pre.client || pre.client.deleted_at) return { ok: false, error: "Lead not found." };
+  let initial = pre.initial;
+  if (pre.openDeal) {
+    const d = await db.one<Deal>("SELECT * FROM deals WHERE id = ?", [pre.openDeal.id]);
+    if (d) {
+      const team = await db.all<{ user_id: string; share_pct: number | null }>("SELECT user_id, share_pct FROM deal_staff WHERE deal_id = ? ORDER BY sort", [d.id]);
+      const str = (n: number | null) => (n === null || n === undefined ? "" : String(Number(n)));
+      initial = {
+        id: d.id,
+        client_id: pre.client.id,
+        property_id: d.property_id ?? "",
+        desk: d.desk ?? initial.desk,
+        deal_type: d.deal_type,
+        title: d.title,
+        deal_value: str(d.deal_value),
+        fee_pct: str(d.fee_pct),
+        fee_amount: str(d.fee_amount),
+        staff: team.map((t) => ({ user_id: t.user_id, share_pct: str(t.share_pct) })),
+        partner_id: d.partner_id ?? "",
+        partner_share_pct: str(d.partner_share_pct),
+        notes: d.notes ?? "",
+      };
+    }
+  }
+  const options = await dealFormOptions({
+    clientId: pre.client.id,
+    propertyId: initial.property_id || null,
+    staffIds: initial.staff.map((s) => s.user_id),
+    partnerId: initial.partner_id || null,
+  });
+  return {
+    ok: true,
+    clientName: pre.client.name,
+    today: new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10),
+    initial,
+    listings: options.listings,
+    agents: options.agents,
+    partners: options.partners,
+    defaults: pre.defaults,
+  };
+}
+
+/**
+ * Saves the Won pop-up: records the client's deal as Closed (creating it, or updating and
+ * closing the deal already in progress), which moves the lead to Won.
+ */
+export async function saveWonDeal(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const admin = await requireAdmin();
+  const clientId = text(formData.get("client_id"));
+  if (!isUuid(clientId)) return { ok: false, error: "Lead not found." };
+  const id = opt(formData.get("id"));
+  if (id && !isUuid(id)) return { ok: false, error: "Deal not found." };
+  const closedAt = closingDate(formData.get("closed_on"));
+  if (!closedAt) return { ok: false, error: "Choose a closing date that isn't in the future." };
+
+  const before = id ? await db.one<Pick<Deal, "id" | "client_id" | "status" | "partner_id">>("SELECT id, client_id, status, partner_id FROM deals WHERE id = ?", [id]) : null;
+  if (id && (!before || before.client_id !== clientId)) return { ok: false, error: "Deal not found. Reload and try again." };
+  if (before && before.status !== "in_progress") return { ok: false, error: "This deal is no longer in progress. Reload and try again." };
+  const currentStaff = before ? (await db.all<{ user_id: string }>("SELECT user_id FROM deal_staff WHERE deal_id = ?", [before.id])).map((r) => r.user_id) : [];
+  const read = await readDealForm(formData, before ? { staff: currentStaff, partner_id: before.partner_id } : undefined);
+  if (!read.ok) return read;
+  const f = { ...read.fields, client_id: clientId };
+
+  const result = await transaction(async (tx: Db): Promise<{ error: string } | Closed> => {
+    const lead = await tx.one<{ id: string; deleted_at: string | null }>("SELECT id, deleted_at FROM clients WHERE id = ? FOR UPDATE", [clientId]);
+    if (!lead || lead.deleted_at) return { error: "Lead not found." };
+    let dealId: string;
+    if (before) {
+      const keys = Object.keys(f) as (keyof typeof f)[];
+      const res = await tx.run(
+        `UPDATE deals SET ${keys.map((k) => `\`${k}\` = ?`).join(", ")}, fee_status = ${feeStatusSql()} WHERE id = ? AND status = 'in_progress' AND fee_received <= ?`,
+        [...keys.map((k) => f[k]), before.id, f.fee_amount],
+      );
+      if (!res.affectedRows) return { error: "This deal was just changed, or more fee has been received than this fee. Reload and try again." };
+      dealId = before.id;
+    } else {
+      if (await clientHasOpenDeal(tx, clientId)) return { error: "This lead's deal in progress was just created. Reload and try again." };
+      dealId = uuid();
+      await tx.insert("deals", { id: dealId, ...f, created_by: admin.userId });
+    }
+    await saveTeam(tx, dealId, read.team);
+    return closeInTx(tx, dealId, closedAt, admin.userId);
+  });
+  if ("error" in result) return { ok: false, error: result.error };
+  await afterClose(result, admin.userId);
+  revalidatePath("/admin", "layout");
+  return { ok: true, message: result.sold ? "Deal saved in Deals, lead marked Won and listing marked sold." : "Deal saved in Deals and lead marked Won." };
+}
+
+/** Settings → Commission: the standard fee and shares that pre-fill new deals. */
+export async function saveCommissionSettings(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  await requireAdmin();
+  const sale = percent(formData.get("sale_fee_pct"));
+  const staff = percent(formData.get("staff_share_pct"));
+  const partner = percent(formData.get("partner_share_pct"));
+  const monthsText = text(formData.get("rent_fee_months"));
+  const months = monthsText ? Number(monthsText) : 0;
+  if (sale === null || Number.isNaN(sale)) return { ok: false, error: "Enter the sale fee as a percentage between 0 and 100." };
+  if (!/^\d{1,2}(\.\d{1,2})?$/.test(monthsText || "0") || months > 24) return { ok: false, error: "Enter the rental fee in months of rent, up to 24 (e.g. 1 or 0.5)." };
+  if (staff === null || Number.isNaN(staff) || partner === null || Number.isNaN(partner)) return { ok: false, error: "Enter each share as a percentage between 0 and 100." };
+  if (staff + partner > 100) return { ok: false, error: "The staff and partner shares together can't be more than 100% of the fee." };
+  await saveCommissionDefaults({ sale_fee_pct: sale, rent_fee_months: months, staff_share_pct: staff, partner_share_pct: partner });
+  revalidatePath("/admin/settings/commission");
+  return { ok: true, message: "Saved. New deals and the Won pop-up start with these figures." };
 }
 
 /** Cancels a deal in progress. The client and listing are left as they are. */

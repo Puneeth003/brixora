@@ -11,12 +11,14 @@ import type { LeadFlagState, TagChip, TagOption } from "@/lib/lead-tags-shared";
 import type { StageKind } from "@/lib/types";
 import { LeadQuickMenu, TagChips, TemperatureChip } from "@/components/crm/lead-flags/LeadFlagControls";
 import { Popover, PopoverHeading } from "@/components/crm/lead-flags/Popover";
+import { WonDealDialog } from "@/components/deals/WonDealDialog";
 import { LostReasonDialog } from "./LostReasonDialog";
 
 // The interactive part of the leads board. Cards move by drag and drop (desktop), by the
 // ‹ › buttons or the "Move to" menu (keyboard, touch). A move shows at once and is saved
 // by moveBoardCard; if someone else moved the lead meanwhile, it goes back and the board
-// offers a reload. Moving to a "lost" stage asks for the reason first.
+// offers a reload. Moving to a "lost" stage asks for the reason first; an admin moving one
+// to Won records its deal first (the Won pop-up), and the board refreshes once it's saved.
 
 export type BoardColumn = {
   key: string;
@@ -91,6 +93,7 @@ export function BoardView({
   const [notice, setNotice] = useState<Notice | null>(null);
   const [announce, setAnnounce] = useState("");
   const [lostAsk, setLostAsk] = useState<{ card: BoardCard; to: BoardColumn } | null>(null);
+  const [dealFor, setDealFor] = useState<string | null>(null);
   const focusAfter = useRef<string | null>(null);
 
   useEffect(() => {
@@ -140,6 +143,11 @@ export function BoardView({
     // Put it back where it was.
     setCards((list) => list.map((c) => (c.id === card.id ? card : c)));
     setCounts((c) => ({ ...c, [from]: (c[from] ?? 0) + 1, [to.key]: Math.max(0, (c[to.key] ?? 1) - 1) }));
+    if (res.reason === "needs_deal") {
+      setAnnounce(`Record ${card.name}'s deal to move them to ${to.label}.`);
+      setDealFor(card.id);
+      return;
+    }
     setAnnounce(`${card.name} was not moved.`);
     setNotice({
       tone: "error",
@@ -281,6 +289,15 @@ export function BoardView({
           const ask = lostAsk;
           setLostAsk(null);
           if (ask) void move(ask.card, ask.to, reason);
+        }}
+      />
+      <WonDealDialog
+        clientId={dealFor}
+        onClose={(message) => {
+          setDealFor(null);
+          if (!message) return;
+          setNotice({ tone: "info", text: message });
+          router.refresh();
         }}
       />
     </div>
