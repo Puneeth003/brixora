@@ -90,9 +90,11 @@ function sectionsFor({ role, isPartner, desk, perms }: NavContext, counts: Count
   const leads: Item[] = [
     { href: "/admin/sales", label: "Sales overview", icon: "sales" },
     { href: "/admin/clients", label: "Leads", icon: "clients", count: counts.enquiries, tone: "bad" },
-    // Auto-picked listings for leads, sent only once someone approves them (lib/lead-matches).
-    { href: "/admin/matches", label: "Matches to approve", icon: "matches", count: counts.matches ?? 0, tone: "warn" },
   ];
+  // Auto-picked listings for leads, sent only once someone approves them (lib/lead-matches).
+  // Kept under Automations: a tab of /admin/automations for admins; agents (who don't build
+  // automations) get an Automations item that opens the matches straight away.
+  const matchCount = counts.matches ?? 0;
   // The admin's Sale / Rent / All switch (null or the buy desk show as All).
   const tab: "sale" | "rent" | "all" = desk === "sale" ? "sale" : desk === "rent" ? "rent" : "all";
   // Counts: the switch's side; agents get their own desk's total.
@@ -140,6 +142,7 @@ function sectionsFor({ role, isPartner, desk, perms }: NavContext, counts: Count
           { href: "/admin/activity", label: "Activity", icon: "activity" },
           { href: "/admin/reports", label: "Reports", icon: "reports" },
           { href: "/admin/broadcasts", label: "WhatsApp", icon: "messages", match: ["/admin/templates", "/admin/messages"] },
+          { href: "/admin/matches", label: "Automations", icon: "automations", count: matchCount, tone: "warn" },
           { href: "/admin/trash", label: "Bin", icon: "trash" },
           { href: "/admin/settings", label: "Settings", icon: "settings" },
         ],
@@ -186,7 +189,7 @@ function sectionsFor({ role, isPartner, desk, perms }: NavContext, counts: Count
         // Broadcasts, Templates, Message log and Opt-outs are tabs inside this one item.
         { href: "/admin/broadcasts", label: "WhatsApp", icon: "messages", count: counts.failed, tone: "bad", match: ["/admin/templates", "/admin/messages"] },
         // Make.com / Zapier style journeys: trigger → steps (lib/automations). Admins only.
-        { href: "/admin/automations", label: "Automations", icon: "automations" },
+        { href: "/admin/automations", label: "Automations", icon: "automations", count: matchCount, tone: "warn", match: ["/admin/matches"] },
         { href: "/admin/trash", label: "Bin", icon: "trash" },
         { href: "/admin/settings", label: "Settings", icon: "settings" },
       ],

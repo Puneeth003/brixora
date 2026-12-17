@@ -6,17 +6,20 @@ import { parseAutomation, type AutomationRow } from "@/lib/automations";
 import { RECIPES } from "@/lib/automation-types";
 import { PageHeader } from "@/components/admin/ui";
 import { AutomationList, type ListItem } from "./AutomationList";
+import { AutomationTabs } from "./AutomationTabs";
+import { pendingDraftCount } from "@/lib/lead-matches";
 
 export const metadata: Metadata = { title: "Automations" };
 
 export default async function AutomationsPage() {
-  await requireFullAdmin();
-  const [rows, waiting, failed] = await Promise.all([
+  const staff = await requireFullAdmin();
+  const [rows, waiting, failed, matches] = await Promise.all([
     db.all<AutomationRow>("SELECT * FROM automations ORDER BY enabled DESC, updated_at DESC"),
     db.all<{ automation_id: string; n: number }>("SELECT automation_id, COUNT(*) AS n FROM automation_runs WHERE status IN ('waiting', 'running') GROUP BY automation_id"),
     db.all<{ automation_id: string; n: number }>(
       "SELECT automation_id, COUNT(*) AS n FROM automation_runs WHERE (status = 'failed' OR error IS NOT NULL) AND created_at > UTC_TIMESTAMP(3) - INTERVAL 7 DAY GROUP BY automation_id",
     ),
+    pendingDraftCount(staff).catch(() => 0),
   ]);
   const inFlight = new Map(waiting.map((w) => [w.automation_id, Number(w.n)]));
   const problems = new Map(failed.map((w) => [w.automation_id, Number(w.n)]));
@@ -39,6 +42,7 @@ export default async function AutomationsPage() {
 
   return (
     <>
+      <AutomationTabs active="journeys" matches={matches} />
       <PageHeader
         title="Automations"
         count={items.length}

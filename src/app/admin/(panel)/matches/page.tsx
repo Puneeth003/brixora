@@ -8,6 +8,7 @@ import { templateSettings } from "@/lib/whatsapp";
 import { Empty, PageHeader } from "@/components/admin/ui";
 import { MatchDraftCard, type DraftView } from "./MatchDraftCard";
 import { MatchSettingsForm } from "./MatchSettingsForm";
+import { AutomationTabs } from "../automations/AutomationTabs";
 
 export const metadata: Metadata = { title: "Matches to approve" };
 
@@ -30,6 +31,8 @@ export default async function MatchesPage() {
 
   return (
     <>
+      {/* Admins reach this page from Automations; agents straight from the sidebar. */}
+      {isAdmin && <AutomationTabs active="matches" matches={drafts.length} />}
       <PageHeader
         title="Matches to approve"
         description="Properties picked for your leads. Check them, remove any that don't fit, and send. Nothing goes to the client until you do."
