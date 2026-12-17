@@ -14,9 +14,12 @@ export type StageCounts = Record<string, { n: number; over: number }>;
 
 const KIND_NOTE = {
   open: null,
-  won: "Closed as won. Deals and win counts use this stage.",
-  lost: "Closed as lost. Asks for a reason.",
+  won: "The final success stage. Moving a lead here opens the deal pop-up and records the deal in Deals as closed. Rename it to anything (Deal done, Closed, Booked…): it stays the success stage.",
+  lost: "The final lost stage. Moving a lead here closes it and asks for a reason.",
 } as const;
+
+/** Words that mean "finished"; a new open stage named like this is probably meant to be the success stage. */
+const DONE_WORDS = /\b(done|won|closed?|complete[d]?|booked|sold|rented|success|finali[sz]ed|registered)\b/i;
 
 function Msg({ state }: { state: ActionState }) {
   if (!state) return null;
@@ -145,7 +148,13 @@ export function StagesEditor({ desk, deskName, stages, counts }: { desk: Desk; d
               <span aria-hidden className="size-2 rounded-full bg-current" />
               {s.label}
             </span>
-            {s.isSystem && <span className="badge bg-[var(--s-seg)] text-[var(--s-muted)]">{s.key === "new" ? "Entry stage" : "System"}</span>}
+            {s.kind === "won" ? (
+              <span className="badge bg-amber-100 text-amber-900">★ Final success stage</span>
+            ) : s.kind === "lost" ? (
+              <span className="badge bg-[var(--s-seg)] text-[var(--s-muted)]">Final lost stage</span>
+            ) : (
+              s.isSystem && <span className="badge bg-[var(--s-seg)] text-[var(--s-muted)]">Entry stage</span>
+            )}
             {s.slaHours && s.kind === "open" && (
               <span className="badge bg-[var(--s-seg)] text-[var(--s-text-2)]" title="Leads here longer than this show as over time">
                 ⏱ {limitText(s.slaHours)}
@@ -179,11 +188,11 @@ export function StagesEditor({ desk, deskName, stages, counts }: { desk: Desk; d
       <section className="card p-6">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-lg font-extrabold tracking-tight">{deskName} pipeline</h2>
-          <p className="text-xs text-[var(--s-muted)]">Leads move left to right through the open stages, then close as won or lost.</p>
+          <p className="text-xs text-[var(--s-muted)]">Leads move through the open stages, then end in the success stage (deal done) or the lost stage.</p>
         </div>
         <p className="mt-4 text-[11px] font-extrabold tracking-[0.08em] text-[var(--s-muted)] uppercase">Open stages</p>
         <ul className={`divide-y divide-[var(--s-border)] ${pending ? "opacity-70" : ""}`}>{open.map((s, i) => row(s, i))}</ul>
-        <p className="mt-4 text-[11px] font-extrabold tracking-[0.08em] text-[var(--s-muted)] uppercase">Closed</p>
+        <p className="mt-4 text-[11px] font-extrabold tracking-[0.08em] text-[var(--s-muted)] uppercase">Final stages</p>
         <ul className="divide-y divide-[var(--s-border)]">{closed.map((s) => row(s))}</ul>
         {reorderError && <p className="mt-2 text-xs font-bold text-[var(--s-late)]">{reorderError}</p>}
         {delState && (
@@ -193,7 +202,7 @@ export function StagesEditor({ desk, deskName, stages, counts }: { desk: Desk; d
         )}
       </section>
 
-      <AddStage desk={desk} />
+      <AddStage desk={desk} successLabel={stages.find((x) => x.kind === "won")?.label ?? "Won"} />
 
       {deleting && (
         <DeleteStageDialog
@@ -234,6 +243,11 @@ function EditStage({ stage, onDone }: { stage: LeadStage; onDone: () => void }) 
           </label>
           {stage.kind === "open" && <SlaInput hours={stage.slaHours} idPrefix={idPrefix} />}
         </div>
+        {stage.kind === "won" && (
+          <p className="text-xs font-semibold text-amber-900">
+            This is the final success stage. Whatever you call it, moving a lead here opens the deal pop-up and the deal goes to Deals.
+          </p>
+        )}
         <p className="text-xs text-[var(--s-muted)]">
           Key <code className="font-mono">{stage.key}</code> stays the same, so leads, reports and integrations keep working after a rename.
         </p>
@@ -251,13 +265,17 @@ function EditStage({ stage, onDone }: { stage: LeadStage; onDone: () => void }) 
   );
 }
 
-function AddStage({ desk }: { desk: Desk }) {
+function AddStage({ desk, successLabel }: { desk: Desk; successLabel: string }) {
   const [color, setColor] = useState(STAGE_COLORS[2]);
+  const [name, setName] = useState("");
   const [formKey, setFormKey] = useState(0);
   const idPrefix = useId();
   const [state, action, pending] = useActionState(async (prev: ActionState, fd: FormData) => {
     const res = await addStage(prev, fd);
-    if (res?.ok) setFormKey((k) => k + 1);
+    if (res?.ok) {
+      setFormKey((k) => k + 1);
+      setName("");
+    }
     return res;
   }, null);
   return (
@@ -272,13 +290,18 @@ function AddStage({ desk }: { desk: Desk }) {
         </div>
         <label className="block min-w-0 flex-1 basis-48">
           <span className="label">Name</span>
-          <input name="label" required maxLength={60} className="input" placeholder="e.g. Documents pending" />
+          <input name="label" required maxLength={60} className="input" placeholder="e.g. Documents pending" value={name} onChange={(e) => setName(e.target.value)} />
         </label>
         <SlaInput hours={null} idPrefix={idPrefix} />
         <button className="btn-primary" disabled={pending}>
           {pending ? "Adding…" : "Add stage"}
         </button>
       </form>
+      {DONE_WORDS.test(name) && (
+        <p className="mt-3 rounded-2xl bg-amber-50 px-4 py-2.5 text-xs font-semibold text-amber-900 ring-1 ring-amber-200">
+          New stages are open (in-progress) stages. To change what the finished stage is called, edit “{successLabel}”, the final success stage: it opens the deal pop-up.
+        </p>
+      )}
       <div className="mt-2">
         <Msg state={state} />
       </div>
