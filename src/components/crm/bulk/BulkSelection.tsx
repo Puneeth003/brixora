@@ -4,13 +4,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { Dropdown } from "@/components/Dropdown";
-import { useConfirm } from "@/components/ConfirmDialog";
+import { binOptions, useConfirm } from "@/components/ConfirmDialog";
 import { bulkAssign, bulkStage, bulkTag, bulkTagOptions, bulkTemperature, bulkTrash } from "@/app/admin/bulk-actions";
 import type { ActionState } from "@/lib/types";
 
 // Bulk actions on the Clients list (feature: bulk actions / CSV / trash).
 //   * <BulkSelection> wraps the list: holds the ticked ids and, while any are ticked,
-//     shows the bulk bar (stage, temperature, tags; admins also assign and Trash).
+//     shows the bulk bar (stage, temperature, tags, move to bin; admins also assign).
 //   * <RowSelect id> is the tick box in each row; <SelectAll ids> in the header.
 // The server actions re-check scope and role for every lead; this is only the UI.
 
@@ -187,12 +187,7 @@ function BulkBar({ stages, agents, isAdmin, clear }: { stages: BulkStageOption[]
   const ids = () => [...(ctx?.selected ?? [])];
 
   async function onTrash() {
-    const ok = await confirm({
-      title: `Move ${count === 1 ? "this lead" : `${count} leads`} to Trash?`,
-      message: "They leave every list and stop getting follow-ups. You can restore them from Trash within 30 days, after that they are deleted for good.",
-      confirmLabel: "Move to Trash",
-      danger: true,
-    });
+    const ok = await confirm(binOptions(count === 1 ? "this lead" : `${count} leads`, "They leave every list and stop getting follow-ups."));
     if (ok) run(() => bulkTrash({ ids: ids() }));
   }
 
@@ -226,12 +221,10 @@ function BulkBar({ stages, agents, isAdmin, clear }: { stages: BulkStageOption[]
               {tab("temperature", "Temperature", <BulkIcon d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z" />)}
               {tab("tag", "Tags", <BulkIcon d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" />, openTags)}
               {isAdmin && agents.length > 0 && tab("assign", "Assign", <BulkIcon d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z" />)}
-              {isAdmin && (
-                <button type="button" onClick={onTrash} disabled={pending} className="crm-bulk-btn danger">
-                  <BulkIcon d="M3 6h18M19 6l-1 14H6L5 6" />
-                  Move to Trash
-                </button>
-              )}
+              <button type="button" onClick={onTrash} disabled={pending} className="crm-bulk-btn danger">
+                <BulkIcon d="M3 6h18M19 6l-1 14H6L5 6" />
+                Move to bin
+              </button>
               <button
                 type="button"
                 onClick={() => {

@@ -1,5 +1,7 @@
 "use server";
 
+import { copyToBin } from "@/lib/bin";
+
 import { revalidatePath } from "next/cache";
 import { requireAdmin, requireStaff } from "@/lib/auth";
 import { db, transaction } from "@/lib/db";
@@ -210,22 +212,28 @@ export async function moveLeadTag(id: number, direction: "up" | "down"): Promise
   return { ok: true };
 }
 
-/** Deletes a tag that no live lead uses (leads in Trash lose it). Otherwise: turn it off. Admins only. */
+/**
+ * Moves a tag to the bin, with the leads it was on (restoring puts it back on them). Admins
+ * only.
+ */
 export async function deleteLeadTag(id: number): Promise<FlagResult> {
-  await requireAdmin();
+  const admin = await requireAdmin();
   const tagId = Number(id);
-  const used = await db.count(
-    "SELECT COUNT(*) FROM client_tags ct JOIN clients c ON c.id = ct.client_id WHERE ct.tag_id = ? AND c.deleted_at IS NULL",
-    [tagId],
-  );
-  if (used) return { ok: false, error: `${used} lead${used === 1 ? " has" : "s have"} this tag. Turn it off instead, or remove it from those leads first.` };
-  // Re-checked in the DELETE itself, in case someone tagged a lead meanwhile.
-  const res = await db.run(
-    `DELETE FROM lead_tags WHERE id = ? AND NOT EXISTS (
-       SELECT 1 FROM client_tags ct JOIN clients c ON c.id = ct.client_id WHERE ct.tag_id = ? AND c.deleted_at IS NULL)`,
-    [tagId, tagId],
-  );
-  if (!res.affectedRows) return { ok: false, error: "That tag is in use now. Reload the page." };
+  if (!Number.isInteger(tagId) || tagId <= 0) return { ok: false, error: "Unknown tag." };
+  const tag = await db.one<{ label: string }>("SELECT label FROM lead_tags WHERE id = ?", [tagId]);
+  if (!tag) return { ok: false, error: "That tag is no longer here. Reload the page." };
+  const used = await db.count("SELECT COUNT(*) FROM client_tags WHERE tag_id = ?", [tagId]);
+  await copyToBin({
+    kind: "tag",
+    entityId: String(tagId),
+    label: tag.label,
+    detail: used ? `On ${used} lead${used === 1 ? "" : "s"}` : null,
+    actorId: admin.userId,
+    tables: [
+      { table: "lead_tags", where: "id = ?", values: [tagId] },
+      { table: "client_tags", where: "tag_id = ?", values: [tagId] },
+    ],
+  });
   refresh();
-  return { ok: true, message: "Tag deleted." };
+  return { ok: true, message: "Tag moved to the bin." };
 }

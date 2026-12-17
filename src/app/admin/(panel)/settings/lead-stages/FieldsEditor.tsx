@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useActionState, useId, useState, useTransition } from "react";
 import { deleteField, reorderFields, saveField, setFieldActive } from "@/app/admin/stage-actions";
 import { Dropdown } from "@/components/Dropdown";
-import { useConfirm } from "@/components/ConfirmDialog";
+import { binOptions, useConfirm } from "@/components/ConfirmDialog";
 import { DESKS, deskLabel, type Desk } from "@/lib/desks";
 import { FIELD_OPTIONS_MAX, FIELD_TYPES, fieldTypeLabel } from "@/lib/lead-fields-shared";
 import type { ActionState, CustomFieldType, LeadCustomField } from "@/lib/types";
@@ -164,14 +164,12 @@ export function FieldsEditor({ fields, initialFilter }: { fields: FieldRowView[]
   }
 
   async function remove(f: FieldRowView) {
-    const ok = await confirm({
-      title: `Delete “${f.label}”?`,
-      message: f.used
-        ? `${f.used} lead${f.used === 1 ? " has" : "s have"} a value in this field. Deleting removes those values for good. To keep them, hide the field instead.`
-        : "No lead has a value in this field yet.",
-      confirmLabel: "Delete field",
-      danger: true,
-    });
+    const ok = await confirm(
+      binOptions(
+        f.label,
+        f.used ? `${f.used} lead${f.used === 1 ? " has" : "s have"} a value in this field. Restoring brings the values back; deleting it for good removes them.` : undefined,
+      ),
+    );
     if (ok) run(() => deleteField(f.id));
   }
 
@@ -270,7 +268,7 @@ export function FieldsEditor({ fields, initialFilter }: { fields: FieldRowView[]
                       {f.is_active ? "Hide" : "Show"}
                     </button>
                     <button type="button" disabled={pending} onClick={() => remove(f)} className="rounded-lg px-2.5 py-1.5 text-xs font-bold text-[var(--s-late)] hover:bg-red-50">
-                      Delete
+                      Move to bin
                     </button>
                   </div>
                 </li>

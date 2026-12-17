@@ -76,7 +76,7 @@ function sectionsFor({ role, isPartner, desk, perms }: NavContext, counts: Count
   }
 
   // Leads = enquiries and clients in one list (/admin/clients; List / Board switch). The
-  // badge counts new leads nobody has contacted yet. Trash is /admin/clients/trash.
+  // badge counts new leads nobody has contacted yet. Deleted items are in the Bin (/admin/trash).
   // Right under Dashboard for admins and agents alike: My reminders, Calendar, Inbox.
   const reminders: Item = { href: "/admin/reminders", label: "My reminders", icon: "reminders", count: counts.reminders, tone: "warn" };
   const calendar: Item = { href: "/admin/calendar", label: "Calendar", icon: "calendar" };
@@ -132,7 +132,7 @@ function sectionsFor({ role, isPartner, desk, perms }: NavContext, counts: Count
           { href: "/admin/activity", label: "Activity", icon: "activity" },
           { href: "/admin/reports", label: "Reports", icon: "reports" },
           { href: "/admin/broadcasts", label: "WhatsApp", icon: "messages", match: ["/admin/templates", "/admin/messages"] },
-          { href: "/admin/clients/trash", label: "Trash", icon: "trash" },
+          { href: "/admin/trash", label: "Bin", icon: "trash" },
           { href: "/admin/settings", label: "Settings", icon: "settings" },
         ],
       },
@@ -177,7 +177,7 @@ function sectionsFor({ role, isPartner, desk, perms }: NavContext, counts: Count
         { href: "/admin/reports", label: "Reports", icon: "reports" },
         // Broadcasts, Templates, Message log and Opt-outs are tabs inside this one item.
         { href: "/admin/broadcasts", label: "WhatsApp", icon: "messages", count: counts.failed, tone: "bad", match: ["/admin/templates", "/admin/messages"] },
-        { href: "/admin/clients/trash", label: "Trash", icon: "trash" },
+        { href: "/admin/trash", label: "Bin", icon: "trash" },
         { href: "/admin/settings", label: "Settings", icon: "settings" },
       ],
     },

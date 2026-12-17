@@ -43,7 +43,8 @@ export default async function ListingsPage({ searchParams }: PageProps<"/admin/l
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 60) : "";
   const page = pageFrom(sp.page);
 
-  const where: string[] = [onDesk.sql];
+  // Listings in the bin show only in the Bin.
+  const where: string[] = [onDesk.sql, "p.deleted_at IS NULL"];
   const values: unknown[] = [...onDesk.values];
   // Past expires_at is off the website already, even before the expiry job flips the status:
   // such listings count as Expired, not Live.

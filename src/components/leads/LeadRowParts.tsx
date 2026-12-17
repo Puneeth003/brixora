@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { setLeadFlag } from "@/app/admin/lead-flag-actions";
 import { trashClient } from "@/app/admin/trash-actions";
-import { useConfirm } from "@/components/ConfirmDialog";
+import { binOptions, useConfirm } from "@/components/ConfirmDialog";
 import { useSelectionState } from "@/components/crm/bulk/BulkSelection";
 import { useLeads, type DrawerTab } from "./LeadsShell";
 import { IconBin, IconStar } from "./icons";
@@ -118,27 +118,22 @@ export function HighlightStar({ id, on, variant = "flag" }: { id: string; on: bo
   );
 }
 
-/** Move to Trash (admins): confirm, trash, close the drawer / refresh the list. */
+/** Move to bin (anyone who can open the lead): typed confirm, bin, close the drawer / refresh the list. */
 export function TrashButton({ id, name, variant = "row" }: { id: string; name: string; variant?: "row" | "header" }) {
   const router = useRouter();
   const ctx = useLeads();
   const [confirm, dialog] = useConfirm();
   const [pending, start] = useTransition();
   async function onClick() {
-    const ok = await confirm({
-      title: `Move ${name} to Trash?`,
-      message: "The lead leaves every list and stops getting follow-ups. An admin can restore it from Trash within 30 days, after that it is deleted for good.",
-      confirmLabel: "Move to Trash",
-      danger: true,
-    });
+    const ok = await confirm(binOptions(name, "The lead leaves every list and stops getting follow-ups."));
     if (!ok) return;
     start(async () => {
       const res = await trashClient(id);
       if (res?.ok) {
-        ctx?.toast(`${name} moved to Trash`);
+        ctx?.toast(`${name} moved to the bin`);
         if (variant === "header" && ctx) ctx.close();
         else router.refresh();
-      } else ctx?.toast(res?.error ?? "Could not move this lead to Trash.", true);
+      } else ctx?.toast(res?.error ?? "Could not move this lead to the bin.", true);
     });
   }
   return (
@@ -148,8 +143,8 @@ export function TrashButton({ id, name, variant = "row" }: { id: string; name: s
         onClick={onClick}
         disabled={pending}
         className={variant === "header" ? "dw-close bin" : "row-act ra-bin"}
-        title="Move to Trash"
-        aria-label={`Move ${name} to Trash`}
+        title="Move to bin"
+        aria-label={`Move ${name} to the bin`}
       >
         <IconBin />
       </button>

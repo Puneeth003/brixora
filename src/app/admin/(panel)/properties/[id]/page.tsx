@@ -131,6 +131,15 @@ export default async function PropertyAdminPage({ params, searchParams }: PagePr
 
   return (
     <div className="space-y-6">
+      {p.deleted_at && (
+        <p className="rounded-2xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-800 ring-1 ring-red-200">
+          This listing is in the bin. An admin can restore it from the{" "}
+          <Link href="/admin/trash?tab=listings" className="underline">
+            Bin
+          </Link>{" "}
+          within 30 days.
+        </p>
+      )}
       <Link
         href={inReview ? "/admin/submissions" : "/admin/listings"}
         className="inline-flex items-center gap-1 text-sm font-semibold text-[var(--s-muted)] hover:text-[var(--brand)]"
@@ -519,15 +528,11 @@ export default async function PropertyAdminPage({ params, searchParams }: PagePr
             <ActivityList entries={activity} names={names} />
           </section>
 
-          {!["approved", "sold_pending", "sold"].includes(p.status) && (
-            <details className="card p-6">
-              <summary className="cursor-pointer list-none text-sm font-bold text-[var(--s-late)] [&::-webkit-details-marker]:hidden">
-                Delete this listing…
-              </summary>
-              <div className="mt-4">
-                <DeleteListingForm id={p.id} refNo={p.reference_no} />
-              </div>
-            </details>
+          {!["approved", "sold_pending", "sold"].includes(p.status) && !p.deleted_at && (
+            <section className="card p-6">
+              <p className="mb-3 text-sm text-[var(--s-text-2)]">Not needed any more? It waits in the bin for 30 days before it is deleted for good.</p>
+              <DeleteListingForm id={p.id} refNo={p.reference_no} redirectTo="/admin/listings" />
+            </section>
           )}
         </aside>
       </div>

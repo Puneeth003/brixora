@@ -11,6 +11,8 @@ import { DealStatusBadge, FeeStatusBadge } from "@/components/deals/DealBadges";
 import { DealForm } from "@/components/deals/DealForm";
 import { DealStatusControls, FeeReceivedForm, PartnerPaidButton, StaffPaidButton } from "@/components/deals/DealControls";
 import { dealFormOptions } from "../form-data";
+import { BinButton } from "@/components/BinButton";
+import { binDeal } from "@/app/admin/deal-actions";
 
 export const metadata: Metadata = { title: "Deal" };
 
@@ -63,7 +65,10 @@ export default async function DealPage({ params, searchParams }: { params: Promi
             )}
           </p>
         </div>
-        {sp.saved === "1" && <p className="text-xs font-bold text-[var(--brand)]">Deal created.</p>}
+        <div className="flex flex-col items-end gap-2">
+          {sp.saved === "1" && <p className="text-xs font-bold text-[var(--brand)]">Deal created.</p>}
+          <BinButton name={deal.title} action={binDeal.bind(null, deal.id)} redirectTo="/admin/deals" extra="Its staff shares go with it. Totals on the Deals page leave it out." />
+        </div>
       </header>
 
       <div className="grid gap-6 xl:grid-cols-[1fr_360px]">

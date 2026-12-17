@@ -44,7 +44,7 @@ export const PAGE_PERMISSIONS: PagePermission[] = [
   { key: "insights", label: "Hot & cold listings", group: "Leads", paths: ["/admin/insights"] },
   { key: "deals", label: "Deals", group: "Leads", paths: ["/admin/deals"] },
   { key: "partners", label: "Partners", group: "Leads", paths: ["/admin/partners"] },
-  { key: "trash", label: "Leads trash", group: "Leads", paths: ["/admin/clients/trash"] },
+  { key: "trash", label: "Bin (view only)", group: "Leads", paths: ["/admin/trash", "/admin/clients/trash"] },
   { key: "submissions", label: "Submissions", group: "Listings", paths: ["/admin/submissions"] },
   { key: "site_audits", label: "Site audits", group: "Listings", paths: ["/admin/verifications"] },
   { key: "listings", label: "Listings", group: "Listings", paths: ["/admin/listings", "/admin/properties"] },

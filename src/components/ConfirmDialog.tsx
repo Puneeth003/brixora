@@ -17,24 +17,49 @@ export type ConfirmOptions = {
   cancelLabel?: string;
   /** Red confirm button, for deleting or disconnecting. */
   danger?: boolean;
+  /** Words the person must type before the confirm button works (e.g. "move to bin"). */
+  typeToConfirm?: string;
 };
+
+/** The pop-up for moving something to the bin: 30 days, admins restore, typed "move to bin". */
+export function binOptions(name: string, extra?: React.ReactNode): ConfirmOptions {
+  return {
+    title: `Move “${name}” to the bin?`,
+    message: (
+      <>
+        <p>It stays in the bin for 30 days, then it is deleted for good. An admin can restore it before then.</p>
+        {extra && <div className="mt-2">{extra}</div>}
+      </>
+    ),
+    confirmLabel: "Move to bin",
+    danger: true,
+    typeToConfirm: "move to bin",
+  };
+}
 
 export function ConfirmDialog({ open, onResult, ...o }: ConfirmOptions & { open: boolean; onResult: (ok: boolean) => void }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const [typed, setTyped] = useState("");
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
     if (open && !d.open) d.showModal();
     else if (!open && d.open) d.close();
   }, [open]);
+  const norm = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
+  const locked = Boolean(o.typeToConfirm) && norm(typed) !== norm(o.typeToConfirm ?? "");
+  const finish = (ok: boolean) => {
+    setTyped("");
+    onResult(ok);
+  };
 
   return (
     <dialog
       ref={ref}
-      onClose={() => open && onResult(false)}
+      onClose={() => open && finish(false)}
       onClick={(e) => {
         // The backdrop is the dialog element itself; the panel stops the click.
-        if (e.target === e.currentTarget) onResult(false);
+        if (e.target === e.currentTarget) finish(false);
       }}
       aria-labelledby="confirm-title"
       className="m-auto w-[min(26rem,calc(100vw-2rem))] rounded-2xl bg-transparent p-0 backdrop:bg-black/40 backdrop:backdrop-blur-[2px]"
@@ -56,14 +81,38 @@ export function ConfirmDialog({ open, onResult, ...o }: ConfirmOptions & { open:
             {o.message && <div className="mt-1.5 text-sm text-zinc-600">{o.message}</div>}
           </div>
         </div>
+        {o.typeToConfirm && (
+          <form
+            className="mt-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!locked) finish(true);
+            }}
+          >
+            <label htmlFor="confirm-typed" className="block text-xs font-bold text-zinc-600">
+              Type <span className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-zinc-900">{o.typeToConfirm}</span> to confirm
+            </label>
+            <input
+              id="confirm-typed"
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+              autoComplete="off"
+              spellCheck={false}
+              className="input mt-1.5"
+              placeholder={o.typeToConfirm}
+              autoFocus
+            />
+          </form>
+        )}
         <div className="mt-6 flex justify-end gap-2">
-          <button type="button" autoFocus onClick={() => onResult(false)} className="btn-secondary px-4 py-2 text-sm">
+          <button type="button" autoFocus={!o.typeToConfirm} onClick={() => finish(false)} className="btn-secondary px-4 py-2 text-sm">
             {o.cancelLabel ?? "Cancel"}
           </button>
           <button
             type="button"
-            onClick={() => onResult(true)}
-            className={`btn-primary px-4 py-2 text-sm ${o.danger ? "!bg-red-600 hover:!bg-red-700" : ""}`}
+            disabled={locked}
+            onClick={() => finish(true)}
+            className={`btn-primary px-4 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-40 ${o.danger ? "!bg-red-600 hover:!bg-red-700" : ""}`}
           >
             {o.confirmLabel ?? "Confirm"}
           </button>

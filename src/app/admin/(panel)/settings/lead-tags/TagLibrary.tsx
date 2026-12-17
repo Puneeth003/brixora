@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { createLeadTag, deleteLeadTag, moveLeadTag, setLeadTagActive, updateLeadTag } from "@/app/admin/lead-flag-actions";
-import { useConfirm } from "@/components/ConfirmDialog";
+import { binOptions, useConfirm } from "@/components/ConfirmDialog";
 import { DEFAULT_TAG_COLOR, isHexColor, TAG_COLORS, TAG_LABEL_MAX, tagStyle, type TagOption } from "@/lib/lead-tags-shared";
 
 type Row = TagOption & { used: number };
@@ -101,14 +101,10 @@ export function TagLibrary({ tags }: { tags: Row[] }) {
                 onSave={(label, color) => run(() => updateLeadTag(t.id, { label, color }), () => setEditing(null))}
                 onMove={null}
                 onToggle={() => run(() => setLeadTagActive(t.id, true))}
-                onDelete={
-                  t.used
-                    ? null
-                    : async () => {
-                        if (!(await confirm({ title: `Delete “${t.label}”?`, message: "No lead uses this tag. It will be removed for good.", confirmLabel: "Delete", danger: true }))) return;
-                        run(() => deleteLeadTag(t.id));
-                      }
-                }
+                onDelete={async () => {
+                  if (!(await confirm(binOptions(t.label, t.used ? `It comes off the ${t.used} lead${t.used === 1 ? "" : "s"} that have it; restoring puts it back on them.` : undefined)))) return;
+                  run(() => deleteLeadTag(t.id));
+                }}
               />
             ))}
           </ul>
@@ -248,7 +244,7 @@ function TagRow({
         </button>
         {onDelete && (
           <button type="button" onClick={onDelete} className="rounded-lg px-2.5 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50">
-            Delete
+            Move to bin
           </button>
         )}
       </span>

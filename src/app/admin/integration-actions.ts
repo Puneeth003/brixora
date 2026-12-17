@@ -1,5 +1,7 @@
 "use server";
 
+import { copyToBin } from "@/lib/bin";
+
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdmin } from "@/lib/auth";
@@ -128,10 +130,17 @@ export async function deleteLeadSource(id: number): Promise<ActionState> {
     used.rules && `${used.rules} assignment rule${used.rules === 1 ? "" : "s"}`,
   ].filter(Boolean);
   if (where.length) return { ok: false, error: `“${row.label}” is used by ${where.join(", ")}. Turn it off instead, so it stays on those leads.` };
-  await db.run("DELETE FROM lead_sources WHERE id = ? AND is_system = 0", [id]);
-  await audit(admin.userId, "lead_source_deleted", { source: row.source_key, label: row.label });
+  await copyToBin({
+    kind: "lead_source",
+    entityId: String(id),
+    label: row.label,
+    detail: row.source_key,
+    actorId: admin.userId,
+    tables: [{ table: "lead_sources", where: "id = ? AND is_system = 0", values: [id] }],
+  });
+  await audit(admin.userId, "lead_source_binned", { source: row.source_key, label: row.label });
   revalidateSources();
-  return { ok: true, message: `Deleted “${row.label}”.` };
+  return { ok: true, message: `“${row.label}” moved to the bin.` };
 }
 
 // ---------------------------------------------------------------------------

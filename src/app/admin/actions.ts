@@ -1,13 +1,14 @@
 "use server";
 
+import { recordInBin } from "@/lib/bin";
+
 import { revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { endSession, requireAdmin } from "@/lib/auth";
-import { configValue, db, uuid } from "@/lib/db";
+import { configValue, db, transaction, uuid } from "@/lib/db";
 import { adminPropertySchema, firstError } from "@/lib/validation";
 import { ImageError, processAndStore, removeStoredImage } from "@/lib/images";
-import { removeFile } from "@/lib/storage";
 import { brokeragePhone, notify, retryMessage } from "@/lib/whatsapp";
 import { displayPhone } from "@/lib/format";
 import { diffFields, logActivity } from "@/lib/activity";
@@ -305,48 +306,38 @@ export async function reopenReview(id: string) {
 }
 
 /**
- * Deletes a listing and everything attached to it (photos, documents, change requests,
- * site visits, shortlists). Enquiries and CRM clients are kept, without the listing link.
- * The form must repeat the reference number as confirmation.
+ * Moves a listing to the bin (admins). Live and sold listings must come off the website
+ * first. It is archived and hidden from every list; an admin can restore it from the Bin
+ * within 30 days, after which it and its photos, documents, change requests and site
+ * audits are deleted for good (enquiries and leads keep their records).
  */
-export async function deletePropertyPermanently(id: string, formData: FormData) {
+export async function binProperty(id: string): Promise<ActionState> {
   const admin = await requireAdmin();
   const p = await getProperty(id);
-  if (!p) redirect("/admin/listings");
-  if (String(formData.get("confirm") ?? "").trim().toUpperCase() !== p.reference_no.toUpperCase()) {
-    redirect(`/admin/properties/${id}?error=${encodeURIComponent("Type the reference number exactly to delete.")}`);
-  }
-  // Live and sold listings keep their history: take them off the website instead.
-  if (["approved", "sold_pending", "sold"].includes(p.status)) {
-    redirect(`/admin/properties/${id}?error=${encodeURIComponent("Live and sold listings can't be deleted. Remove it from the website first.")}`);
-  }
-
-  const [images, visitPhotos, documents] = await Promise.all([
-    db.all<{ storage_path: string; watermarked_path: string }>("SELECT storage_path, watermarked_path FROM property_images WHERE property_id = ?", [id]),
-    db.all<{ storage_path: string }>(
-      "SELECT ph.storage_path FROM site_verification_photos ph JOIN site_verifications v ON v.id = ph.verification_id WHERE v.property_id = ?",
+  if (!p || p.deleted_at) return { ok: false, error: "That listing is no longer here." };
+  if (["approved", "sold_pending", "sold"].includes(p.status)) return { ok: false, error: "Live and sold listings can't go to the bin. Remove it from the website first." };
+  const done = await transaction(async (tx) => {
+    const n = await tx.update(
+      "properties",
+      {
+        deleted_at: new Date(),
+        deleted_by: admin.userId,
+        ...(p.status === "archived" ? {} : { status: "archived", archived_from: p.status === "draft" || p.status === "rejected" ? null : p.status }),
+      },
+      "id = ? AND deleted_at IS NULL",
       [id],
-    ),
-    db.all<{ storage_path: string }>("SELECT storage_path FROM property_documents WHERE property_id = ?", [id]),
-  ]);
-  await db.run("DELETE FROM properties WHERE id = ?", [id]);
-  // Files last: the rows are gone even if a file is already missing.
-  await Promise.all([
-    ...images.filter((i) => !i.storage_path.startsWith("demo/")).map((i) => removeStoredImage(i.storage_path, i.watermarked_path)),
-    ...visitPhotos.map((ph) => removeFile("originals", ph.storage_path)),
-    ...documents.map((d) => removeFile("documents", d.storage_path)),
-  ]);
-  await logActivity({
-    entityType: "property",
-    entityId: id,
-    action: "deleted",
-    actorType: "admin",
-    actorId: admin.userId,
-    diff: { reference_no: p.reference_no, title: p.title, status: p.status },
+    );
+    if (!n) return false;
+    await recordInBin(tx, { kind: "listing", entityId: id, label: p.title, detail: p.reference_no, actorId: admin.userId });
+    return true;
   });
+  if (!done) return { ok: false, error: "That listing is already in the bin." };
+  await cancelOpenVisits(id);
+  await closePendingChanges(id, "Closed: the listing was moved to the bin.");
+  await logActivity({ entityType: "property", entityId: id, action: "binned", actorType: "admin", actorId: admin.userId, diff: { reference_no: p.reference_no, status: p.status } });
   invalidate(p.reference_no);
   revalidatePath("/admin", "layout");
-  redirect(`/admin/listings?removed=${encodeURIComponent(p.reference_no)}`);
+  return { ok: true, message: `${p.reference_no} moved to the bin.` };
 }
 
 /** True when an archived or expired listing may go back on the website. */

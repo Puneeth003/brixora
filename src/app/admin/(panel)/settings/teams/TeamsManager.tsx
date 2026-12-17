@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useId, useState, useTransition } from "react";
 import { Dropdown } from "@/components/Dropdown";
-import { useConfirm } from "@/components/ConfirmDialog";
+import { binOptions, useConfirm } from "@/components/ConfirmDialog";
 import { addTeamMember, deleteTeam, removeTeamMember, saveTeam, setTeamActive, setTeamMemberRole } from "@/app/admin/team-actions";
 import { DESKS, type Desk } from "@/lib/desks";
 import type { ActionState, TeamRole } from "@/lib/types";
@@ -129,12 +129,7 @@ function TeamCard({ team, staff }: { team: TeamView; staff: StaffPick[] }) {
   }
 
   async function onDelete() {
-    const ok = await confirm({
-      title: `Delete ${team.name}?`,
-      message: "Its members leave the team and any assignment rule pointing at it stops using it. Leads keep their agents.",
-      confirmLabel: "Delete team",
-      danger: true,
-    });
+    const ok = await confirm(binOptions(team.name, "Its members leave the team and any assignment rule pointing at it stops using it. Leads keep their agents. Restoring brings the members back."));
     if (ok) run(() => deleteTeam(team.id));
   }
 
@@ -180,7 +175,7 @@ function TeamCard({ team, staff }: { team: TeamView; staff: StaffPick[] }) {
               {team.isActive ? "Switch off" : "Switch on"}
             </button>
             <button type="button" className="btn-danger px-3 py-1.5 text-sm" onClick={onDelete}>
-              Delete
+              Move to bin
             </button>
           </div>
         </div>

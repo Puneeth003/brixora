@@ -41,6 +41,7 @@ type UserRow = {
   mfa_required: boolean | number;
   wa_opt_out: boolean | number;
   created_at: string;
+  deleted_at: string | null;
 };
 
 type Listing = { id: string; reference_no: string | null; title: string; status: PropertyStatus; created_at: string };
@@ -85,19 +86,30 @@ export default async function UserPage({ params, searchParams }: PageProps<"/adm
   const u = await db.one<UserRow>(
     `SELECT id, role, is_active, agent_type, desk, name, email, work_phone, company, rera_no, commission_pct, notes,
             phone, phone_verified_at, last_login_at, (password_hash IS NOT NULL) AS has_password,
-            totp_enabled, mfa_required, wa_opt_out, created_at
+            totp_enabled, mfa_required, wa_opt_out, created_at, deleted_at
        FROM users WHERE id = ?`,
     [id],
   );
   if (!u) notFound();
+  if (u.deleted_at) {
+    return (
+      <div className="card mx-auto mt-10 max-w-lg p-8 text-center">
+        <h1 className="text-xl font-extrabold tracking-tight">{u.name ?? u.email ?? "This account"} is in the bin</h1>
+        <p className="mt-2 text-sm text-[var(--s-muted)]">It is switched off and can&apos;t sign in. An admin can restore it from the Bin within 30 days.</p>
+        <Link href="/admin/trash?tab=users" className="btn-primary mt-5 inline-flex">
+          Open the Bin
+        </Link>
+      </div>
+    );
+  }
 
   const staff = u.role === "admin" || u.role === "agent";
   const isActive = Boolean(Number(u.is_active));
   const hasPassword = Boolean(Number(u.has_password));
   const isMe = u.id === me.userId;
-  // What "Delete permanently" would change (shown in its confirm). Only for deactivated staff.
+  // What deleting for good would change (shown in the Move to bin pop-up).
   const deleteImpact =
-    staff && !isActive && !isMe
+    staff && !isMe
       ? {
           leads: await db.count("SELECT COUNT(*) FROM clients WHERE assigned_to = ? AND deleted_at IS NULL", [u.id]),
           deals: await db.count("SELECT COUNT(*) FROM deals d WHERE d.agent_id = ? OR d.partner_id = ? OR EXISTS (SELECT 1 FROM deal_staff ds WHERE ds.deal_id = d.id AND ds.user_id = ?)", [u.id, u.id, u.id]),
@@ -311,12 +323,10 @@ export default async function UserPage({ params, searchParams }: PageProps<"/adm
                     <button className={isActive ? dangerBtn : softBtn}>{isActive ? "Deactivate (signs them out)" : "Reactivate"}</button>
                   </form>
                 )}
-                {/* Only once deactivated, so an active colleague can't be removed by one slip. */}
-                {!isMe && !isActive && deleteImpact && (
+                {!isMe && deleteImpact && (
                   <DeleteStaffButton userId={u.id} name={displayName} leads={deleteImpact.leads} deals={deleteImpact.deals} />
                 )}
               </div>
-              {!isMe && isActive && <p className="mt-2 text-xs text-[var(--s-muted)]">To delete this account permanently, deactivate it first.</p>}
               {u.email && (
                 <MfaSwitch userId={u.id} on={Boolean(Number(u.mfa_required))} enrolled={Boolean(Number(u.totp_enabled))} isMe={isMe} name={displayName} />
               )}

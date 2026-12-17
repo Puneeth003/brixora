@@ -188,15 +188,16 @@ export async function bulkTag(input: { ids: string[]; tagId: string; mode: "add"
   );
 }
 
-/** Move the chosen leads to Trash. Admins only. */
+/** Move the chosen leads to the bin: anyone, for the leads they can work (their scope). */
 export async function bulkTrash(input: { ids: string[] }): Promise<ActionState> {
-  const admin = await requireAdmin();
-  const leads = await scopedLeads(admin, input?.ids);
+  const staff = await requireStaff();
+  const leads = await scopedLeads(staff, input?.ids);
   if (!leads.length) return nothing;
   const moved = await moveToTrash(
     leads.map((c) => c.id),
-    admin.userId,
+    staff.userId,
+    "Moved to the bin.",
   );
-  revalidatePath("/admin/clients/trash");
-  return done(`Moved ${plural(moved.length, "lead")} to Trash. Restore them from Trash within 30 days.`);
+  revalidatePath("/admin/trash");
+  return done(`Moved ${plural(moved.length, "lead")} to the bin. An admin can restore them within 30 days.`);
 }

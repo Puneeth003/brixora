@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useActionState, useState, useTransition } from "react";
 import { addLeadSource, deleteLeadSource, moveLeadSource, renameLeadSource, setLeadSourceActive } from "@/app/admin/integration-actions";
-import { useConfirm } from "@/components/ConfirmDialog";
+import { binOptions, useConfirm } from "@/components/ConfirmDialog";
 import type { ActionState } from "@/lib/types";
 import { Status, Switch } from "./bits";
 
@@ -72,12 +72,7 @@ function SourceItem({ s, first, last, onResult }: { s: SourceRow; first: boolean
   }
 
   async function remove() {
-    const ok = await confirm({
-      title: `Delete “${s.label}”?`,
-      message: "It disappears from the source list. Sources already on leads can't be deleted; turn those off instead.",
-      confirmLabel: "Delete",
-      danger: true,
-    });
+    const ok = await confirm(binOptions(s.label, "It disappears from the source list. Sources already on leads can't be removed; turn those off instead."));
     if (ok) run(() => deleteLeadSource(s.id));
   }
 
@@ -148,7 +143,7 @@ function SourceItem({ s, first, last, onResult }: { s: SourceRow; first: boolean
           </button>
           {!s.isSystem && (
             <button type="button" onClick={remove} disabled={pending || s.leads > 0} title={s.leads > 0 ? "On leads already: turn it off instead" : undefined} className="btn-ghost px-2.5 py-1.5 text-xs text-[var(--s-late)] disabled:text-[var(--s-muted)]">
-              Delete
+              Move to bin
             </button>
           )}
           <Switch on={s.isActive} label={`${s.label} shown in the source list`} disabled={pending || s.key === "other"} onToggle={() => run(() => setLeadSourceActive(s.id, !s.isActive))} />

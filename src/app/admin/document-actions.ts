@@ -1,12 +1,13 @@
 "use server";
 
+import { copyToBin } from "@/lib/bin";
+
 import { revalidatePath } from "next/cache";
 import { requireAdmin, requireStaff } from "@/lib/auth";
 import { db, uuid } from "@/lib/db";
 import { logActivity } from "@/lib/activity";
 import { canSeePropertyFiles } from "@/lib/staff-access";
 import { DocumentError, storeDocument } from "@/lib/documents";
-import { removeFile } from "@/lib/storage";
 import { DOCUMENT_LIMITS, DOCUMENT_TYPES } from "@/lib/constants";
 
 // Ownership documents, reviewed by admins and the auditor assigned to the property.
@@ -92,8 +93,17 @@ export async function deleteDocument(documentId: string) {
     [documentId],
   );
   if (!doc) return;
-  await db.run("DELETE FROM property_documents WHERE id = ?", [doc.id]);
-  await removeFile("documents", doc.storage_path);
-  await logActivity({ entityType: "property", entityId: doc.property_id, action: "document_deleted", actorType: "admin", actorId: admin.userId, diff: { doc_type: doc.doc_type } });
+  // The file stays in storage while it is in the bin; it is removed when deleted for good.
+  const ref = (await db.one<{ reference_no: string }>("SELECT reference_no FROM properties WHERE id = ?", [doc.property_id]))?.reference_no ?? null;
+  await copyToBin({
+    kind: "document",
+    entityId: doc.id,
+    label: DOCUMENT_TYPES.find((t) => t.value === doc.doc_type)?.label ?? "Document",
+    detail: ref,
+    actorId: admin.userId,
+    tables: [{ table: "property_documents", where: "id = ?", values: [doc.id] }],
+    files: [{ bucket: "documents", path: doc.storage_path }],
+  });
+  await logActivity({ entityType: "property", entityId: doc.property_id, action: "document_binned", actorType: "admin", actorId: admin.userId, diff: { doc_type: doc.doc_type } });
   refresh(doc.property_id);
 }

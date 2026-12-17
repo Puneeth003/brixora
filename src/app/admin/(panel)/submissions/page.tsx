@@ -40,7 +40,7 @@ export default async function SubmissionsPage({ searchParams }: PageProps<"/admi
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 60) : "";
   const sort = sortKey(sp.sort);
 
-  const search: string[] = [onDesk.sql];
+  const search: string[] = [onDesk.sql, "p.deleted_at IS NULL"];
   const values: unknown[] = [...onDesk.values];
   if (q) {
     const like = `%${likeEscape(q)}%`;

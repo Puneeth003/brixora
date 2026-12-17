@@ -9,7 +9,7 @@ import type { Client, ClientStatus, ClientType, DealStatus, FeeStatus, ListingTy
 // phone numbers and addresses never leave this module, and neither does a lead's full
 // phone number (only the last four digits, so partners can tell their leads apart).
 
-export const PARTNER_WHERE = "u.role = 'agent' AND u.agent_type = 'broker'";
+export const PARTNER_WHERE = "u.role = 'agent' AND u.agent_type = 'broker' AND u.deleted_at IS NULL";
 
 /** SQL for a deal's partner commission in rupees (deals alias), matching PartnerDealRow.partner_amount. */
 export const partnerAmountSql = (alias = "d") => `ROUND(${alias}.fee_amount * COALESCE(${alias}.partner_share_pct, 0) / 100)`;

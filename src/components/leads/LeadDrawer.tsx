@@ -136,7 +136,7 @@ export async function LeadDrawer({ staff, id, tab, now }: { staff: Staff; id: st
         </p>
       </div>
       <HighlightStar id={c.id} on={Boolean(c.is_highlighted)} variant="header" />
-      {staff.role === "admin" && <TrashButton id={c.id} name={c.name} variant="header" />}
+      <TrashButton id={c.id} name={c.name} variant="header" />
     </>
   );
 

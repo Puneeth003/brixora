@@ -4,6 +4,7 @@ import { safeEqual } from "@/lib/crypto";
 import { env } from "@/lib/env";
 import { removeStoredImage } from "@/lib/images";
 import { removeFile } from "@/lib/storage";
+import { purgeExpired } from "@/lib/bin";
 import { connection } from "next/server";
 
 // Daily housekeeping, called by a Hostinger cron job (or any external scheduler):
@@ -69,8 +70,11 @@ export async function GET(request: Request) {
     await Promise.all(imgs.map((i) => removeStoredImage(i.storage_path, i.watermarked_path)));
   }
 
+  // Bin: anything moved to the bin more than 30 days ago is deleted for good.
+  const binPurged = await purgeExpired();
+
   await db.run("INSERT INTO app_config (name, value) VALUES ('cron_last_run', ?) ON DUPLICATE KEY UPDATE value = VALUES(value)", [new Date().toISOString()]);
 
   if (expired) revalidateTag("listings", "max");
-  return Response.json({ ok: true, expired, draftsRemoved: drafts.length, staleRequestsRemoved: stale.length });
+  return Response.json({ ok: true, expired, draftsRemoved: drafts.length, staleRequestsRemoved: stale.length, binPurged });
 }

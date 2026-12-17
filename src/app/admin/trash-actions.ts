@@ -1,7 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireAdmin } from "@/lib/auth";
+import { requireAdmin, requireStaff } from "@/lib/auth";
+import { loadClientFor } from "@/lib/crm";
 import { db } from "@/lib/db";
 import { assignLead } from "@/lib/assign";
 import { cleanIds, deleteForever, moveToTrash, restoreFromTrash } from "@/lib/lead-trash";
@@ -16,17 +17,18 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 function refresh() {
   revalidatePath("/admin/clients");
   revalidatePath("/admin/clients/trash");
+  revalidatePath("/admin/trash");
 }
 
-/** "Move to Trash" on a lead's page. */
+/** "Move to bin" on a lead: anyone who can work the lead (admins any; agents their own). */
 export async function trashClient(clientId: string): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const staff = await requireStaff();
   const ids = cleanIds([clientId]);
-  if (!ids.length) return { ok: false, error: "That lead could not be found." };
-  const moved = await moveToTrash(ids, admin.userId);
+  if (!ids.length || !(await loadClientFor(staff, ids[0]))) return { ok: false, error: "That lead could not be found." };
+  const moved = await moveToTrash(ids, staff.userId, "Moved to the bin.");
   refresh();
-  if (!moved.length) return { ok: false, error: "This lead is already in Trash." };
-  return { ok: true, message: "Moved to Trash. You can restore it within 30 days." };
+  if (!moved.length) return { ok: false, error: "This lead is already in the bin." };
+  return { ok: true, message: "Moved to the bin. An admin can restore it within 30 days." };
 }
 
 /** Restore one or more leads from Trash. Leads whose agent has left go back through assignment. */

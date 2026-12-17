@@ -1,5 +1,7 @@
 "use server";
 
+import { copyToBin } from "@/lib/bin";
+
 import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/auth";
 import { db, transaction } from "@/lib/db";
@@ -83,11 +85,22 @@ export async function deleteTeam(teamId: number): Promise<ActionState> {
   if (!id) return { ok: false, error: "Unknown team." };
   const team = await db.one<{ name: string }>("SELECT name FROM teams WHERE id = ?", [id]);
   if (!team) return { ok: true, message: "Team deleted." };
-  // Members and rule targets go with it (ON DELETE CASCADE). Leads keep their agent.
-  await db.run("DELETE FROM teams WHERE id = ?", [id]);
-  await log(admin.userId, "team_deleted", { team: team.name });
+  // Members and rule targets go with it (ON DELETE CASCADE) and come back on restore. Leads keep their agent.
+  await copyToBin({
+    kind: "team",
+    entityId: String(id),
+    label: team.name,
+    detail: null,
+    actorId: admin.userId,
+    tables: [
+      { table: "teams", where: "id = ?", values: [id] },
+      { table: "team_members", where: "team_id = ?", values: [id] },
+      { table: "assignment_rule_targets", where: "team_id = ?", values: [id] },
+    ],
+  });
+  await log(admin.userId, "team_binned", { team: team.name });
   refresh();
-  return { ok: true, message: `Deleted ${team.name}.` };
+  return { ok: true, message: `${team.name} moved to the bin.` };
 }
 
 export async function addTeamMember(_prev: ActionState, fd: FormData): Promise<ActionState> {
@@ -271,10 +284,20 @@ export async function deleteRule(ruleId: number): Promise<ActionState> {
   if (!id) return { ok: false, error: "Unknown rule." };
   const rule = await db.one<{ name: string }>("SELECT name FROM assignment_rules WHERE id = ?", [id]);
   if (!rule) return { ok: true, message: "Rule deleted." };
-  await db.run("DELETE FROM assignment_rules WHERE id = ?", [id]);
-  await log(admin.userId, "assignment_rule_deleted", { rule: rule.name });
+  await copyToBin({
+    kind: "rule",
+    entityId: String(id),
+    label: rule.name,
+    detail: null,
+    actorId: admin.userId,
+    tables: [
+      { table: "assignment_rules", where: "id = ?", values: [id] },
+      { table: "assignment_rule_targets", where: "rule_id = ?", values: [id] },
+    ],
+  });
+  await log(admin.userId, "assignment_rule_binned", { rule: rule.name });
   refresh();
-  return { ok: true, message: `Deleted ${rule.name}.` };
+  return { ok: true, message: `${rule.name} moved to the bin.` };
 }
 
 /** Moves a rule one place up (runs earlier) or down. Renumbers priorities 10, 20, 30… */

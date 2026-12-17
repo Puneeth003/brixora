@@ -1,5 +1,7 @@
 "use server";
 
+import { copyToBin } from "@/lib/bin";
+
 import { revalidatePath } from "next/cache";
 import { requireStaff } from "@/lib/auth";
 import { db, uuid } from "@/lib/db";
@@ -60,11 +62,19 @@ export async function deleteLeadFile(fileId: string): Promise<ActionState> {
   );
   if (!f || !(await loadClientFor(staff, f.client_id))) return { ok: false, error: "File not found." };
   if (staff.role !== "admin" && f.uploaded_by !== staff.userId) return { ok: false, error: "Only the person who uploaded it or an admin can delete this file." };
-  const res = await db.run("DELETE FROM client_files WHERE id = ?", [f.id]);
-  if (res.affectedRows) {
-    await removeFile("lead-files", f.storage_path);
-    await logClientActivity({ clientId: f.client_id, type: "file", body: `Deleted ${f.original_name}`, actorId: staff.userId });
+  // The file stays in storage while it is in the bin; it is removed when deleted for good.
+  const binned = await copyToBin({
+    kind: "lead_file",
+    entityId: f.id,
+    label: f.original_name,
+    detail: (await db.one<{ name: string }>("SELECT name FROM clients WHERE id = ?", [f.client_id]))?.name ?? null,
+    actorId: staff.userId,
+    tables: [{ table: "client_files", where: "id = ?", values: [f.id] }],
+    files: [{ bucket: "lead-files", path: f.storage_path }],
+  });
+  if (binned) {
+    await logClientActivity({ clientId: f.client_id, type: "file", body: `Moved ${f.original_name} to the bin`, actorId: staff.userId });
   }
   revalidatePath(`/admin/clients/${f.client_id}`);
-  return { ok: true, message: "File deleted." };
+  return { ok: true, message: "File moved to the bin." };
 }

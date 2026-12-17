@@ -7,6 +7,7 @@ import { db, transaction, uuid, type Db } from "@/lib/db";
 import { changeClientStage, logClientActivity } from "@/lib/crm";
 import { logActivity } from "@/lib/activity";
 import { feeStatusSql, isUuid } from "@/lib/deals";
+import { copyToBin } from "@/lib/bin";
 import { isDesk } from "@/lib/desks";
 import { formatNumber } from "@/lib/format";
 import { notify } from "@/lib/whatsapp";
@@ -534,4 +535,28 @@ export async function setStaffPaid(_prev: ActionState, formData: FormData): Prom
   if (!res.affectedRows) return { ok: false, error: "Only a closed deal's staff can be marked paid, and it may have just changed. Reload and try again." };
   revalidateDeal(id);
   return { ok: true, message: paid ? "Marked paid." : "Marked not paid." };
+}
+
+/** Moves a deal (with its staff shares) to the bin. Admins only, like every deal action. */
+export async function binDeal(id: string): Promise<ActionState> {
+  const admin = await requireAdmin();
+  if (!isUuid(id)) return { ok: false, error: "Deal not found." };
+  const deal = await db.one<Pick<Deal, "id" | "title" | "client_id" | "property_id">>("SELECT id, title, client_id, property_id FROM deals WHERE id = ?", [id]);
+  if (!deal) return { ok: false, error: "Deal not found." };
+  const client = deal.client_id ? await db.one<{ name: string }>("SELECT name FROM clients WHERE id = ?", [deal.client_id]) : null;
+  const binned = await copyToBin({
+    kind: "deal",
+    entityId: deal.id,
+    label: deal.title,
+    detail: client?.name ?? null,
+    actorId: admin.userId,
+    tables: [
+      { table: "deals", where: "id = ?", values: [deal.id] },
+      { table: "deal_staff", where: "deal_id = ?", values: [deal.id] },
+    ],
+  });
+  if (!binned) return { ok: false, error: "Deal not found." };
+  if (deal.client_id) await logClientActivity({ clientId: deal.client_id, type: "deal", body: `Deal moved to the bin: ${deal.title}`, propertyId: deal.property_id, actorId: admin.userId });
+  revalidateDeal(undefined, deal.client_id);
+  return { ok: true, message: "Deal moved to the bin." };
 }

@@ -28,6 +28,8 @@ const JSON_COLUMNS = new Set([
   // CRM pipelines (migration 014).
   "custom_json",
   "options_json",
+  // The bin (migration 017).
+  "storage_json",
 ]);
 
 function typeCast(field: TypeCastField, next: () => unknown) {
@@ -134,6 +136,7 @@ export type Db = {
 export type Table =
   | "app_config"
   | "deal_staff"
+  | "bin_items"
   | "users"
   | "sessions"
   | "otp_codes"

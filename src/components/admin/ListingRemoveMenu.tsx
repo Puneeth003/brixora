@@ -1,37 +1,23 @@
-import { deletePropertyPermanently, removeFromWebsite, restoreProperty } from "@/app/admin/actions";
+import { binProperty, removeFromWebsite, restoreProperty } from "@/app/admin/actions";
+import { BinButton } from "@/components/BinButton";
 import type { PropertyStatus } from "@/lib/types";
 
-const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&");
-
-/** Delete form: the admin types the reference number to confirm. */
-export function DeleteListingForm({ id, refNo, compact = false }: { id: string; refNo: string; compact?: boolean }) {
+/** "Move to bin" for a listing that isn't live or sold (typed "move to bin" pop-up). */
+export function DeleteListingForm({ id, refNo, redirectTo }: { id: string; refNo: string; compact?: boolean; redirectTo?: string }) {
   return (
-    <form action={deletePropertyPermanently.bind(null, id)} className="space-y-2">
-      <p className={`text-[var(--s-text-2)] ${compact ? "text-xs" : "text-sm"}`}>
-        Deletes the listing, its photos, change requests and site audits for good. Enquiries and clients stay in the CRM.
-      </p>
-      <label className="block">
-        <span className="mb-1 block text-xs font-bold text-[var(--s-muted)]">
-          Type <span className="font-mono text-[var(--s-text)]">{refNo}</span> to confirm
-        </span>
-        <input
-          name="confirm"
-          required
-          autoComplete="off"
-          pattern={escapeRegex(refNo)}
-          title={`Type ${refNo}`}
-          placeholder={refNo}
-          className="input font-mono text-sm"
-        />
-      </label>
-      <button className="btn-danger w-full text-sm">Delete permanently</button>
-    </form>
+    <BinButton
+      name={refNo}
+      action={binProperty.bind(null, id)}
+      redirectTo={redirectTo}
+      extra="It comes off every list. If it is deleted for good, its photos, documents, change requests and site audits go too; enquiries and leads stay in the CRM."
+      className="btn-danger w-full text-sm"
+    />
   );
 }
 
 /**
  * "⋯" button on a listing row. Opens a small centred panel (native popover, so the
- * scrolling table can't clip it): take it off the website, restore it, or delete it.
+ * scrolling table can't clip it): take it off the website, restore it, or move it to the bin.
  */
 export function ListingRemoveMenu({
   id,
@@ -114,14 +100,9 @@ export function ListingRemoveMenu({
             </p>
           )}
           {canDelete && (
-          <details className="rounded-2xl">
-            <summary className="cursor-pointer list-none rounded-2xl px-3 py-3 text-sm font-bold text-[var(--s-late)] hover:bg-red-50 [&::-webkit-details-marker]:hidden">
-              Delete permanently…
-            </summary>
             <div className="px-3 pt-1 pb-2">
-              <DeleteListingForm id={id} refNo={refNo} compact />
+              <DeleteListingForm id={id} refNo={refNo} />
             </div>
-          </details>
           )}
         </div>
       </div>

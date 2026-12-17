@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useRef, useState, useTransition } from "react";
 import { Dropdown } from "@/components/Dropdown";
 import { DatePicker } from "@/components/DatePicker";
-import { useConfirm } from "@/components/ConfirmDialog";
+import { binOptions, useConfirm } from "@/components/ConfirmDialog";
 import { formatDateTime } from "@/lib/format";
 import { addReminder, deleteReminder, setReminderDone, snoozeReminder, updateReminder, type SnoozeOption } from "@/app/admin/reminder-actions";
 import type { ActionState } from "@/lib/types";
@@ -310,12 +310,12 @@ export function ReminderItem({
             type="button"
             disabled={pending}
             onClick={async () => {
-              const ok = await confirm({ title: "Delete this reminder?", message: r.message, confirmLabel: "Delete", danger: true });
+              const ok = await confirm(binOptions("this reminder", r.message));
               if (ok) run(() => deleteReminder(r.id));
             }}
             className="text-xs font-bold text-[var(--s-late)] hover:underline"
           >
-            Delete
+            Move to bin
           </button>
         )}
       </div>

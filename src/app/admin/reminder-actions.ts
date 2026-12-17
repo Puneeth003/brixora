@@ -1,5 +1,7 @@
 "use server";
 
+import { copyToBin } from "@/lib/bin";
+
 import { revalidatePath } from "next/cache";
 import { requireStaff, type Staff } from "@/lib/auth";
 import { db, uuid } from "@/lib/db";
@@ -180,10 +182,17 @@ export async function deleteReminder(reminderId: string): Promise<ActionState> {
   if (!found) return { ok: false, error: "Reminder not found." };
   const { r, client } = found;
   if (!canManage(staff, r)) return { ok: false, error: "Only the person who set it, the person it's for, or an admin can delete this reminder." };
-  const res = await db.run("DELETE FROM lead_reminders WHERE id = ?", [r.id]);
-  if (res.affectedRows) {
-    await logClientActivity({ clientId: client.id, type: "reminder", body: `Reminder deleted\n${short(r.message)}`, actorId: staff.userId });
+  const binned = await copyToBin({
+    kind: "reminder",
+    entityId: r.id,
+    label: short(r.message) || "Reminder",
+    detail: client.name,
+    actorId: staff.userId,
+    tables: [{ table: "lead_reminders", where: "id = ?", values: [r.id] }],
+  });
+  if (binned) {
+    await logClientActivity({ clientId: client.id, type: "reminder", body: `Reminder moved to the bin\n${short(r.message)}`, actorId: staff.userId });
   }
   refresh(client.id);
-  return { ok: true, message: "Reminder deleted." };
+  return { ok: true, message: "Reminder moved to the bin." };
 }

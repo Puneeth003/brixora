@@ -1,16 +1,15 @@
 import "server-only";
-import { db } from "./db";
+import { db, uuid } from "./db";
 import { logActivity } from "./activity";
 import { logClientActivity } from "./crm";
 import { wonBodySql } from "./lead-stages";
 import { removeFile } from "./storage";
 
-// Trash (feature: bulk actions, import / export, trash). Leads are soft-deleted
+// Leads in the bin (feature: bin, src/lib/bin.ts). Leads are soft-deleted
 // (clients.deleted_at / deleted_by) and left out of every list by clientScope /
-// NOT_DELETED in crm.ts. Admins restore them or delete them for good from
-// /admin/clients/trash ("Empty trash" / "Delete forever"). Nothing is purged
-// automatically: the daily cron is outside the Leads area and was left unchanged.
-// purgeTrash() (older than TRASH_DAYS) is ready if that is ever wanted.
+// NOT_DELETED in crm.ts; each one also has a bin_items row so it shows in the Bin.
+// Admins restore them or delete them for good from /admin/trash; after 30 days the
+// daily clean-up (purgeExpired in bin.ts) deletes them for good.
 
 export const TRASH_DAYS = 30;
 
@@ -28,12 +27,13 @@ export function cleanIds(ids: unknown, max = 500): string[] {
  */
 export async function moveToTrash(ids: string[], actorId: string, why = "Moved to Trash."): Promise<string[]> {
   if (!ids.length) return [];
-  const live = await db.all<{ id: string }>("SELECT id FROM clients WHERE id IN (?) AND deleted_at IS NULL", [ids]);
+  const live = await db.all<{ id: string; name: string; phone: string | null }>("SELECT id, name, phone FROM clients WHERE id IN (?) AND deleted_at IS NULL", [ids]);
   const moved: string[] = [];
-  for (const { id } of live) {
+  for (const { id, name, phone } of live) {
     const res = await db.run("UPDATE clients SET deleted_at = UTC_TIMESTAMP(3), deleted_by = ? WHERE id = ? AND deleted_at IS NULL", [actorId, id]);
     if (!res.affectedRows) continue;
     moved.push(id);
+    await db.insert("bin_items", { id: uuid(), kind: "lead", entity_id: id, label: (name || "Lead").slice(0, 200), detail: phone ? `+${phone}` : null, deleted_by: actorId });
     await logClientActivity({ clientId: id, type: "trash", body: why, actorId });
   }
   return moved;
@@ -47,6 +47,7 @@ export async function restoreFromTrash(ids: string[], actorId: string): Promise<
   for (const { id } of trashed) {
     const res = await db.run("UPDATE clients SET deleted_at = NULL, deleted_by = NULL WHERE id = ? AND deleted_at IS NOT NULL", [id]);
     if (!res.affectedRows) continue;
+    await db.run("DELETE FROM bin_items WHERE kind = 'lead' AND entity_id = ?", [id]);
     restored.push(id);
     await logClientActivity({ clientId: id, type: "restore", body: "Restored from Trash.", actorId });
   }
@@ -73,6 +74,7 @@ export async function deleteForever(ids: string[], actor: { id: string | null; t
   ]);
   // Tags, reminders and file rows go with the lead (ON DELETE CASCADE).
   const res = await db.run("DELETE FROM clients WHERE id IN (?) AND deleted_at IS NOT NULL", [doomed]);
+  await db.run("DELETE FROM bin_items WHERE kind = 'lead' AND entity_id IN (?)", [doomed]);
   await Promise.all(
     files.map((f) => removeFile("lead-files", f.storage_path).catch((err) => console.error("[trash] file remove failed", f.storage_path, err))),
   );

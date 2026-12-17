@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useId, useState, useTransition } from "react";
 import { Dropdown } from "@/components/Dropdown";
-import { useConfirm } from "@/components/ConfirmDialog";
+import { binOptions, useConfirm } from "@/components/ConfirmDialog";
 import { deleteRule, moveRule, saveRule, setRuleActive } from "@/app/admin/team-actions";
 import { DESKS, type Desk } from "@/lib/desks";
 import type { ActionState, AssignmentMatchType, AssignmentStrategy } from "@/lib/types";
@@ -121,7 +121,7 @@ function RuleRow({ rule, index, last, onEdit }: { rule: RuleView; index: number;
   }
 
   async function onDelete() {
-    const ok = await confirm({ title: `Delete the rule “${rule.name}”?`, message: "Leads it would have routed fall through to the next rule.", confirmLabel: "Delete rule", danger: true });
+    const ok = await confirm(binOptions(rule.name, "Leads it would have routed fall through to the next rule."));
     if (ok) run(() => deleteRule(rule.id));
   }
 
@@ -158,7 +158,7 @@ function RuleRow({ rule, index, last, onEdit }: { rule: RuleView; index: number;
                 Edit
               </button>
               <button type="button" className="btn-danger px-3 py-1.5 text-sm" onClick={onDelete}>
-                Delete
+                Move to bin
               </button>
             </div>
           </div>

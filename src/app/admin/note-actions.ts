@@ -1,5 +1,7 @@
 "use server";
 
+import { copyToBin } from "@/lib/bin";
+
 import { revalidatePath } from "next/cache";
 import { requireStaff } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -69,8 +71,15 @@ export async function deleteNote(noteId: string): Promise<ActionState> {
   if (!note || !(await loadClientFor(staff, note.client_id))) return { ok: false, error: "Note not found." };
   const own = note.actor_id === staff.userId;
   if (!own && staff.role !== "admin") return { ok: false, error: "You can only delete your own notes." };
-  const res = await db.run(`DELETE FROM client_activities WHERE id = ? AND type = 'note'${own ? " AND actor_id = ?" : ""}`, [note.id, ...(own ? [staff.userId] : [])]);
-  if (res.affectedRows) {
+  const binned = await copyToBin({
+    kind: "note",
+    entityId: note.id,
+    label: (note.body ?? "Note").replace(/\s+/g, " ").slice(0, 80) || "Note",
+    detail: await leadName(note.client_id),
+    actorId: staff.userId,
+    tables: [{ table: "client_activities", where: `id = ? AND type = 'note'${own ? " AND actor_id = ?" : ""}`, values: [note.id, ...(own ? [staff.userId] : [])] }],
+  });
+  if (binned) {
     // The timeline row is gone; keep an audit trail of who removed what.
     await logActivity({
       entityType: "client",
@@ -82,5 +91,9 @@ export async function deleteNote(noteId: string): Promise<ActionState> {
     });
   }
   revalidatePath(`/admin/clients/${note.client_id}`);
-  return { ok: true, message: "Note deleted." };
+  return { ok: true, message: "Note moved to the bin." };
+}
+
+async function leadName(clientId: string) {
+  return (await db.one<{ name: string }>("SELECT name FROM clients WHERE id = ?", [clientId]))?.name ?? null;
 }

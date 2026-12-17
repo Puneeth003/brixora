@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { useConfirm } from "@/components/ConfirmDialog";
+import { binOptions, useConfirm } from "@/components/ConfirmDialog";
 import { compressImage } from "@/lib/compress";
 import { deleteLeadFile, uploadLeadFile } from "@/app/admin/file-actions";
 
@@ -99,10 +99,10 @@ export function DeleteFileButton({ id, name }: { id: string; name: string }) {
       <button
         type="button"
         disabled={pending}
-        aria-label={`Delete ${name}`}
-        title={error ?? "Delete"}
+        aria-label={`Move ${name} to the bin`}
+        title={error ?? "Move to bin"}
         onClick={async () => {
-          if (!(await confirm({ title: "Delete this file?", message: name, confirmLabel: "Delete", danger: true }))) return;
+          if (!(await confirm(binOptions(name)))) return;
           start(async () => {
             const res = await deleteLeadFile(id);
             setError(res && !res.ok ? (res.error ?? "Couldn't delete.") : null);

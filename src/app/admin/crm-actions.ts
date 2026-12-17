@@ -1,5 +1,7 @@
 "use server";
 
+import { recordInBin } from "@/lib/bin";
+
 import { NEEDS_DEAL_ERROR, needsWonDeal } from "@/lib/won-gate";
 import { createInviteToken } from "@/lib/staff-invite";
 import { revalidatePath } from "next/cache";
@@ -482,7 +484,8 @@ export async function sendAgentWelcome(_prev: InviteState, formData: FormData): 
 export async function setStaffActive(id: string, active: boolean) {
   const admin = await requireFullAdmin();
   if (!isUuid(id) || id === admin.userId) return;
-  const changed = await db.update("users", { is_active: active }, "id = ? AND role IN ('admin', 'agent')", [id]);
+  // An account in the bin is restored from the Bin, not switched back on here.
+  const changed = await db.update("users", { is_active: active }, "id = ? AND role IN ('admin', 'agent') AND deleted_at IS NULL", [id]);
   if (!active) await db.run("DELETE FROM sessions WHERE user_id = ?", [id]);
   if (changed) {
     await logActivity({ entityType: "user", entityId: id, action: active ? "reactivated" : "deactivated", actorType: "admin", actorId: admin.userId });
@@ -491,30 +494,42 @@ export async function setStaffActive(id: string, active: boolean) {
 }
 
 /**
- * Deletes a staff account for good (admins only). Only a deactivated account, never your
- * own. Their sign-ins, invite links and team places go with it; leads they were assigned
- * become unassigned and deals / visits / history keep their records without the name
- * (the database sets those links to empty). Activity log entries stay.
+ * Moves a staff or partner account to the bin (admins only, never your own, never the last
+ * active admin). It is switched off and signed out at once; an admin can restore it from the
+ * Bin within 30 days, after which it is deleted for good (leads become unassigned, deals and
+ * history keep their records without the name).
  */
-export async function deleteStaffPermanently(id: string): Promise<{ ok: false; error: string } | void> {
+export async function binStaff(id: string): Promise<{ ok: false; error: string } | void> {
   const admin = await requireFullAdmin();
   if (!isUuid(id)) return { ok: false, error: "Unknown user." };
-  if (id === admin.userId) return { ok: false, error: "You can't delete your own account." };
-  const u = await db.one<{ name: string | null; email: string | null; role: string; is_active: boolean | number }>(
-    "SELECT name, email, role, is_active FROM users WHERE id = ? AND role IN ('admin', 'agent')",
+  if (id === admin.userId) return { ok: false, error: "You can't move your own account to the bin." };
+  const u = await db.one<{ name: string | null; email: string | null; role: string; agent_type: string | null; is_active: boolean | number }>(
+    "SELECT name, email, role, agent_type, is_active FROM users WHERE id = ? AND role IN ('admin', 'agent') AND deleted_at IS NULL",
     [id],
   );
-  if (!u) return { ok: false, error: "That staff account no longer exists." };
-  if (Number(u.is_active)) return { ok: false, error: "Deactivate the account first, then delete it." };
-  try {
-    await db.run("DELETE FROM users WHERE id = ? AND role IN ('admin', 'agent') AND is_active = 0", [id]);
-  } catch (e) {
-    console.error("[users] delete failed", e);
-    return { ok: false, error: "Couldn't delete this account because other records still depend on it. Keep it deactivated instead." };
+  if (!u) return { ok: false, error: "That account is no longer here." };
+  if (u.role === "admin" && Number(u.is_active)) {
+    const others = await db.count("SELECT COUNT(*) FROM users WHERE role = 'admin' AND is_active = 1 AND deleted_at IS NULL AND id <> ?", [id]);
+    if (!others) return { ok: false, error: "This is the only active admin. Make someone else an admin first." };
   }
-  await logActivity({ entityType: "user", entityId: id, action: "deleted", actorType: "admin", actorId: admin.userId, diff: { name: u.name, email: u.email, role: u.role } });
+  const done = await transaction(async (tx) => {
+    const n = await tx.update("users", { deleted_at: new Date(), deleted_by: admin.userId, is_active: false }, "id = ? AND deleted_at IS NULL", [id]);
+    if (!n) return false;
+    await tx.run("DELETE FROM sessions WHERE user_id = ?", [id]);
+    await recordInBin(tx, {
+      kind: "user",
+      entityId: id,
+      label: u.name ?? u.email ?? "User",
+      detail: [u.role === "admin" ? "Admin" : u.agent_type === "broker" ? "Partner" : "Agent", u.email].filter(Boolean).join(" · "),
+      payload: { was_active: Boolean(Number(u.is_active)) },
+      actorId: admin.userId,
+    });
+    return true;
+  });
+  if (!done) return { ok: false, error: "That account is already in the bin." };
+  await logActivity({ entityType: "user", entityId: id, action: "binned", actorType: "admin", actorId: admin.userId, diff: { name: u.name, email: u.email, role: u.role } });
   revalidatePath("/admin", "layout");
-  redirect("/admin/users");
+  redirect(u.agent_type === "broker" ? "/admin/partners" : "/admin/users");
 }
 
 /**

@@ -1,5 +1,7 @@
 "use server";
 
+import { copyToBin } from "@/lib/bin";
+
 import { revalidatePath } from "next/cache";
 import { requireAdmin, requireStaff } from "@/lib/auth";
 import { db, transaction, type Db } from "@/lib/db";
@@ -290,24 +292,27 @@ export async function reorderFields(ids: number[]): Promise<ActionState> {
   return done("Order saved.");
 }
 
-/** Deletes a field and removes its values from every lead (the field's key is [a-z0-9_], safe in a JSON path). */
+/**
+ * Moves a field to the bin. Its values stay on the leads (hidden) so restoring brings them
+ * back; they are removed when the field is deleted for good (bin.ts purgeItem). The field's
+ * key is [a-z0-9_], safe in a JSON path.
+ */
 export async function deleteField(id: number): Promise<ActionState> {
   const staff = await requireAdmin();
   if (!Number.isInteger(id) || id <= 0) return { ok: false, error: "Invalid field." };
   const field = await db.one<{ id: number; field_key: string; label: string }>("SELECT id, field_key, label FROM lead_custom_fields WHERE id = ?", [id]);
   if (!field) return { ok: false, error: "This field no longer exists. Reload the page." };
   if (!/^[a-z][a-z0-9_]*$/.test(field.field_key)) return { ok: false, error: "This field can't be deleted. Hide it instead." };
-  const path = `$.${field.field_key}`;
-  const cleared = await transaction(async (tx) => {
-    const res = await tx.run(
-      "UPDATE clients SET custom_json = JSON_REMOVE(custom_json, ?), updated_at = updated_at WHERE custom_json IS NOT NULL AND JSON_CONTAINS_PATH(custom_json, 'one', ?)",
-      [path, path],
-    );
-    await tx.run("DELETE FROM lead_custom_fields WHERE id = ?", [id]);
-    return res.affectedRows;
+  await copyToBin({
+    kind: "field",
+    entityId: String(id),
+    label: field.label,
+    detail: field.field_key,
+    actorId: staff.userId,
+    tables: [{ table: "lead_custom_fields", where: "id = ?", values: [id] }],
   });
-  await logActivity({ entityType: "settings", entityId: `lead_field:${id}`, action: "lead_field_deleted", actorType: "admin", actorId: staff.userId, diff: { key: field.field_key, label: field.label, leads_cleared: cleared } });
-  return done(`Deleted “${field.label}”.`);
+  await logActivity({ entityType: "settings", entityId: `lead_field:${id}`, action: "lead_field_binned", actorType: "admin", actorId: staff.userId, diff: { key: field.field_key, label: field.label } });
+  return done(`“${field.label}” moved to the bin.`);
 }
 
 // ---------------------------------------------------------------------------

@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useActionState, useRef, useState, useTransition } from "react";
-import { useConfirm } from "@/components/ConfirmDialog";
+import { binOptions, useConfirm } from "@/components/ConfirmDialog";
 import { addNote, deleteNote, editNote } from "@/app/admin/note-actions";
 import type { ActionState } from "@/lib/types";
 
@@ -124,7 +124,7 @@ export function NoteBody({
               type="button"
               disabled={pending}
               onClick={async () => {
-                const ok = await confirm({ title: "Delete this note?", message: "It is removed from the lead's timeline too.", confirmLabel: "Delete", danger: true });
+                const ok = await confirm(binOptions("this note", "It leaves the lead's timeline too."));
                 if (!ok) return;
                 setError(null);
                 start(async () => {
@@ -135,7 +135,7 @@ export function NoteBody({
               }}
               className="text-xs font-bold text-[var(--s-muted)] hover:text-[var(--s-late)]"
             >
-              Delete
+              Move to bin
             </button>
           )}
         </div>

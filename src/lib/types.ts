@@ -70,6 +70,8 @@ export type Property = {
   owner_id: string;
   /** Channel partner who submitted it (their "Submit a property" form), else null. */
   partner_id?: string | null;
+  /** In the bin since (migration 017), else null. */
+  deleted_at?: string | null;
   /** Private map pin dropped by the owner (DECIMAL comes back as a number). */
   latitude: number | null;
   longitude: number | null;

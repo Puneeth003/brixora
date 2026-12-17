@@ -3,6 +3,7 @@ import { documentUrl } from "@/lib/documents";
 import { formatDate } from "@/lib/format";
 import { deleteDocument, reviewDocument } from "@/app/admin/document-actions";
 import { StaffDocumentUpload } from "./StaffDocumentUpload";
+import { BinButton } from "@/components/BinButton";
 import type { PropertyDocument } from "@/lib/types";
 
 export type DocumentRow = Pick<PropertyDocument, "id" | "doc_type" | "storage_path" | "original_name" | "mime_type" | "size_bytes" | "status" | "review_note" | "reviewed_at" | "created_at"> & {
@@ -87,9 +88,9 @@ export function PropertyDocuments({
                   </form>
                 ))}
               {canDelete && (
-                <form action={deleteDocument.bind(null, d.id)} className="mt-2">
-                  <button className="text-xs font-bold text-[var(--s-late)] hover:underline">Delete document</button>
-                </form>
+                <div className="mt-2">
+                  <BinButton name={d.original_name || documentTypeLabel(d.doc_type)} action={deleteDocument.bind(null, d.id)} />
+                </div>
               )}
             </li>
           ))}
