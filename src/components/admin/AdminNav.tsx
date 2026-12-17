@@ -75,12 +75,12 @@ function sectionsFor({ role, isPartner, desk, perms }: NavContext, counts: Count
 
   // Leads = enquiries and clients in one list (/admin/clients; List / Board switch). The
   // badge counts new leads nobody has contacted yet. Trash is /admin/clients/trash.
-  // Right under Dashboard for admins and agents alike.
+  // Right under Dashboard for admins and agents alike: My reminders, then Calendar.
+  const reminders: Item = { href: "/admin/reminders", label: "My reminders", icon: "reminders", count: counts.reminders, tone: "warn" };
   const calendar: Item = { href: "/admin/calendar", label: "Calendar", icon: "calendar" };
   const leads: Item[] = [
     { href: "/admin/sales", label: "Sales overview", icon: "sales" },
     { href: "/admin/clients", label: "Leads", icon: "clients", count: counts.enquiries, tone: "bad" },
-    { href: "/admin/reminders", label: "My reminders", icon: "reminders", count: counts.reminders, tone: "warn" },
     { href: "/admin/inbox", label: "Inbox", icon: "inbox", count: counts.unread, tone: "bad" },
   ];
   // The admin's Sale / Rent / All switch (null or the buy desk show as All).
@@ -100,7 +100,7 @@ function sectionsFor({ role, isPartner, desk, perms }: NavContext, counts: Count
       return !key || (perms ?? AGENT_DEFAULT).includes(key);
     };
     const sections: Section[] = [
-      { items: [{ href: "/admin", label: "Dashboard", icon: "dashboard" }, calendar] },
+      { items: [{ href: "/admin", label: "Dashboard", icon: "dashboard" }, reminders, calendar] },
       {
         title: "Leads",
         items: [
@@ -141,7 +141,7 @@ function sectionsFor({ role, isPartner, desk, perms }: NavContext, counts: Count
   // shows (and which count the badge carries).
   const adminLeads: Item[] = leads.map((it) => (it.href === "/admin/clients" ? { ...it, count: forTab(counts.saleLeads, counts.rentLeads) } : it));
   return [
-    { items: [{ href: "/admin", label: "Dashboard", icon: "dashboard" }, calendar] },
+    { items: [{ href: "/admin", label: "Dashboard", icon: "dashboard" }, reminders, calendar] },
     {
       title: tab === "sale" ? "For sale" : tab === "rent" ? "For rent" : "Listings",
       // The property side, in the order the work happens: submitted → live → changes.
