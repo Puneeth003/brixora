@@ -31,16 +31,16 @@ async function Content({ searchParams }: Pick<PageProps<"/admin/join">, "searchP
 
 function ExpiredCard() {
   return (
-    <div className="card space-y-5 p-8">
-      <span className="flex size-12 items-center justify-center rounded-full bg-amber-50 text-amber-700" aria-hidden>
+    <div className="card space-y-5 text-center">
+      <span className="mx-auto grid size-12 place-items-center rounded-2xl bg-amber-100 text-amber-700" aria-hidden>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" className="size-6">
           <circle cx="12" cy="12" r="9" />
           <path d="M12 7v5l3 2" />
         </svg>
       </span>
       <div className="space-y-1.5">
-        <h1 className="text-[26px] leading-tight font-extrabold tracking-tight">This link has expired</h1>
-        <p className="text-sm text-[var(--s-muted)]">
+        <h1 className="text-2xl font-semibold tracking-tight text-zinc-900">This link has expired</h1>
+        <p className="text-sm text-zinc-500">
           Invite links work once, for 10 minutes. Ask your administrator to send a new invite, or reset your password with your email.
         </p>
       </div>

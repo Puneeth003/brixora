@@ -18,7 +18,7 @@ export default function AdminAuthLayout({ children }: { children: React.ReactNod
         subtitle="Log in to manage listings, clients and site visits."
       >
         {/* The forms below were built as cards; inside the scene's card they sit flat. */}
-        <div className="[&_.card]:bg-transparent [&_.card]:p-0 [&_.card]:shadow-none">{children}</div>
+        <div className="[&_.card]:rounded-none! [&_.card]:bg-transparent! [&_.card]:p-0! [&_.card]:shadow-none!">{children}</div>
       </AuthScene>
     </main>
   );
