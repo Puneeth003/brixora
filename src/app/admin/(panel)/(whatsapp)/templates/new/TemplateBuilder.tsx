@@ -937,7 +937,7 @@ export function TemplateBuilder({
           topRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
         } else setSubmitError(res?.error ?? "Meta didn't accept the template.");
       } catch {
-        setSubmitError("Couldn't submit the template. Check your connection and try again.");
+        setSubmitError("Couldn't reach the website. If it was just updated, this page is out of date: reload it (your template is kept) and submit again. Otherwise check your internet connection.");
       }
     });
   }
