@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireAdmin } from "@/lib/auth";
+import { requireAdminFor } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { advanceStage, changeClientStage, logClientActivity, recordEnquiryInCrm } from "@/lib/crm";
 import type { Client } from "@/lib/types";
@@ -29,7 +29,7 @@ async function leadOf(enquiryId: string) {
 
 /** An older enquiry that never reached the CRM: create (or link) its lead now. */
 export async function createLeadFromEnquiry(enquiryId: string) {
-  await requireAdmin();
+  await requireAdminFor("enquiries");
   if (!isUuid(enquiryId)) return;
   const e = await db.one<{ id: string; name: string; phone: string; message: string | null; property_id: string | null; listing_type: "sale" | "rent" | null; client_id: string | null }>(
     "SELECT e.id, e.name, e.phone, e.message, e.property_id, p.listing_type, e.client_id FROM enquiries e LEFT JOIN properties p ON p.id = e.property_id WHERE e.id = ?",
@@ -49,7 +49,7 @@ export async function createLeadFromEnquiry(enquiryId: string) {
 
 /** Called them: a new lead becomes Contacted. */
 export async function markContacted(enquiryId: string) {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("enquiries");
   const lead = await leadOf(enquiryId);
   if (!lead?.client_id) return;
   // Only when the lead's desk still has a "contacted" stage (stages are custom per desk).
@@ -61,7 +61,7 @@ export async function markContacted(enquiryId: string) {
 
 /** Not interested any more: closes the lead as Lost with the reason. */
 export async function markNotInterested(enquiryId: string, formData: FormData) {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("enquiries");
   const lead = await leadOf(enquiryId);
   if (!lead?.client_id) return;
   const reason = String(formData.get("reason") ?? "").trim().slice(0, 250) || "Not interested";
@@ -77,7 +77,7 @@ export async function markNotInterested(enquiryId: string, formData: FormData) {
 
 /** Hand the lead to an agent (in-house agents and admins; never a partner or auditor). */
 export async function assignEnquiryLead(enquiryId: string, formData: FormData) {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("enquiries");
   const lead = await leadOf(enquiryId);
   if (!lead?.client_id) return;
   const agentId = String(formData.get("agent") ?? "");
@@ -94,7 +94,7 @@ export async function assignEnquiryLead(enquiryId: string, formData: FormData) {
 }
 
 export async function openLead(enquiryId: string) {
-  await requireAdmin();
+  await requireAdminFor("enquiries");
   const lead = await leadOf(enquiryId);
   redirect(lead?.client_id ? `/admin/clients/${lead.client_id}` : `/admin/enquiries/${enquiryId}`);
 }

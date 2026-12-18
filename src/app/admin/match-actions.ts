@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireAdmin, requireStaff } from "@/lib/auth";
+import { requireStaff, requireFullAdmin } from "@/lib/auth";
 import { loadClientFor } from "@/lib/crm";
 import {
   cleanLeadMatchSettings,
@@ -57,7 +57,7 @@ export async function draftMatchesForLead(clientId: string): Promise<{ ok: boole
 }
 
 export async function saveMatchSettings(input: LeadMatchSettings): Promise<{ ok: boolean; error?: string }> {
-  await requireAdmin();
+  await requireFullAdmin();
   await saveLeadMatchSettings(cleanLeadMatchSettings(input ?? {}, await leadMatchSettings()));
   revalidatePath("/admin/matches");
   revalidatePath("/admin/automations/new-leads");

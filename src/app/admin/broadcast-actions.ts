@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { logActivity } from "@/lib/activity";
-import { requireAdmin } from "@/lib/auth";
+import { requireAdminFor } from "@/lib/auth";
 import {
   cleanPhone,
   createBroadcast,
@@ -156,7 +156,7 @@ export type AudienceEstimate =
 
 /** Wizard: how many people the audience reaches, and a few of them for the preview. */
 export async function estimateAudience(spec: AudienceSpec): Promise<AudienceEstimate> {
-  await requireAdmin();
+  await requireAdminFor("whatsapp");
   try {
     const r = await resolveAudience(cleanAudience(spec));
     return { ok: true, count: r.contacts.length, optedOut: r.optedOut, invalid: r.invalid, duplicates: r.duplicates, sample: r.contacts.slice(0, 5) };
@@ -168,7 +168,7 @@ export async function estimateAudience(spec: AudienceSpec): Promise<AudienceEsti
 
 /** Wizard: sends the broadcast's template to one number, filled in as for the first recipient. */
 export async function sendBroadcastTest(raw: unknown, phone: string): Promise<ActionState> {
-  await requireAdmin();
+  await requireAdminFor("whatsapp");
   const input = cleanInput(raw);
   if (typeof input === "string") return { ok: false, error: input };
   const to = cleanPhone(String(phone ?? ""));
@@ -186,7 +186,7 @@ export async function sendBroadcastTest(raw: unknown, phone: string): Promise<Ac
 }
 
 export async function createBroadcastAction(raw: unknown): Promise<{ ok: true; id: string; recipients: number } | { ok: false; error: string }> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("whatsapp");
   const input = cleanInput(raw);
   if (typeof input === "string") return { ok: false, error: input };
   try {
@@ -201,7 +201,7 @@ export async function createBroadcastAction(raw: unknown): Promise<{ ok: true; i
 }
 
 async function control(id: string, action: "pause" | "resume" | "cancel" | "send_now"): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("whatsapp");
   const b = await getBroadcast(id);
   if (!b) return { ok: false, error: "Broadcast not found." };
   let ok = false;
@@ -237,7 +237,7 @@ export async function sendBroadcastNow(id: string) {
 }
 
 export async function retryFailedBroadcast(id: string): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("whatsapp");
   const n = await retryFailedRecipients(id);
   if (!n) return { ok: false, error: "No failed messages to retry." };
   await logActivity({ entityType: "message", entityId: id, action: "broadcast_retry", actorType: "admin", actorId: admin.userId, diff: { recipients: n } });
@@ -248,7 +248,7 @@ export async function retryFailedBroadcast(id: string): Promise<ActionState> {
 
 /** Only finished or cancelled broadcasts can be deleted (with their recipient report). */
 export async function deleteBroadcast(id: string): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("whatsapp");
   const b = await getBroadcast(id);
   if (!b) return { ok: false, error: "Broadcast not found." };
   if (b.status !== "done" && b.status !== "cancelled") return { ok: false, error: "Cancel the broadcast before deleting it." };
@@ -260,7 +260,7 @@ export async function deleteBroadcast(id: string): Promise<ActionState> {
 
 /** Opt-outs page: add numbers (one per line or comma separated). */
 export async function addOptOuts(text: string): Promise<ActionState> {
-  await requireAdmin();
+  await requireAdminFor("whatsapp");
   const phones = [...new Set(String(text ?? "").split(/[\s,;]+/).map((p) => cleanPhone(p)).filter((p): p is string => Boolean(p)))].slice(0, 5000);
   if (!phones.length) return { ok: false, error: "No valid numbers found." };
   for (const p of phones) await optOut(p, "admin");
@@ -269,7 +269,7 @@ export async function addOptOuts(text: string): Promise<ActionState> {
 }
 
 export async function removeOptOut(phone: string): Promise<ActionState> {
-  await requireAdmin();
+  await requireAdminFor("whatsapp");
   const p = cleanPhone(String(phone ?? ""));
   if (!p) return { ok: false, error: "Invalid number." };
   await optIn(p);

@@ -58,8 +58,19 @@ export async function mailSummary() {
   return { host: e.SMTP_HOST ?? "", from: e.MAIL_FROM || e.SMTP_USER || "" };
 }
 
+const PLAIN_ADDRESS = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
+
 /** Sends, or (development without SMTP_HOST) prints to the console. Says which. */
 export async function sendMail(msg: { to: string; subject: string; text: string; html: string }): Promise<"sent" | "printed"> {
+  // Exactly one plain address. Lead emails come from imports, webhooks and ad forms, so a
+  // value like `a@x.com, b@y.com` or `"x" <a@b>` must never reach the SMTP address parser.
+  const to = msg.to.trim();
+  if (!PLAIN_ADDRESS.test(to) || to.length > 254) {
+    const err = new Error("Invalid recipient address") as Error & { code: string };
+    err.code = "EENVELOPE";
+    throw err;
+  }
+  msg = { ...msg, to, subject: msg.subject.replace(/[\r\n]+/g, " ") };
   const e = await mailEnv();
   if (!e.SMTP_HOST) {
     if (process.env.NODE_ENV === "production") throw new Error("Email is not configured (SMTP_HOST)");
@@ -162,6 +173,32 @@ export async function loginCodeEmail({ name, code, minutes }: { name: string | n
 <p style="margin:0 0 20px">Use this code to sign in to ${esc(site.name)}. It expires in <strong>${minutes} minutes</strong>.</p>
 <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 auto 20px"><tr>${boxes}</tr></table>
 <p style="margin:0;color:#71717a;font-size:13px">If you didn't try to sign in, you can ignore this email. Never share this code with anyone, including our team.</p>`,
+    ),
+  };
+}
+
+/**
+ * Sent instead of a member sign-in code when the email is a staff account or a blocked member,
+ * so the sign-in page answers the same for every email (it never says who has an account).
+ */
+export async function loginRefusedEmail({ name, staff, adminUrl }: { name: string | null; staff: boolean; adminUrl: string }) {
+  const site = await getSite();
+  const hi = name || "there";
+  const why = staff
+    ? `This email belongs to a ${site.name} staff account, so it can't sign in with a code. Sign in with your password at ${adminUrl}`
+    : `This ${site.name} account is blocked, so no sign-in code was sent. Please contact us if you think this is a mistake.`;
+  const whyHtml = staff
+    ? `This email belongs to a ${esc(site.name)} staff account, so it can't sign in with a code. Sign in with your password at <a href="${esc(adminUrl)}">${esc(adminUrl)}</a>.`
+    : `This ${esc(site.name)} account is blocked, so no sign-in code was sent. Please contact us if you think this is a mistake.`;
+  return {
+    subject: `Your ${site.name} sign-in request`,
+    text: `Hi ${hi},\n\nSomeone asked for a sign-in code for this email on the ${site.name} website.\n${why}\n\nIf this wasn't you, you can ignore this email.\n\n— ${site.name}`,
+    html: layout(
+      site,
+      `<p style="margin:0 0 12px">Hi <strong>${esc(hi)}</strong>,</p>
+<p style="margin:0 0 12px">Someone asked for a sign-in code for this email on the ${esc(site.name)} website.</p>
+<p style="margin:0 0 12px">${whyHtml}</p>
+<p style="margin:0;color:#71717a;font-size:13px">If this wasn't you, you can ignore this email.</p>`,
     ),
   };
 }

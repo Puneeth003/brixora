@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireAdmin } from "@/lib/auth";
+import { requireAdminFor } from "@/lib/auth";
 import { logActivity, SETTINGS_ENTITY_ID } from "@/lib/activity";
 import { authSecretConfigured, encrypt, randomToken, tryDecrypt } from "@/lib/crypto";
 import { db } from "@/lib/db";
@@ -37,7 +37,7 @@ function fail(error: string): ActionState {
 
 /** Adds a page (no id) or updates one. */
 export async function saveFbPage(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("lead_setup");
   if (!authSecretConfigured()) return fail("AUTH_SECRET isn't set on the server, so keys can't be stored safely. Set it under Environment variables first.");
 
   const id = Number(str(formData, "id") || 0);
@@ -114,7 +114,7 @@ export async function saveFbPage(_prev: ActionState, formData: FormData): Promis
 }
 
 export async function setFbPageActive(id: number, active: boolean): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("lead_setup");
   const row = await loadFb(id);
   if (!row) return fail("That page was removed.");
   const n = await db.update("lead_integrations", { is_active: active }, "id = ? AND type = ? AND is_active = ?", [id, FB_TYPE, !active]);
@@ -124,7 +124,7 @@ export async function setFbPageActive(id: number, active: boolean): Promise<Acti
 }
 
 export async function newFbVerifyToken(id: number): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("lead_setup");
   if (!authSecretConfigured()) return fail("AUTH_SECRET isn't set on the server.");
   const row = await loadFb(id);
   if (!row) return fail("That page was removed.");
@@ -138,7 +138,7 @@ export async function newFbVerifyToken(id: number): Promise<ActionState> {
 }
 
 export async function deleteFbPage(id: number): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("lead_setup");
   const row = await loadFb(id);
   if (!row) return fail("That page was already removed.");
   // Leads stay; clients.integration_id and the delivery log fall away with the row (FKs).
@@ -149,7 +149,7 @@ export async function deleteFbPage(id: number): Promise<ActionState> {
 }
 
 export async function testFbPage(id: number): Promise<ActionState> {
-  await requireAdmin();
+  await requireAdminFor("lead_setup");
   const row = await loadFb(id);
   if (!row) return fail("That page was removed.");
   const r = await checkFbPage(row);
@@ -169,7 +169,7 @@ export async function testFbPage(id: number): Promise<ActionState> {
 }
 
 export async function subscribeFbPageAction(id: number): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("lead_setup");
   const row = await loadFb(id);
   if (!row) return fail("That page was removed.");
   const r = await subscribeFbPage(row);
@@ -179,7 +179,7 @@ export async function subscribeFbPageAction(id: number): Promise<ActionState> {
 }
 
 export async function retryFbLead(eventId: number): Promise<ActionState> {
-  await requireAdmin();
+  await requireAdminFor("lead_setup");
   if (!Number.isInteger(eventId) || eventId <= 0) return fail("Unknown lead.");
   const r = await retryFbEvent(eventId);
   revalidatePath(PATH);
@@ -217,7 +217,7 @@ async function savedAppSecret() {
 
 /** Step 1: read the account and list its pages. The account token stays on the server (sealed in the ticket). */
 export async function findFbAccountPages(_prev: FindPagesState, formData: FormData): Promise<FindPagesState> {
-  await requireAdmin();
+  await requireAdminFor("lead_setup");
   if (!authSecretConfigured()) return { ok: false, error: "AUTH_SECRET isn't set on the server, so keys can't be stored safely. Set it under Environment variables first." };
   const token = str(formData, "account_token");
   const appId = str(formData, "app_id");
@@ -256,7 +256,7 @@ export async function findFbAccountPages(_prev: FindPagesState, formData: FormDa
 
 /** Step 2: connect (or refresh) the ticked pages and subscribe each to leads. */
 export async function connectFbAccountPages(input: { ticket: string; pageIds: string[]; desk: string; source: string }): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("lead_setup");
   const plain = tryDecrypt(String(input?.ticket ?? ""));
   let ticket: Ticket | null = null;
   try {
@@ -344,7 +344,7 @@ export async function connectFbAccountPages(input: { ticket: string; pageIds: st
 
 /** Disconnects every page that was connected through one Facebook account. Leads stay. */
 export async function removeFbAccount(accountId: string): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("lead_setup");
   if (!/^\d{1,40}$/.test(String(accountId ?? ""))) return fail("Unknown account.");
   const rows = (await fbIntegrations()).filter((r) => readFbConfig(r)?.accountId === accountId);
   if (!rows.length) return fail("That account's pages were already removed.");

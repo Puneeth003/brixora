@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { logActivity, SETTINGS_ENTITY_ID } from "@/lib/activity";
-import { requireAdmin } from "@/lib/auth";
+import { requireAdminFor } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
 import { graphVersion, metaTemplates, templateSettings, TEMPLATES, whatsappConnection } from "@/lib/whatsapp";
@@ -81,7 +81,7 @@ function cleanDraft(raw: unknown): TemplateDraft {
  * never depends on a template still in review.
  */
 export async function createTemplate(raw: unknown, forKey?: string): Promise<ActionState & { status?: string; linked?: boolean }> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("whatsapp");
   const draft = cleanDraft(raw);
   const problems = templateProblems(draft);
   if (problems.length) return { ok: false, error: problems[0] };
@@ -154,7 +154,7 @@ export type BatchResult = { name: string; ok: boolean; message: string };
  * The login code is left alone: it already works and is linked by hand.
  */
 export async function createMissingTemplates(): Promise<{ ok: boolean; error?: string; results: BatchResult[] }> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("whatsapp");
   let c: Conn;
   try {
     c = await conn();
@@ -223,7 +223,7 @@ export async function createMissingTemplates(): Promise<{ ok: boolean; error?: s
 
 /** Deletes one language of a template (with its id) or every language (name only). */
 export async function deleteTemplate(name: string, id?: string): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("whatsapp");
   if (!/^[a-z0-9_]{1,512}$/.test(String(name ?? ""))) return { ok: false, error: "Invalid template name." };
   if (id && !/^\d{1,40}$/.test(id)) return { ok: false, error: "Invalid template id." };
   try {
@@ -251,7 +251,7 @@ export async function deleteTemplate(name: string, id?: string): Promise<ActionS
  * Needs META_APP_ID (Settings → Environment variables).
  */
 export async function uploadTemplateSample(form: FormData): Promise<{ ok: true; handle: string; format: string } | { ok: false; error: string }> {
-  await requireAdmin();
+  await requireAdminFor("whatsapp");
   const file = form.get("file");
   if (!(file instanceof File) || !file.size) return { ok: false, error: "Choose a file." };
   const kind = MEDIA_TYPES[file.type];

@@ -552,15 +552,21 @@ export { optIn, optOut };
 
 /**
  * SQL limiting chats to what this person may see (alias w = wa_conversations, c = clients).
- * Admins: everything. Agents: chats assigned to them, chats with their leads, and new chats
- * nobody has picked up yet (no lead, nobody assigned) so they can take them.
+ * Admins: everything. Agents: chats assigned to them, chats with their leads (linked, or not
+ * linked yet but from their lead's number), and new chats nobody has picked up yet (nobody
+ * assigned, and the number isn't any lead's) so they can take them. A not-yet-linked chat
+ * from another agent's lead stays theirs: nobody else can read or take it.
  */
 export function chatScope(staff: Staff): { sql: string; values: unknown[] } {
   if (staff.role === "admin") return { sql: "1 = 1", values: [] };
   const lead = clientScope(staff);
+  // The subqueries name their table c too, so lead.sql (written for alias c) applies inside them.
   return {
-    sql: `(w.assigned_to = ? OR (w.client_id IS NOT NULL AND ${lead.sql}) OR (w.assigned_to IS NULL AND w.client_id IS NULL))`,
-    values: [staff.userId, ...lead.values],
+    sql: `(w.assigned_to = ?
+       OR (w.client_id IS NOT NULL AND ${lead.sql})
+       OR (w.client_id IS NULL AND EXISTS (SELECT 1 FROM clients c WHERE c.phone = w.phone AND ${lead.sql}))
+       OR (w.assigned_to IS NULL AND w.client_id IS NULL AND NOT EXISTS (SELECT 1 FROM clients c WHERE c.phone = w.phone AND c.deleted_at IS NULL)))`,
+    values: [staff.userId, ...lead.values, ...lead.values],
   };
 }
 

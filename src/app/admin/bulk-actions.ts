@@ -2,7 +2,7 @@
 
 import { afterWonMove } from "@/lib/won-gate";
 import { revalidatePath } from "next/cache";
-import { requireAdmin, requireStaff, type Staff } from "@/lib/auth";
+import { requireStaff, type Staff, requireFullAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { changeClientStage, clientScope, logClientActivity } from "@/lib/crm";
 import { clientDesk, deskLabel, type Desk } from "@/lib/desks";
@@ -43,7 +43,7 @@ const nothing: ActionState = { ok: false, error: "None of the chosen leads can b
 
 /** Give the chosen leads to one in-house agent (or admin). Admins only. */
 export async function bulkAssign(input: { ids: string[]; agentId: string }): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireFullAdmin();
   const agentId = String(input?.agentId ?? "");
   const agent = /^[0-9a-f-]{36}$/i.test(agentId)
     ? await db.one<{ id: string; name: string | null; email: string | null }>(

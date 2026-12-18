@@ -1,5 +1,6 @@
 import "server-only";
-import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
+import { isPublicIp, postJsonPinned } from "./safe-fetch";
 import { after } from "next/server";
 import { db, uuid } from "./db";
 import { changeClientStage, logClientActivity } from "./crm";
@@ -938,9 +939,6 @@ async function runStep(a: Automation, run: RunRow, step: Step, log: RunLogEntry[
     case "webhook": {
       const url = str(c.url).trim();
       if (!safeWebhookUrl(url)) return skip("Not sent: the address must be a public https:// address.");
-      // The name must not point inside our own network either.
-      const addrs = await lookup(new URL(url).hostname, { all: true }).catch(() => []);
-      if (!addrs.length || addrs.some((x) => !safeWebhookUrl(`https://${x.family === 6 ? `[${x.address}]` : x.address}/`))) return skip("Not sent: that address can't be reached from here (private network or unknown name).");
       const stages = mergedStages(await stageMap());
       const payload = {
         automation: a.name,
@@ -967,12 +965,11 @@ async function runStep(a: Automation, run: RunRow, step: Step, log: RunLogEntry[
             }
           : { phone },
       };
-      try {
-        const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "User-Agent": "Brixora-Automations" }, body: JSON.stringify(payload), redirect: "error", signal: AbortSignal.timeout(10_000), cache: "no-store" });
-        return res.ok ? done(`Sent (HTTP ${res.status}).`) : skip(`The other app answered HTTP ${res.status}.`);
-      } catch (e) {
-        return skip(`Couldn't reach the address: ${e instanceof Error ? e.message : String(e)}`);
-      }
+      // Resolved once, checked to be public, and connected to that same address (safe-fetch.ts),
+      // so the name can't point inside our own network.
+      const res = await postJsonPinned(url, payload, { "User-Agent": "Brixora-Automations" });
+      if (!res.ok) return skip(`Couldn't reach the address: ${res.reason}.`);
+      return res.status >= 200 && res.status < 300 ? done(`Sent (HTTP ${res.status}).`) : skip(`The other app answered HTTP ${res.status}.`);
     }
   }
 }
@@ -1108,8 +1105,8 @@ export function safeWebhookUrl(raw: string) {
   if (u.protocol !== "https:" || u.username || u.password) return false;
   const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal") || (!h.includes(".") && !h.includes(":"))) return false;
-  if (/^(127\.|10\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(h)) return false;
-  if (h.includes(":") && (h === "::1" || h.startsWith("fc") || h.startsWith("fd") || h.startsWith("fe80") || h.startsWith("::ffff:"))) return false;
+  // An address typed as a number must be public; names are checked when sending (postJsonPinned).
+  if (isIP(h) && !isPublicIp(h)) return false;
   return true;
 }
 

@@ -2,7 +2,7 @@
 
 import { revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireAdmin, requireFullAdmin, requireStaff } from "@/lib/auth";
+import { requireFullAdmin, requireStaff } from "@/lib/auth";
 import { authSecretConfigured } from "@/lib/crypto";
 import { isMfaGroup, MFA_GROUPS, type MfaPolicy } from "@/lib/mfa-groups";
 import { getMfaPolicy, saveMfaPolicy } from "@/lib/mfa-policy";
@@ -33,7 +33,7 @@ export async function updateStaffProfile(_prev: ActionState, formData: FormData)
 
 /** Theme colours, listing expiry and reference prefix (app_config). */
 export async function saveOrganization(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireFullAdmin();
   const brand = str(formData, "brand_color").toLowerCase();
   const sidebar = str(formData, "sidebar_color").toLowerCase();
   const expiryRaw = str(formData, "listing_expiry_days");
@@ -101,7 +101,7 @@ export async function saveMfaSettings(next: MfaPolicy): Promise<ActionState> {
 
 /** Ends every staff session (including the caller's) and sends the caller to the login page. */
 export async function signOutAllStaff(formData: FormData) {
-  const admin = await requireAdmin();
+  const admin = await requireFullAdmin();
   if (formData.get("confirm") !== "yes") redirect("/admin/settings?section=security");
   await db.run("DELETE FROM sessions WHERE kind = 'admin'");
   await logActivity({ entityType: "settings", entityId: SETTINGS_ENTITY_ID, action: "signed_out_all", actorType: "admin", actorId: admin.userId });
@@ -110,7 +110,7 @@ export async function signOutAllStaff(formData: FormData) {
 
 /** Emails the signed-in admin, so SMTP delivery can be checked without resetting a password. */
 export async function sendTestEmail(): Promise<ActionState> {
-  const staff = await requireAdmin();
+  const staff = await requireFullAdmin();
   const configured = await mailConfigured();
   if (!configured && process.env.NODE_ENV === "production") {
     return { ok: false, error: "Email is not configured: set SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER and SMTP_PASS in the hosting panel (Hostinger → Environment variables), then redeploy." };
@@ -132,7 +132,7 @@ export async function sendTestEmail(): Promise<ActionState> {
  * secret as it is), `remove` deletes saved ones so the server's value applies again.
  */
 export async function saveEnvVariables(input: { set: Record<string, string>; remove: string[] }): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireFullAdmin();
   const changes: [SettableEnvName, string | null][] = [];
   for (const [name, raw] of Object.entries(input?.set ?? {})) {
     if (!isSettableEnv(name)) return { ok: false, error: `${name} can't be set here.` };
@@ -166,7 +166,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Settings → Organization → Website details. An empty contact field is hidden on the website. */
 export async function saveSiteDetails(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireFullAdmin();
   const values = SITE_FIELDS.map((f) => [f.key, str(formData, f.key)] as const);
   for (const [key, value] of values) {
     if (value.length > (key === "address" ? 300 : 120)) return { ok: false, error: `${key === "address" ? "Office address" : "Each field"} is too long.` };

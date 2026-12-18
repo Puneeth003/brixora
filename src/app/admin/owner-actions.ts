@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireAdmin } from "@/lib/auth";
+import { requireFullAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { logClientActivity } from "@/lib/crm";
 import type { ActionState } from "@/lib/types";
@@ -18,7 +18,7 @@ const isUuid = (s: string) => /^[0-9a-f-]{36}$/i.test(s);
  * An empty ownerId makes the lead unassigned.
  */
 export async function changeLeadOwner(clientId: string, ownerId: string, expected: string): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireFullAdmin();
   if (!isUuid(String(clientId))) return { ok: false, error: "Lead not found." };
   const to = String(ownerId ?? "");
   const before = String(expected ?? "");

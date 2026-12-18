@@ -2,7 +2,7 @@
 
 import { revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireAdmin } from "@/lib/auth";
+import { requireAdminFor, requireFullAdmin } from "@/lib/auth";
 import { db, transaction, uuid, type Db } from "@/lib/db";
 import { changeClientStage, logClientActivity } from "@/lib/crm";
 import { logActivity } from "@/lib/activity";
@@ -164,7 +164,7 @@ async function saveTeam(tx: Db, dealId: string, team: TeamMember[]) {
 
 /** Creates a deal (redirects to it) or saves changes to one (form field `id`). */
 export async function saveDeal(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("deals");
   const id = opt(formData.get("id"));
   if (id && !isUuid(id)) return { ok: false, error: "Deal not found." };
   const before = id
@@ -247,7 +247,7 @@ function closingDate(v: FormDataEntryValue | null) {
  * (only from live or awaiting-sold). A rental leaves the listing as it is.
  */
 export async function closeDeal(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("deals");
   const id = text(formData.get("id"));
   if (!isUuid(id)) return { ok: false, error: "Deal not found." };
   const closedAt = closingDate(formData.get("closed_on"));
@@ -340,7 +340,7 @@ export type WonDealSetup =
  * new deal pre-filled from the client, their listing and the standard commission.
  */
 export async function wonDealSetup(clientId: string): Promise<WonDealSetup> {
-  await requireAdmin();
+  await requireAdminFor("deals");
   if (!isUuid(clientId)) return { ok: false, error: "Lead not found." };
   const pre = await dealPrefill({ clientId });
   if (!pre.client || pre.client.deleted_at) return { ok: false, error: "Lead not found." };
@@ -390,7 +390,7 @@ export async function wonDealSetup(clientId: string): Promise<WonDealSetup> {
  * shares, closes the deal (listing marked sold for a sale) and marks each person paid.
  */
 export async function saveWonDeal(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("deals");
   const clientId = text(formData.get("client_id"));
   if (!isUuid(clientId)) return { ok: false, error: "Lead not found." };
   const id = opt(formData.get("id"));
@@ -438,7 +438,7 @@ export async function saveWonDeal(_prev: ActionState, formData: FormData): Promi
 
 /** Settings → Commission: the standard fee and shares that pre-fill new deals. */
 export async function saveCommissionSettings(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  await requireAdmin();
+  await requireFullAdmin();
   const sale = percent(formData.get("sale_fee_pct"));
   const staff = percent(formData.get("staff_share_pct"));
   const partner = percent(formData.get("partner_share_pct"));
@@ -455,7 +455,7 @@ export async function saveCommissionSettings(_prev: ActionState, formData: FormD
 
 /** Cancels a deal in progress. The client and listing are left as they are. */
 export async function cancelDeal(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("deals");
   const id = text(formData.get("id"));
   if (!isUuid(id)) return { ok: false, error: "Deal not found." };
   const deal = await db.one<Pick<Deal, "id" | "client_id" | "title" | "property_id">>("SELECT id, client_id, title, property_id FROM deals WHERE id = ?", [id]);
@@ -468,7 +468,7 @@ export async function cancelDeal(_prev: ActionState, formData: FormData): Promis
 
 /** Puts a cancelled deal back in progress (not when the client already has another one open). */
 export async function reopenDeal(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("deals");
   const id = text(formData.get("id"));
   if (!isUuid(id)) return { ok: false, error: "Deal not found." };
   const deal = await db.one<Pick<Deal, "id" | "client_id" | "title" | "property_id">>("SELECT id, client_id, title, property_id FROM deals WHERE id = ?", [id]);
@@ -486,7 +486,7 @@ export async function reopenDeal(_prev: ActionState, formData: FormData): Promis
 
 /** Records brokerage fee received: adds a payment, or corrects the total received so far. */
 export async function recordFeeReceived(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  await requireAdmin();
+  await requireAdminFor("deals");
   const id = text(formData.get("id"));
   if (!isUuid(id)) return { ok: false, error: "Deal not found." };
   const mode = text(formData.get("mode")) === "set" ? "set" : "add";
@@ -508,7 +508,7 @@ export async function recordFeeReceived(_prev: ActionState, formData: FormData):
 
 /** Marks the channel partner's commission paid (or not yet paid). Closed deals with a partner only. */
 export async function setPartnerPaid(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  await requireAdmin();
+  await requireAdminFor("deals");
   const id = text(formData.get("id"));
   if (!isUuid(id)) return { ok: false, error: "Deal not found." };
   const paid = text(formData.get("paid")) === "1";
@@ -525,7 +525,7 @@ export async function setPartnerPaid(_prev: ActionState, formData: FormData): Pr
 
 /** Marks one staff member's share of a closed deal paid (or not yet paid). */
 export async function setStaffPaid(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  await requireAdmin();
+  await requireAdminFor("deals");
   const id = text(formData.get("id"));
   const userId = text(formData.get("user_id"));
   if (!isUuid(id) || !isUuid(userId)) return { ok: false, error: "Deal not found." };
@@ -542,7 +542,7 @@ export async function setStaffPaid(_prev: ActionState, formData: FormData): Prom
 
 /** Moves a deal (with its staff shares) to the bin. Admins only, like every deal action. */
 export async function binDeal(id: string): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("deals");
   if (!isUuid(id)) return { ok: false, error: "Deal not found." };
   const deal = await db.one<Pick<Deal, "id" | "title" | "client_id" | "property_id">>("SELECT id, title, client_id, property_id FROM deals WHERE id = ?", [id]);
   if (!deal) return { ok: false, error: "Deal not found." };

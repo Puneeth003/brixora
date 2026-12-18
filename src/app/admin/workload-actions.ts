@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireAdmin } from "@/lib/auth";
+import { requireAdminFor } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { logClientActivity } from "@/lib/crm";
 
@@ -10,7 +10,7 @@ import { logClientActivity } from "@/lib/crm";
 const isUuid = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 
 export async function assignClient(formData: FormData) {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("workload");
   const clientId = formData.get("client_id");
   const agentId = formData.get("agent_id");
   if (!isUuid(clientId) || !isUuid(agentId)) return;

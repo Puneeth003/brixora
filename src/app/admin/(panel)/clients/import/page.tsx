@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { requireAdmin } from "@/lib/auth";
+import { requireFullAdmin } from "@/lib/auth";
 import { CLIENT_TYPES } from "@/lib/crm-constants";
 import { DESKS, type Desk } from "@/lib/desks";
 import { fieldsFor } from "@/lib/lead-fields";
@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: "Import leads" };
 
 // Clients → Import CSV (feature: CSV import): upload, map columns, preview, import, report.
 export default async function ImportLeadsPage() {
-  await requireAdmin();
+  await requireFullAdmin();
   const [sources, ...fieldLists] = await Promise.all([activeSources(), ...(["sale", "rent", "buy"] as Desk[]).map((d) => fieldsFor(d))]);
   const fields: LeadCustomField[] = [];
   for (const list of fieldLists) for (const f of list) if (!fields.some((x) => x.field_key === f.field_key)) fields.push(f);

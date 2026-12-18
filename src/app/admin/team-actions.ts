@@ -3,7 +3,7 @@
 import { copyToBin } from "@/lib/bin";
 
 import { revalidatePath } from "next/cache";
-import { requireAdmin } from "@/lib/auth";
+import { requireAdminFor } from "@/lib/auth";
 import { db, transaction } from "@/lib/db";
 import { deskLabel, isDesk, type Desk } from "@/lib/desks";
 import { logActivity, SETTINGS_ENTITY_ID } from "@/lib/activity";
@@ -14,7 +14,7 @@ import { IN_HOUSE_SQL, isTeamRole, staffName } from "@/lib/teams";
 import type { ActionState, AssignmentMatchType, AssignmentStrategy, TeamRole } from "@/lib/types";
 
 // Settings → Teams & assignment (feature: teams & assignment rules). Admin only: every
-// action re-checks requireAdmin(). Changes are logged to the activity log (Settings).
+// action re-checks requireAdminFor("lead_setup"). Changes are logged to the activity log (Settings).
 
 const PAGE = "/admin/settings/teams";
 const isUuid = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
@@ -46,7 +46,7 @@ const isDuplicate = (e: unknown) => (e as { code?: string }).code === "ER_DUP_EN
 // ---------------------------------------------------------------------------
 
 export async function saveTeam(_prev: ActionState, fd: FormData): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("lead_setup");
   const id = toId(fd.get("id"));
   const name = text(fd, "name", 120);
   const desk = deskFrom(fd.get("desk"));
@@ -71,7 +71,7 @@ export async function saveTeam(_prev: ActionState, fd: FormData): Promise<Action
 }
 
 export async function setTeamActive(teamId: number, active: boolean): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("lead_setup");
   const id = toId(teamId);
   if (!id) return { ok: false, error: "Unknown team." };
   const changed = await db.update("teams", { is_active: active ? 1 : 0 }, "id = ? AND is_active = ?", [id, active ? 0 : 1]);
@@ -81,7 +81,7 @@ export async function setTeamActive(teamId: number, active: boolean): Promise<Ac
 }
 
 export async function deleteTeam(teamId: number): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("lead_setup");
   const id = toId(teamId);
   if (!id) return { ok: false, error: "Unknown team." };
   const team = await db.one<{ name: string }>("SELECT name FROM teams WHERE id = ?", [id]);
@@ -105,7 +105,7 @@ export async function deleteTeam(teamId: number): Promise<ActionState> {
 }
 
 export async function addTeamMember(_prev: ActionState, fd: FormData): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("lead_setup");
   const teamId = toId(fd.get("team_id"));
   const userId = fd.get("user_id");
   const role = fd.get("role");
@@ -133,7 +133,7 @@ export async function addTeamMember(_prev: ActionState, fd: FormData): Promise<A
 }
 
 export async function setTeamMemberRole(teamId: number, userId: string, role: TeamRole): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("lead_setup");
   const id = toId(teamId);
   if (!id || !isUuid(userId) || !isTeamRole(role)) return { ok: false, error: "Unknown team member." };
   const changed = await db.update("team_members", { role }, "team_id = ? AND user_id = ? AND role <> ?", [id, userId, role]);
@@ -143,7 +143,7 @@ export async function setTeamMemberRole(teamId: number, userId: string, role: Te
 }
 
 export async function removeTeamMember(teamId: number, userId: string): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("lead_setup");
   const id = toId(teamId);
   if (!id || !isUuid(userId)) return { ok: false, error: "Unknown team member." };
   const res = await db.run("DELETE FROM team_members WHERE team_id = ? AND user_id = ?", [id, userId]);
@@ -175,7 +175,7 @@ function parseTargets(raw: unknown): TargetInput[] | null {
 }
 
 export async function saveRule(_prev: ActionState, fd: FormData): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("lead_setup");
   const id = toId(fd.get("id"));
   const name = text(fd, "name", 120);
   const desk = deskFrom(fd.get("desk"));
@@ -270,7 +270,7 @@ async function insertTargets(tx: typeof db, ruleId: number, targets: TargetInput
 }
 
 export async function setRuleActive(ruleId: number, active: boolean): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("lead_setup");
   const id = toId(ruleId);
   if (!id) return { ok: false, error: "Unknown rule." };
   const changed = await db.update("assignment_rules", { is_active: active ? 1 : 0 }, "id = ? AND is_active = ?", [id, active ? 0 : 1]);
@@ -280,7 +280,7 @@ export async function setRuleActive(ruleId: number, active: boolean): Promise<Ac
 }
 
 export async function deleteRule(ruleId: number): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("lead_setup");
   const id = toId(ruleId);
   if (!id) return { ok: false, error: "Unknown rule." };
   const rule = await db.one<{ name: string }>("SELECT name FROM assignment_rules WHERE id = ?", [id]);
@@ -303,7 +303,7 @@ export async function deleteRule(ruleId: number): Promise<ActionState> {
 
 /** Moves a rule one place up (runs earlier) or down. Renumbers priorities 10, 20, 30… */
 export async function moveRule(ruleId: number, direction: "up" | "down"): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("lead_setup");
   const id = toId(ruleId);
   if (!id || (direction !== "up" && direction !== "down")) return { ok: false, error: "Unknown rule." };
   const moved = await transaction(async (tx) => {
@@ -337,7 +337,7 @@ export type NextLeadPreview =
     };
 
 export async function previewNextLead(input: { desk: string; source: string; integrationId: string }): Promise<NextLeadPreview> {
-  await requireAdmin();
+  await requireAdminFor("lead_setup");
   const desk = deskFrom(input.desk);
   if (!desk) return { ok: false, error: "Choose a desk." };
   const source = String(input.source ?? "").trim().slice(0, 60);

@@ -6,7 +6,9 @@ import { db, dbConfigured, transaction, uuid } from "@/lib/db";
 import { hmac, randomDigits, safeEqual } from "@/lib/crypto";
 import { normalizeIndianPhone } from "@/lib/format";
 import { firstError, ownerNameSchema } from "@/lib/validation";
-import { loginCodeEmail, mailConfigured, mailErrorReason, sendMail } from "@/lib/mail";
+import { accountHolding, onlyTyped, releaseTyped } from "@/lib/member-identity";
+import { loginCodeEmail, loginRefusedEmail, mailConfigured, mailErrorReason, sendMail } from "@/lib/mail";
+import { site } from "@/lib/site";
 import { sendOtp, sendWelcomeIfNew, whatsappConnection } from "@/lib/whatsapp";
 
 // Member sign-in: a 6-digit code on WhatsApp or by email → session cookie → details.
@@ -52,15 +54,22 @@ export async function saveOwnerDetails(input: { name: string; email?: string; ph
   if (!m.email) {
     const email = emailSchema.safeParse(input.email ?? "");
     if (!email.success) return { ok: false, error: firstError(email.error), field: "email" };
-    const taken = await db.one<{ id: string }>("SELECT id FROM users WHERE email = ? AND id <> ?", [email.data, m.id]);
-    if (taken) return { ok: false, error: "That email already has an account. Sign out and log in with that email instead.", field: "email" };
+    const taken = await accountHolding("email", email.data);
+    if (taken && taken.id !== m.id) {
+      // Only typed on another account (never proven there): it doesn't block this one.
+      if (!onlyTyped(taken, "email")) return { ok: false, error: "That email already has an account. Sign out and log in with that email instead.", field: "email" };
+      await releaseTyped(taken, "email");
+    }
     update.email = email.data;
   }
   if (!m.phone) {
     const phone = normalizeIndianPhone(input.phone ?? "");
     if (!phone) return { ok: false, error: "Enter a valid 10-digit WhatsApp number.", field: "phone" };
-    const taken = await db.one<{ id: string }>("SELECT id FROM users WHERE phone = ? AND id <> ?", [phone, m.id]);
-    if (taken) return { ok: false, error: "That number already has an account. Sign out and log in with WhatsApp on that number instead.", field: "phone" };
+    const taken = await accountHolding("phone", phone);
+    if (taken && taken.id !== m.id) {
+      if (!onlyTyped(taken, "phone")) return { ok: false, error: "That number already has an account. Sign out and log in with WhatsApp on that number instead.", field: "phone" };
+      await releaseTyped(taken, "phone");
+    }
     update.phone = phone;
   }
   await db.update("users", update, "id = ?", [m.id]);
@@ -120,15 +129,20 @@ export async function verifyLoginCode(rawPhone: string, rawCode: string): Promis
     }
     await tx.run("UPDATE otp_codes SET consumed_at = UTC_TIMESTAMP(3) WHERE id = ?", [row.id]);
 
-    const existing = await tx.one<{ id: string; role: string; is_active: boolean }>(
-      "SELECT id, role, is_active FROM users WHERE phone = ? FOR UPDATE",
-      [phone],
-    );
+    const existing = await accountHolding("phone", phone, tx, true);
     if (existing) {
-      // Staff never sign in through the member flow; blocked members can't sign in.
-      if (existing.role !== "owner" || !existing.is_active) return null;
-      await tx.run("UPDATE users SET phone_verified_at = COALESCE(phone_verified_at, UTC_TIMESTAMP(3)) WHERE id = ?", [existing.id]);
-      return existing.id;
+      // Staff never sign in through the member flow.
+      if (existing.role !== "owner") return null;
+      if (onlyTyped(existing, "phone")) {
+        // Someone who signs in by email typed this number but never proved it: it isn't their
+        // account to hand over. The number comes off it, and its real owner gets their own.
+        await releaseTyped(existing, "phone", tx);
+      } else {
+        // Blocked members can't sign in.
+        if (!existing.is_active) return null;
+        await tx.run("UPDATE users SET phone_verified_at = COALESCE(phone_verified_at, UTC_TIMESTAMP(3)) WHERE id = ?", [existing.id]);
+        return existing.id;
+      }
     }
     const id = uuid();
     await tx.insert("users", { id, role: "owner", phone, phone_verified_at: new Date() });
@@ -155,15 +169,23 @@ export async function sendEmailLoginCode(rawEmail: string): Promise<Result> {
   if (process.env.NODE_ENV === "production" && !(await mailConfigured())) {
     return { ok: false, error: "Email sign-in isn't set up yet. Please use WhatsApp." };
   }
-  const user = await db.one<{ name: string | null; role: string; is_active: boolean }>("SELECT name, role, is_active FROM users WHERE email = ?", [email]);
-  // Staff sign in at /admin with their password, never here.
-  if (user && user.role !== "owner") return { ok: false, error: "This email belongs to a staff account. Use Agent or staff login." };
-  if (user && !user.is_active) return { ok: false, error: "This account is blocked. Please contact us." };
-
   if (await tooManyAttempts("email_otp_send", email, OTP_SENDS_PER_HOUR, 60, { countSuccess: true })) {
     return { ok: false, error: "Too many codes requested. Please wait a while and try again." };
   }
   await recordAttempt("email_otp_send", email, true);
+
+  const user = await db.one<{ name: string | null; role: string; is_active: boolean }>("SELECT name, role, is_active FROM users WHERE email = ?", [email]);
+  // Staff sign in at /admin with their password, never here; blocked members can't sign in.
+  // The page answers exactly as for anyone else (so it never reveals who has an account),
+  // and the email itself says why there's no code.
+  if (user && (user.role !== "owner" || !user.is_active)) {
+    try {
+      await sendMail({ to: email, ...(await loginRefusedEmail({ name: user.name, staff: user.role !== "owner", adminUrl: `${site.url}/admin/login` })) });
+    } catch (e) {
+      console.error("[login] refusal email failed", e);
+    }
+    return { ok: true };
+  }
 
   const code = randomDigits(6);
   await db.run("UPDATE otp_codes SET consumed_at = UTC_TIMESTAMP(3) WHERE email = ? AND consumed_at IS NULL", [email]);
@@ -204,11 +226,17 @@ export async function verifyEmailLoginCode(rawEmail: string, rawCode: string): P
     }
     await tx.run("UPDATE otp_codes SET consumed_at = UTC_TIMESTAMP(3) WHERE id = ?", [row.id]);
 
-    const existing = await tx.one<{ id: string; role: string; is_active: boolean }>("SELECT id, role, is_active FROM users WHERE email = ? FOR UPDATE", [email]);
+    const existing = await accountHolding("email", email, tx, true);
     if (existing) {
-      if (existing.role !== "owner" || !existing.is_active) return null;
-      await tx.run("UPDATE users SET email_verified_at = COALESCE(email_verified_at, UTC_TIMESTAMP(3)) WHERE id = ?", [existing.id]);
-      return existing.id;
+      if (existing.role !== "owner") return null;
+      if (onlyTyped(existing, "email")) {
+        // Typed into a WhatsApp account but never proven (see verifyLoginCode): free it.
+        await releaseTyped(existing, "email", tx);
+      } else {
+        if (!existing.is_active) return null;
+        await tx.run("UPDATE users SET email_verified_at = COALESCE(email_verified_at, UTC_TIMESTAMP(3)) WHERE id = ?", [existing.id]);
+        return existing.id;
+      }
     }
     const id = uuid();
     await tx.insert("users", { id, role: "owner", email, email_verified_at: new Date() });

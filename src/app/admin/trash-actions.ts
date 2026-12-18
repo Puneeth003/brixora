@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireAdmin, requireStaff } from "@/lib/auth";
+import { requireStaff, requireFullAdmin } from "@/lib/auth";
 import { loadClientFor } from "@/lib/crm";
 import { db } from "@/lib/db";
 import { assignLead } from "@/lib/assign";
@@ -33,7 +33,7 @@ export async function trashClient(clientId: string): Promise<ActionState> {
 
 /** Restore one or more leads from Trash. Leads whose agent has left go back through assignment. */
 export async function restoreClients(ids: string[]): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireFullAdmin();
   const clean = cleanIds(ids);
   if (!clean.length) return { ok: false, error: "Choose the leads to restore." };
   const restored = await restoreFromTrash(clean, admin.userId);
@@ -45,7 +45,7 @@ export async function restoreClients(ids: string[]): Promise<ActionState> {
 
 /** Delete chosen leads in Trash for good. */
 export async function deleteClientsForever(ids: string[]): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireFullAdmin();
   const clean = cleanIds(ids);
   if (!clean.length) return { ok: false, error: "Choose the leads to delete." };
   const n = await deleteForever(clean, { id: admin.userId, type: "admin" });
@@ -56,7 +56,7 @@ export async function deleteClientsForever(ids: string[]): Promise<ActionState> 
 
 /** Empty Trash: delete every lead in it for good. */
 export async function emptyTrash(): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireFullAdmin();
   let total = 0;
   for (let round = 0; round < 50; round++) {
     const rows = await db.all<{ id: string }>("SELECT id FROM clients WHERE deleted_at IS NOT NULL LIMIT 200");

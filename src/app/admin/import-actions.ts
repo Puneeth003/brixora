@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireAdmin } from "@/lib/auth";
+import { requireFullAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { assignLead } from "@/lib/assign";
 import { changeClientStage, createOrMergeLead, logClientActivity } from "@/lib/crm";
@@ -322,7 +322,7 @@ function checkRow(values: Record<string, string>, ctx: Context, opts: ImportOpti
 
 /** Checks the whole file without writing anything. */
 export async function previewImport(input: { rows: ImportRowInput[]; options: ImportOptions }): Promise<ImportPreview> {
-  await requireAdmin();
+  await requireFullAdmin();
   const rows = cleanRows(input?.rows, IMPORT_MAX_ROWS);
   if (!rows) return { ok: false, error: `The file can have at most ${IMPORT_MAX_ROWS.toLocaleString("en-IN")} rows. Split it and import each part.` };
   if (!rows.length) return { ok: false, error: "The file has no rows to import." };
@@ -355,7 +355,7 @@ export async function previewImport(input: { rows: ImportRowInput[]; options: Im
 
 /** Imports one batch of rows (call previewImport first; rows already skipped in the preview are not sent). */
 export async function runImportBatch(input: { rows: ImportRowInput[]; options: ImportOptions }): Promise<ImportBatchResult> {
-  const admin = await requireAdmin();
+  const admin = await requireFullAdmin();
   const rows = cleanRows(input?.rows, IMPORT_BATCH);
   if (!rows) return { ok: false, error: `Send at most ${IMPORT_BATCH} rows at a time.` };
   const opts = cleanOptions(input?.options);

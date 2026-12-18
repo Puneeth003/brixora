@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { logActivity, SETTINGS_ENTITY_ID } from "@/lib/activity";
-import { requireAdmin } from "@/lib/auth";
+import { requireFullAdmin } from "@/lib/auth";
 import { encrypt } from "@/lib/crypto";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
@@ -35,7 +35,7 @@ const setConfig = (name: string, value: string) =>
   db.run("INSERT INTO app_config (name, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)", [name, value]);
 
 export async function connectWhatsApp(input: { code: string; wabaId: string; phoneNumberId?: string }): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireFullAdmin();
   const appId = await env("META_APP_ID");
   const appSecret = await env("WHATSAPP_APP_SECRET");
   if (!appId || !appSecret) return { ok: false, error: "META_APP_ID and WHATSAPP_APP_SECRET must be set." };
@@ -95,7 +95,7 @@ export async function connectWhatsApp(input: { code: string; wabaId: string; pho
 
 /** Forgets the connected number. Sending falls back to WHATSAPP_TOKEN, if set. The phone app keeps working. */
 export async function disconnectWhatsApp(): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireFullAdmin();
   const conn = await whatsappConnection();
   if (conn?.source === "connected" && conn.wabaId) {
     // Best effort: stop webhooks for this WABA.
@@ -120,7 +120,7 @@ const LANG = /^[a-z]{2,3}(_[A-Z]{2})?$/;
 
 /** Automations → WhatsApp notifications → Add / Change: use this Meta template for a website message. */
 export async function addTemplate(input: { key: string; name: string; lang: string }): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireFullAdmin();
   const t = TEMPLATES.find((x) => x.key === input?.key);
   if (!t) return { ok: false, error: "Choose which website message this template is for." };
   const name = String(input.name ?? "").trim();
@@ -136,7 +136,7 @@ export async function addTemplate(input: { key: string; name: string; lang: stri
 
 /** Automations → WhatsApp notifications → Remove: the website stops sending this message. */
 export async function removeTemplate(key: string): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireFullAdmin();
   const t = TEMPLATES.find((x) => x.key === key);
   if (!t) return { ok: false, error: "Unknown template." };
   await db.run("DELETE FROM app_config WHERE name = ?", [`tpl:${t.key}`]);
@@ -151,7 +151,7 @@ export async function removeTemplate(key: string): Promise<ActionState> {
 
 /** Sends one template with its sample values to a test number. */
 export async function sendTemplateTestAction(template: string, phone: string): Promise<ActionState> {
-  await requireAdmin();
+  await requireFullAdmin();
   if (!TEMPLATES.some((t) => t.key === template)) return { ok: false, error: "Unknown template." };
   const to = normalizeIndianPhone(phone) ?? (/^\d{10,15}$/.test(phone.replace(/\D/g, "")) ? phone.replace(/\D/g, "") : null);
   if (!to) return { ok: false, error: "Enter a phone number with country code, e.g. 919876543210." };
@@ -178,7 +178,7 @@ export type HealthCheck = {
  * account, the webhook subscription, the templates. Read-only; never sends a message.
  */
 export async function checkWhatsApp(): Promise<HealthCheck[]> {
-  await requireAdmin();
+  await requireFullAdmin();
   const out: HealthCheck[] = [];
   const add = (c: HealthCheck) => out.push(c);
   const conn = await whatsappConnection();
@@ -310,7 +310,7 @@ export async function checkWhatsApp(): Promise<HealthCheck[]> {
 
 /** "Fix" for the subscription check: subscribes the app to the WhatsApp Business Account. */
 export async function subscribeWhatsAppApp(): Promise<ActionState> {
-  await requireAdmin();
+  await requireFullAdmin();
   const conn = await whatsappConnection();
   if (!conn?.wabaId) return { ok: false, error: "Set WHATSAPP_WABA_ID first." };
   try {

@@ -4,7 +4,7 @@ import { copyToBin } from "@/lib/bin";
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireAdmin } from "@/lib/auth";
+import { requireAdminFor } from "@/lib/auth";
 import { logActivity, SETTINGS_ENTITY_ID } from "@/lib/activity";
 import { db, transaction } from "@/lib/db";
 import { encrypt, authSecretConfigured } from "@/lib/crypto";
@@ -45,7 +45,7 @@ function checkLabel(label: string): string | null {
 }
 
 export async function addLeadSource(_prev: ActionState, fd: FormData): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("lead_setup");
   const label = str(fd, "label").replace(/\s+/g, " ");
   const bad = checkLabel(label);
   if (bad) return { ok: false, error: bad };
@@ -64,7 +64,7 @@ export async function addLeadSource(_prev: ActionState, fd: FormData): Promise<A
 }
 
 export async function renameLeadSource(id: number, rawLabel: string): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("lead_setup");
   const label = String(rawLabel ?? "").trim().replace(/\s+/g, " ");
   const bad = checkLabel(label);
   if (bad) return { ok: false, error: bad };
@@ -81,7 +81,7 @@ export async function renameLeadSource(id: number, rawLabel: string): Promise<Ac
 }
 
 export async function setLeadSourceActive(id: number, active: boolean): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("lead_setup");
   const row = await db.one<{ source_key: string; label: string }>("SELECT source_key, label FROM lead_sources WHERE id = ?", [id]);
   if (!row) return { ok: false, error: "That source no longer exists." };
   if (!active && row.source_key === "other") return { ok: false, error: "“Other” is the fallback source and stays on." };
@@ -93,7 +93,7 @@ export async function setLeadSourceActive(id: number, active: boolean): Promise<
 }
 
 export async function moveLeadSource(id: number, direction: "up" | "down"): Promise<ActionState> {
-  await requireAdmin();
+  await requireAdminFor("lead_setup");
   await transaction(async (tx) => {
     const rows = await tx.all<{ id: number }>("SELECT id FROM lead_sources ORDER BY position, id FOR UPDATE");
     const i = rows.findIndex((r) => r.id === id);
@@ -117,7 +117,7 @@ async function sourceUsage(key: string) {
 }
 
 export async function deleteLeadSource(id: number): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("lead_setup");
   const row = await db.one<{ source_key: string; label: string; is_system: number }>("SELECT source_key, label, is_system FROM lead_sources WHERE id = ?", [id]);
   if (!row) return { ok: true, message: "Already removed." };
   if (Number(row.is_system) || (SYSTEM_SOURCE_KEYS as readonly string[]).includes(row.source_key)) {
@@ -177,7 +177,7 @@ async function readWebhookForm(fd: FormData, currentSource?: string | null): Pro
 }
 
 export async function createWebhook(_prev: ActionState, fd: FormData): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("lead_setup");
   const parsed = await readWebhookForm(fd);
   if (!parsed.ok) return parsed;
   const v = parsed.v;
@@ -209,7 +209,7 @@ async function loadWebhook(id: number) {
 }
 
 export async function updateWebhook(_prev: ActionState, fd: FormData): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("lead_setup");
   const id = Number(fd.get("id"));
   const row = await loadWebhook(id);
   if (!row) return { ok: false, error: "That webhook no longer exists." };
@@ -235,7 +235,7 @@ export async function updateWebhook(_prev: ActionState, fd: FormData): Promise<A
 }
 
 export async function setWebhookActive(id: number, active: boolean): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("lead_setup");
   const changed = await db.update("lead_integrations", { is_active: active ? 1 : 0 }, "id = ? AND type = 'webhook' AND is_active = ?", [id, active ? 0 : 1]);
   if (!changed) {
     const exists = await loadWebhook(id);
@@ -248,7 +248,7 @@ export async function setWebhookActive(id: number, active: boolean): Promise<Act
 
 /** New URL token; the old URL stops working at once. */
 export async function rotateWebhookToken(id: number): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("lead_setup");
   const changed = await db.update("lead_integrations", { token: newWebhookToken() }, "id = ? AND type = 'webhook'", [id]);
   if (!changed) return { ok: false, error: "That webhook no longer exists." };
   await audit(admin.userId, "lead_webhook_token_rotated", { integration: id });
@@ -258,7 +258,7 @@ export async function rotateWebhookToken(id: number): Promise<ActionState> {
 
 /** Generates (or replaces) the signing secret. The secret is returned once, to show. */
 export async function generateSigningSecret(id: number): Promise<{ ok: true; secret: string } | { ok: false; error: string }> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("lead_setup");
   if (!authSecretConfigured()) return { ok: false, error: "AUTH_SECRET isn't set on the server, so secrets can't be stored safely." };
   const row = await loadWebhook(id);
   if (!row) return { ok: false, error: "That webhook no longer exists." };
@@ -270,7 +270,7 @@ export async function generateSigningSecret(id: number): Promise<{ ok: true; sec
 }
 
 export async function removeSigningSecret(id: number): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("lead_setup");
   const changed = await db.update("lead_integrations", { signing_secret_enc: null, require_signature: 0 }, "id = ? AND type = 'webhook' AND signing_secret_enc IS NOT NULL", [id]);
   if (!changed) return { ok: true, message: "No signing secret was set." };
   await audit(admin.userId, "lead_webhook_secret_removed", { integration: id });
@@ -279,7 +279,7 @@ export async function removeSigningSecret(id: number): Promise<ActionState> {
 }
 
 export async function deleteWebhook(id: number): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("lead_setup");
   const row = await loadWebhook(id);
   if (!row) redirect(`${SOURCES_PATH}?tab=webhooks`);
   // Leads keep their source; clients.integration_id is cleared by the foreign key and
@@ -295,7 +295,7 @@ export async function deleteWebhook(id: number): Promise<ActionState> {
  * "test" delivery and returns what the lead would look like. Never creates a lead.
  */
 export async function testWebhook(id: number, payloadText?: string): Promise<{ ok: true; preview: LeadPreview } | { ok: false; error: string }> {
-  await requireAdmin();
+  await requireAdminFor("lead_setup");
   const row = await loadWebhook(id);
   if (!row) return { ok: false, error: "That webhook no longer exists." };
   let payload: unknown = SAMPLE_PAYLOAD;

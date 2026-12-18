@@ -24,6 +24,8 @@ export async function GET(_req: Request, ctx: RouteContext<"/admin/originals/[..
       "Cache-Control": "private, no-store",
       "Content-Disposition": "inline",
       "X-Content-Type-Options": "nosniff",
+      // Even a file that isn't really an image can never run scripts on our origin.
+      "Content-Security-Policy": "sandbox",
     },
   });
 }

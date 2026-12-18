@@ -2,7 +2,7 @@
 
 import { revalidatePath, updateTag } from "next/cache";
 import sharp from "sharp";
-import { requireAdmin, requireStaff, type Staff } from "@/lib/auth";
+import { requireStaff, type Staff, requireAdminFor } from "@/lib/auth";
 import { db, transaction, uuid } from "@/lib/db";
 import { logActivity } from "@/lib/activity";
 import { putFile, removeFile } from "@/lib/storage";
@@ -40,7 +40,7 @@ async function visitFor(staff: Staff, id: string) {
 }
 
 export async function scheduleVerification(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("listings");
   const propertyId = String(formData.get("property_id") ?? "");
   const assignee = String(formData.get("assigned_to") ?? "");
   const when = parseIstInput(formData.get("scheduled_at"));
@@ -93,7 +93,7 @@ export async function scheduleVerification(_prev: ActionState, formData: FormDat
 }
 
 export async function cancelVerification(id: string) {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("listings");
   if (!isUuid(id)) return;
   const v = await db.one<{ property_id: string }>("SELECT property_id FROM site_verifications WHERE id = ? AND status = 'scheduled'", [id]);
   if (!v) return;

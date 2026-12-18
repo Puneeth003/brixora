@@ -3,7 +3,7 @@
 import { copyToBin } from "@/lib/bin";
 
 import { revalidatePath } from "next/cache";
-import { requireAdmin, requireStaff } from "@/lib/auth";
+import { requireStaff, requireAdminFor } from "@/lib/auth";
 import { db, transaction, type Db } from "@/lib/db";
 import { changeClientStage, loadClientFor, logClientActivity } from "@/lib/crm";
 import { clientDesk, clientDeskExpr, isDesk, type Desk } from "@/lib/desks";
@@ -72,7 +72,7 @@ async function renumber(tx: Db, desk: Desk, openIds?: number[]) {
 // ---------------------------------------------------------------------------
 
 export async function addStage(_prev: ActionState, fd: FormData): Promise<ActionState> {
-  const staff = await requireAdmin();
+  const staff = await requireAdminFor("lead_setup");
   const desk = str(fd.get("desk"));
   if (!isDesk(desk)) return { ok: false, error: "Choose a desk." };
   const label = parseLabel(fd, 60);
@@ -97,7 +97,7 @@ export async function addStage(_prev: ActionState, fd: FormData): Promise<Action
 }
 
 export async function updateStage(_prev: ActionState, fd: FormData): Promise<ActionState> {
-  const staff = await requireAdmin();
+  const staff = await requireAdminFor("lead_setup");
   const id = Number(fd.get("id"));
   const label = parseLabel(fd, 60);
   if (!label) return { ok: false, error: "Give the stage a name (up to 60 characters)." };
@@ -128,7 +128,7 @@ export async function updateStage(_prev: ActionState, fd: FormData): Promise<Act
 
 /** New order of a desk's open stages (won and lost always come last). */
 export async function reorderStages(desk: string, openIds: number[]): Promise<ActionState> {
-  await requireAdmin();
+  await requireAdminFor("lead_setup");
   if (!isDesk(desk) || !Array.isArray(openIds) || !openIds.every((n) => Number.isInteger(n))) return { ok: false, error: "Invalid order." };
   const ok = await transaction(async (tx) => {
     const rows = await tx.all<{ id: number }>("SELECT id FROM lead_stages WHERE desk = ? AND kind = 'open' FOR UPDATE", [desk]);
@@ -147,7 +147,7 @@ export async function reorderStages(desk: string, openIds: number[]): Promise<Ac
  * timeline and in the stage history.
  */
 export async function deleteStage(_prev: ActionState, fd: FormData): Promise<ActionState> {
-  const staff = await requireAdmin();
+  const staff = await requireAdminFor("lead_setup");
   const id = Number(fd.get("id"));
   const moveTo = str(fd.get("move_to"));
   const stage = Number.isInteger(id) && id > 0 ? await db.one<LeadStageRow>("SELECT * FROM lead_stages WHERE id = ?", [id]) : null;
@@ -204,7 +204,7 @@ function parseOptions(raw: string) {
 
 /** Adds (no id) or edits a field. The key is made once from the first label; the type is fixed after creation. */
 export async function saveField(_prev: ActionState, fd: FormData): Promise<ActionState> {
-  const staff = await requireAdmin();
+  const staff = await requireAdminFor("lead_setup");
   const id = Number(fd.get("id") || 0);
   const label = parseLabel(fd, 120);
   if (!label) return { ok: false, error: "Give the field a name (up to 120 characters)." };
@@ -270,7 +270,7 @@ export async function saveField(_prev: ActionState, fd: FormData): Promise<Actio
 
 /** Shows or hides a field without touching its values. */
 export async function setFieldActive(id: number, active: boolean): Promise<ActionState> {
-  const staff = await requireAdmin();
+  const staff = await requireAdminFor("lead_setup");
   if (!Number.isInteger(id) || id <= 0) return { ok: false, error: "Invalid field." };
   const changed = await db.update("lead_custom_fields", { is_active: active ? 1 : 0 }, "id = ?", [id]);
   if (!changed) return { ok: false, error: "This field no longer exists. Reload the page." };
@@ -279,7 +279,7 @@ export async function setFieldActive(id: number, active: boolean): Promise<Actio
 }
 
 export async function reorderFields(ids: number[]): Promise<ActionState> {
-  await requireAdmin();
+  await requireAdminFor("lead_setup");
   if (!Array.isArray(ids) || !ids.every((n) => Number.isInteger(n))) return { ok: false, error: "Invalid order." };
   const ok = await transaction(async (tx) => {
     const rows = await tx.all<{ id: number }>("SELECT id FROM lead_custom_fields FOR UPDATE");
@@ -298,7 +298,7 @@ export async function reorderFields(ids: number[]): Promise<ActionState> {
  * key is [a-z0-9_], safe in a JSON path.
  */
 export async function deleteField(id: number): Promise<ActionState> {
-  const staff = await requireAdmin();
+  const staff = await requireAdminFor("lead_setup");
   if (!Number.isInteger(id) || id <= 0) return { ok: false, error: "Invalid field." };
   const field = await db.one<{ id: number; field_key: string; label: string }>("SELECT id, field_key, label FROM lead_custom_fields WHERE id = ?", [id]);
   if (!field) return { ok: false, error: "This field no longer exists. Reload the page." };

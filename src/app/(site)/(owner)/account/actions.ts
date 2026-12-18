@@ -7,6 +7,7 @@ import { normalizeIndianPhone } from "@/lib/format";
 import { endSession, getOwner } from "@/lib/auth";
 import { db, transaction, uuid } from "@/lib/db";
 import { logClientActivity } from "@/lib/crm";
+import { accountHolding, onlyTyped, releaseTyped } from "@/lib/member-identity";
 import type { ActionState } from "@/lib/types";
 
 // Member (visitor / owner) account actions. Every action re-reads the session, and
@@ -29,14 +30,16 @@ export async function updateMemberProfile(_prev: ActionState, formData: FormData
   const altRaw = String(formData.get("alt_phone") ?? "").trim();
   const altPhone = altRaw ? normalizeIndianPhone(altRaw) : null;
   if (altRaw && !altPhone) return { ok: false, error: "Enter a valid 10-digit mobile number for the other number." };
-  const taken = await db.one<{ id: string }>("SELECT id FROM users WHERE email = ? AND id <> ?", [parsed.data.email, member.id]);
-  if (taken) return { ok: false, error: "That email is already used by another account." };
+  const taken = await accountHolding("email", parsed.data.email);
+  if (taken && taken.id !== member.id && !onlyTyped(taken, "email")) return { ok: false, error: "That email is already used by another account." };
   const me = await db.one<{ email: string | null; phone_verified_at: string | null }>("SELECT email, phone_verified_at FROM users WHERE id = ?", [member.id]);
   const emailChanged = (me?.email ?? null) !== parsed.data.email;
   // Signed in by email only: changing it here would sign them out (nothing verified left).
   if (emailChanged && me?.email && !me.phone_verified_at) {
     return { ok: false, error: "You signed in with your email, so it can't be changed here. Sign in once with WhatsApp first, or contact us." };
   }
+  // Only typed on another account, never proven there (member-identity.ts): it doesn't block this one.
+  if (taken && taken.id !== member.id) await releaseTyped(taken, "email");
   await db.update(
     "users",
     {

@@ -27,3 +27,14 @@ styled components. Never ship the browser's/system's default look.
   styled one in `src/components/` and add it to this table; don't fall back to the default.
 - Before finishing UI work, check: `grep -rn '<select\|type="date"\|type="datetime-local"\|type="time"\|window.confirm\|alert(' src`
   should only match the components themselves.
+
+## Brixora security rule: server actions check their own access
+
+`requireAdmin()` is for **pages only**. Its pass comes from the page URL an agent has ticked, and
+any server action can be posted to any page URL. In `"use server"` files use:
+
+- `requireFullAdmin()`: real admins only (settings, staff, bin, imports, lead owners, automations).
+- `requireAdminFor("<permission key>")`: admins, plus agents whose own ticks include that page
+  (e.g. `"deals"`, `"listings"`, `"whatsapp"`, keys in `src/lib/permissions.ts`).
+
+Check: `grep -rn "requireAdmin()" src/app --include='*actions.ts'` should find nothing.

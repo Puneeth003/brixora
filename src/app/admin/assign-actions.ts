@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireAdmin } from "@/lib/auth";
+import { requireFullAdmin } from "@/lib/auth";
 import { diffFields, logActivity, SETTINGS_ENTITY_ID } from "@/lib/activity";
 import { AUTO_ASSIGN_CONFIG, assignLead, autoAssignOn } from "@/lib/assign";
 import { logClientActivity } from "@/lib/crm";
@@ -17,7 +17,7 @@ const FIRST_CALLBACK_MS = 2 * 60 * 60 * 1000;
 
 /** Automations → Lead routing: switch automatic lead assignment on or off. */
 export async function setAutoAssign(on: boolean): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireFullAdmin();
   const next = on === true ? "1" : "0";
   const before = (await autoAssignOn()) ? "1" : "0";
   await db.run("INSERT INTO app_config (name, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)", [AUTO_ASSIGN_CONFIG, next]);
@@ -33,7 +33,7 @@ export async function setAutoAssign(on: boolean): Promise<ActionState> {
 
 /** Unassigned leads queue: give one lead to a chosen in-house agent (or admin). */
 export async function assignFromQueue(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireFullAdmin();
   const clientId = formData.get("client_id");
   const agentId = formData.get("agent_id");
   if (!isUuid(clientId)) return { ok: false, error: "That lead could not be found." };
@@ -63,7 +63,7 @@ export async function assignFromQueue(_prev: ActionState, formData: FormData): P
 
 /** Unassigned leads queue: run the round-robin again (after someone joins the desk). */
 export async function retryAutoAssign(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireFullAdmin();
   const raw = formData.get("desk");
   const desk = isDesk(raw) ? raw : null;
   const filter = clientDeskFilter(desk, "c");

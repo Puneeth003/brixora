@@ -3,6 +3,7 @@
 import { checkStaff, getOwner } from "@/lib/auth";
 import { normalizeIndianPhone } from "@/lib/format";
 import { db, nextReferenceNo, uuid } from "@/lib/db";
+import { accountHolding, onlyTyped, releaseTyped } from "@/lib/member-identity";
 import { firstError, firstErrorField, ownerNameSchema, ownerPropertySchema, pinSchema } from "@/lib/validation";
 import { ImageError, processAndStore, removeStoredImage } from "@/lib/images";
 import { removeFile } from "@/lib/storage";
@@ -46,8 +47,15 @@ async function ownerForStaff(rawName: unknown, rawPhone: unknown): Promise<{ ok:
   const existing = await db.one<{ id: string; role: string; name: string | null }>("SELECT id, role, name FROM users WHERE phone = ?", [phone]);
   if (existing) {
     if (existing.role !== "owner") return { ok: false, error: "That number belongs to a staff account. Use the owner's own number.", field: "owner_phone" };
-    if (!existing.name?.trim()) await db.update("users", { name: name.data }, "id = ?", [existing.id]);
-    return { ok: true, id: existing.id };
+    const holder = await accountHolding("phone", phone);
+    if (holder && onlyTyped(holder, "phone")) {
+      // Only typed into someone's account, never proven there (member-identity.ts): the listing
+      // mustn't land in that account. The number comes off it; the owner gets their own below.
+      await releaseTyped(holder, "phone");
+    } else {
+      if (!existing.name?.trim()) await db.update("users", { name: name.data }, "id = ?", [existing.id]);
+      return { ok: true, id: existing.id };
+    }
   }
   const id = uuid();
   await db.insert("users", { id, role: "owner", phone, name: name.data });

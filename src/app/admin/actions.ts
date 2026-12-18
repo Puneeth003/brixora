@@ -5,7 +5,7 @@ import { recordInBin } from "@/lib/bin";
 import { revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { endSession, requireAdmin } from "@/lib/auth";
+import { endSession, requireAdminFor } from "@/lib/auth";
 import { configValue, db, transaction, uuid } from "@/lib/db";
 import { adminPropertySchema, firstError } from "@/lib/validation";
 import { ImageError, processAndStore, removeStoredImage } from "@/lib/images";
@@ -64,7 +64,7 @@ async function cancelOpenVisits(id: string) {
 
 /** A sold or archived listing can't take price/details edits: close the open requests with a note. */
 async function closePendingChanges(id: string, note: string) {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("submissions", "listings");
   const open = await db.all<{ id: string }>(
     "SELECT id FROM change_requests WHERE property_id = ? AND type IN ('price', 'details') AND status = 'pending'",
     [id],
@@ -96,7 +96,7 @@ export async function adminSignOut() {
 // ---------------------------------------------------------------------------
 
 export async function claimForReview(id: string) {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("submissions", "listings");
   const changed = await db.update("properties", { status: "under_review", reviewed_by: admin.userId }, "id = ? AND status = 'pending'", [id]);
   if (changed) {
     await logActivity({ entityType: "property", entityId: id, action: "review_started", actorType: "admin", actorId: admin.userId });
@@ -104,7 +104,7 @@ export async function claimForReview(id: string) {
 }
 
 export async function savePropertyEdits(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("submissions", "listings");
   const id = String(formData.get("id") ?? "");
   const before = await getProperty(id);
   if (!before) return { ok: false, error: "Property not found." };
@@ -137,7 +137,7 @@ export async function savePropertyEdits(_prev: ActionState, formData: FormData):
 const CHECKLIST = ["check_address", "check_contact", "check_photos"] as const;
 
 export async function approveProperty(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("submissions", "listings");
   const id = String(formData.get("id") ?? "");
   if (!CHECKLIST.every((k) => formData.get(k) === "on")) {
     return { ok: false, error: "Tick every item on the checklist before approving." };
@@ -193,7 +193,7 @@ export async function approveProperty(_prev: ActionState, formData: FormData): P
 }
 
 export async function rejectProperty(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("submissions", "listings");
   const id = String(formData.get("id") ?? "");
   const reason = String(formData.get("reason") ?? "").trim();
   if (reason.length < 5) return { ok: false, error: "Give the owner a reason (at least 5 characters)." };
@@ -221,7 +221,7 @@ export async function rejectProperty(_prev: ActionState, formData: FormData): Pr
 // ---------------------------------------------------------------------------
 
 async function setStatus(id: string, action: string, update: Partial<Property>, allowedFrom: Property["status"][]) {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("submissions", "listings");
   const p = await getProperty(id);
   if (!p || !allowedFrom.includes(p.status)) return null;
   // Featured only means something while the listing is live.
@@ -241,7 +241,7 @@ async function setStatus(id: string, action: string, update: Partial<Property>, 
 }
 
 export async function toggleFeatured(id: string) {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("submissions", "listings");
   const p = await getProperty(id);
   if (!p) return;
   // Only live listings can be featured; un-featuring always works.
@@ -296,7 +296,7 @@ export async function removeFromWebsite(id: string) {
 
 /** Sends a rejected listing back to review, e.g. when the owner has fixed the problem. */
 export async function reopenReview(id: string) {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("submissions", "listings");
   const p = await getProperty(id);
   if (!p) return;
   if (await db.update("properties", { status: "under_review", reviewed_by: admin.userId }, "id = ? AND status = 'rejected'", [id])) {
@@ -312,7 +312,7 @@ export async function reopenReview(id: string) {
  * audits are deleted for good (enquiries and leads keep their records).
  */
 export async function binProperty(id: string): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("submissions", "listings");
   const p = await getProperty(id);
   if (!p || p.deleted_at) return { ok: false, error: "That listing is no longer here." };
   if (["approved", "sold_pending", "sold"].includes(p.status)) return { ok: false, error: "Live and sold listings can't go to the bin. Remove it from the website first." };
@@ -348,7 +348,7 @@ function canGoLive(p: Property) {
 }
 
 export async function restoreProperty(id: string) {
-  await requireAdmin();
+  await requireAdminFor("submissions", "listings");
   const p = await getProperty(id);
   if (!p) return;
   if (p.status === "archived" && p.archived_from && !["approved", "expired"].includes(p.archived_from)) {
@@ -369,7 +369,7 @@ export async function restoreProperty(id: string) {
 }
 
 export async function extendExpiry(id: string, formData: FormData) {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("submissions", "listings");
   const days = Math.min(365, Math.max(1, Number(formData.get("days")) || 30));
   const p = await getProperty(id);
   if (!p || !["approved", "expired"].includes(p.status)) return;
@@ -426,7 +426,7 @@ async function ensureCover(propertyId: string) {
 }
 
 export async function setCoverImage(imageId: string) {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("submissions", "listings");
   const ctx = await imageWithProperty(imageId);
   if (!ctx) return;
   await db.update("property_images", { is_cover: false }, "property_id = ?", [ctx.img.property_id]);
@@ -436,7 +436,7 @@ export async function setCoverImage(imageId: string) {
 }
 
 export async function toggleImageVisible(imageId: string) {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("submissions", "listings");
   const ctx = await imageWithProperty(imageId);
   if (!ctx) return;
   if (await isLastPublicPhoto(ctx.img)) redirect(`/admin/properties/${ctx.img.property_id}?error=${encodeURIComponent(LAST_PHOTO_ERROR)}`);
@@ -453,7 +453,7 @@ export async function toggleImageVisible(imageId: string) {
 }
 
 export async function deleteImage(imageId: string) {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("submissions", "listings");
   const ctx = await imageWithProperty(imageId);
   if (!ctx) return;
   if (await isLastPublicPhoto(ctx.img)) redirect(`/admin/properties/${ctx.img.property_id}?error=${encodeURIComponent(LAST_PHOTO_ERROR)}`);
@@ -465,7 +465,7 @@ export async function deleteImage(imageId: string) {
 }
 
 export async function moveImage(imageId: string, direction: number) {
-  await requireAdmin();
+  await requireAdminFor("submissions", "listings");
   const ctx = await imageWithProperty(imageId);
   if (!ctx) return;
   const all = await db.all<{ id: string }>("SELECT id FROM property_images WHERE property_id = ? ORDER BY sort_order, created_at", [
@@ -480,7 +480,7 @@ export async function moveImage(imageId: string, direction: number) {
 }
 
 export async function uploadAdminPhoto(formData: FormData): Promise<{ ok: boolean; error?: string }> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("submissions", "listings");
   const propertyId = String(formData.get("propertyId") ?? "");
   const file = formData.get("file");
   if (!(file instanceof File) || !file.size) return { ok: false, error: "No photo received." };
@@ -519,7 +519,7 @@ function getRequest(id: string) {
 }
 
 export async function approveChangeRequest(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("requests");
   const req = await getRequest(String(formData.get("id") ?? ""));
   if (!req || req.status !== "pending") return { ok: false, error: "Request not found or already reviewed." };
   const p = await getProperty(req.property_id);
@@ -597,7 +597,7 @@ export async function approveChangeRequest(_prev: ActionState, formData: FormDat
 }
 
 export async function rejectChangeRequest(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("requests");
   const req = await getRequest(String(formData.get("id") ?? ""));
   if (!req || req.status !== "pending") return { ok: false, error: "Request not found or already reviewed." };
   const reason = String(formData.get("reason") ?? "").trim();
@@ -636,13 +636,13 @@ export async function rejectChangeRequest(_prev: ActionState, formData: FormData
 // ---------------------------------------------------------------------------
 
 export async function retryWhatsApp(messageId: string) {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("whatsapp");
   await retryMessage(messageId);
   await logActivity({ entityType: "message", entityId: messageId, action: "retried", actorType: "admin", actorId: admin.userId });
 }
 
 export async function retryEnquiryForward(enquiryId: string) {
-  await requireAdmin();
+  await requireAdminFor("enquiries");
   const msg = await db.one<{ id: string }>("SELECT id FROM messages WHERE enquiry_id = ? ORDER BY created_at DESC LIMIT 1", [enquiryId]);
   if (msg) return retryWhatsApp(msg.id);
 

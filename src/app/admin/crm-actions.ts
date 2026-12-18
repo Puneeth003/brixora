@@ -7,7 +7,7 @@ import { createInviteToken } from "@/lib/staff-invite";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { endSession, recordAttempt, requireAdmin, requireFullAdmin, requireStaff, tooManyAttempts, type Staff } from "@/lib/auth";
+import { endSession, recordAttempt, requireFullAdmin, requireStaff, tooManyAttempts, type Staff, requireAdminFor } from "@/lib/auth";
 import { db, transaction, uuid } from "@/lib/db";
 import { hashPassword, verifyPassword } from "@/lib/crypto";
 import { advanceStage, changeClientStage, clientScope, loadClientFor, logClientActivity } from "@/lib/crm";
@@ -255,7 +255,7 @@ export async function markListingShared(clientId: string, propertyId: string) {
  * which strips the timeline bodies like this action used to).
  */
 export async function deleteClient(id: string) {
-  const admin = await requireAdmin();
+  const admin = await requireFullAdmin();
   if (isUuid(id)) await moveToTrash([id], admin.userId);
   revalidatePath("/admin/clients");
   redirect("/admin/clients");
@@ -567,7 +567,7 @@ export async function setStaffMfa(id: string, on: boolean): Promise<{ ok: boolea
 // ---------------------------------------------------------------------------
 
 export async function setMemberActive(id: string, active: boolean) {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("users");
   if (!isUuid(id)) return;
   const changed = await db.update("users", { is_active: active }, "id = ? AND role = 'owner'", [id]);
   if (!active) await db.run("DELETE FROM sessions WHERE user_id = ?", [id]);
@@ -579,7 +579,7 @@ export async function setMemberActive(id: string, active: boolean) {
 
 /** Opens (or creates) the CRM client for a member's phone number. */
 export async function openMemberClient(id: string) {
-  const staff = await requireAdmin();
+  const staff = await requireAdminFor("users");
   const m = await db.one<{ id: string; name: string | null; phone: string | null }>("SELECT id, name, phone FROM users WHERE id = ? AND role = 'owner'", [id]);
   if (!m?.phone) redirect("/admin/members");
   const existing = await db.one<{ id: string; deleted_at: string | null }>("SELECT id, deleted_at FROM clients WHERE phone = ?", [m.phone]);

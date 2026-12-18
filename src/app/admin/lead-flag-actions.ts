@@ -3,7 +3,7 @@
 import { copyToBin } from "@/lib/bin";
 
 import { revalidatePath } from "next/cache";
-import { requireAdmin, requireStaff } from "@/lib/auth";
+import { requireStaff, requireAdminFor } from "@/lib/auth";
 import { db, transaction } from "@/lib/db";
 import { loadClientFor, logClientActivity } from "@/lib/crm";
 import { formatPrice } from "@/lib/format";
@@ -145,7 +145,7 @@ async function labelTaken(label: string, exceptId?: number) {
 
 /** Adds a tag to the library (Settings, or "Create tag" in a tag picker). Admins only. */
 export async function createLeadTag(input: { label: string; color?: string }): Promise<FlagResult & { tag?: TagOption }> {
-  await requireAdmin();
+  await requireAdminFor("lead_setup");
   const label = cleanLabel(input.label);
   if (label.length < 1) return { ok: false, error: "Give the tag a name." };
   const color = isHexColor(input.color) ? input.color.toLowerCase() : tagColor(null);
@@ -162,7 +162,7 @@ export async function createLeadTag(input: { label: string; color?: string }): P
 
 /** Renames and / or recolours a tag. Admins only. */
 export async function updateLeadTag(id: number, input: { label?: string; color?: string }): Promise<FlagResult> {
-  await requireAdmin();
+  await requireAdminFor("lead_setup");
   const tagId = Number(id);
   if (!Number.isInteger(tagId) || tagId <= 0) return { ok: false, error: "Unknown tag." };
   const set: Record<string, unknown> = {};
@@ -190,7 +190,7 @@ export async function updateLeadTag(id: number, input: { label?: string; color?:
 
 /** Deactivated tags stay on leads but can't be added any more. Admins only. */
 export async function setLeadTagActive(id: number, active: boolean): Promise<FlagResult> {
-  await requireAdmin();
+  await requireAdminFor("lead_setup");
   const changed = await db.update("lead_tags", { is_active: active ? 1 : 0 }, "id = ?", [Number(id)]);
   if (!changed) return { ok: false, error: "That tag was deleted. Reload the page." };
   refresh();
@@ -199,7 +199,7 @@ export async function setLeadTagActive(id: number, active: boolean): Promise<Fla
 
 /** Moves a tag one place up or down in the library order. Admins only. */
 export async function moveLeadTag(id: number, direction: "up" | "down"): Promise<FlagResult> {
-  await requireAdmin();
+  await requireAdminFor("lead_setup");
   const tags = await db.all<{ id: number }>("SELECT id FROM lead_tags ORDER BY position, id");
   const i = tags.findIndex((t) => t.id === Number(id));
   const j = direction === "up" ? i - 1 : i + 1;
@@ -217,7 +217,7 @@ export async function moveLeadTag(id: number, direction: "up" | "down"): Promise
  * only.
  */
 export async function deleteLeadTag(id: number): Promise<FlagResult> {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("lead_setup");
   const tagId = Number(id);
   if (!Number.isInteger(tagId) || tagId <= 0) return { ok: false, error: "Unknown tag." };
   const tag = await db.one<{ label: string }>("SELECT label FROM lead_tags WHERE id = ?", [tagId]);

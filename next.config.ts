@@ -1,11 +1,12 @@
 import type { NextConfig } from "next";
 
-// Content-Security-Policy, sent as Report-Only for now: browsers log what it would block in
-// the console but block nothing. Next's own inline scripts need 'unsafe-inline' (no nonces
-// here); dev mode also needs 'unsafe-eval'. Third parties: the Facebook SDK (Settings →
-// WhatsApp), OpenStreetMap tiles + search (owner's map pin) and the Google Maps embed
-// (locality pages). Once the console stays quiet on real pages, switch the key to
-// Content-Security-Policy to enforce it.
+// Content-Security-Policy, enforced. Next's own inline scripts need 'unsafe-inline': nonces
+// would force every page to render per request, which Cache Components (partial prerendering)
+// can't do. Even so, scripts load only from our own origin and the Facebook SDK, and no
+// plugin, <base>, outside form target or framing by other sites is allowed. Dev mode also
+// needs 'unsafe-eval'. Third parties: the Facebook SDK (Settings → WhatsApp), OpenStreetMap
+// tiles + search (owner's map pin) and the Google Maps embed (locality pages). A new third
+// party must be added here, or the browser blocks it.
 const CSP = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === "production" ? "" : " 'unsafe-eval'"} https://connect.facebook.net`,
@@ -57,7 +58,7 @@ const nextConfig: NextConfig = {
           // Location is used by the owner's map pin and the auditor's site visit. Photos are
           // picked with a file input (the phone's own camera app), so no page needs the camera.
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(self), payment=(), usb=()" },
-          { key: "Content-Security-Policy-Report-Only", value: CSP },
+          { key: "Content-Security-Policy", value: CSP },
         ],
       },
     ];

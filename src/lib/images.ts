@@ -6,6 +6,8 @@ import { getSite } from "./site-settings";
 
 const ACCEPTED = ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"];
 const MAX_EDGE = 1600;
+/** sharp's name for a decoded format → the extension the original is stored under. */
+const FORMAT_EXT: Record<string, string> = { jpeg: "jpg", png: "png", webp: "webp", heif: "heic" };
 
 function watermarkSvg(width: number, height: number, brandName: string) {
   const fontSize = Math.round(Math.max(18, width / 22));
@@ -35,6 +37,15 @@ export async function processAndStore(file: File, propertyId: string) {
   if (file.size > PHOTO_LIMITS.maxBytes) throw new ImageError(`Each photo must be under ${PHOTO_LIMITS.maxBytes / 1024 / 1024} MB.`);
 
   const input = Buffer.from(await file.arrayBuffer());
+  // The stored original keeps its bytes, so its type comes from what the bytes really are,
+  // never from what the browser claimed (an SVG or HTML file renamed .png stays out).
+  let ext: string | undefined;
+  try {
+    ext = FORMAT_EXT[(await sharp(input).metadata()).format ?? ""];
+  } catch {
+    ext = undefined;
+  }
+  if (!ext) throw new ImageError("Please upload JPG, PNG, WebP or HEIC photos.");
 
   let resized: Buffer;
   let info: OutputInfo;
@@ -53,7 +64,6 @@ export async function processAndStore(file: File, propertyId: string) {
     .webp({ quality: 80 })
     .toBuffer();
 
-  const ext = ({ "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/heic": "heic", "image/heif": "heif" } as Record<string, string>)[file.type];
   const originalPath = `${propertyId}/${crypto.randomUUID()}.${ext}`;
   const publicPath = `${crypto.randomUUID()}.webp`;
 

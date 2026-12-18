@@ -3,7 +3,7 @@
 import { copyToBin } from "@/lib/bin";
 
 import { revalidatePath } from "next/cache";
-import { requireAdmin, requireStaff } from "@/lib/auth";
+import { requireStaff, requireAdminFor } from "@/lib/auth";
 import { db, uuid } from "@/lib/db";
 import { logActivity } from "@/lib/activity";
 import { canSeePropertyFiles } from "@/lib/staff-access";
@@ -86,7 +86,7 @@ export async function uploadStaffDocument(formData: FormData): Promise<{ ok: boo
 }
 
 export async function deleteDocument(documentId: string) {
-  const admin = await requireAdmin();
+  const admin = await requireAdminFor("listings");
   if (!isUuid(documentId)) return;
   const doc = await db.one<{ id: string; property_id: string; storage_path: string; doc_type: string }>(
     "SELECT id, property_id, storage_path, doc_type FROM property_documents WHERE id = ?",

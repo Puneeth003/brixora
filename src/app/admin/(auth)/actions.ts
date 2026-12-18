@@ -1,7 +1,8 @@
 "use server";
 
 import { logActivity } from "@/lib/activity";
-import { checkStaff, clientIp, markSessionMfaVerified, recordAttempt, startSession, tooManyAttempts } from "@/lib/auth";
+import { after } from "next/server";
+import { checkStaff, clientIp, markSessionMfaVerified, recordAttempt, startSession, tooManyAttempts, tooManyPasswordAttempts } from "@/lib/auth";
 import { db, dbConfigured, transaction, uuid } from "@/lib/db";
 import { authSecretConfigured, encrypt, hashPassword, hmac, newTotpSecret, randomDigits, randomToken, safeEqual, sha256, tryDecrypt, verifyPassword, verifyTotp } from "@/lib/crypto";
 import { passwordChangedEmail, passwordResetEmail, sendMail } from "@/lib/mail";
@@ -40,7 +41,7 @@ export async function adminLogin(rawEmail: string, password: string, rawNext?: s
   const email = normEmail(rawEmail);
   if (!email || !password) return { ok: false, error: "Incorrect email or password." };
 
-  if (await tooManyAttempts("admin_password", email, 5, 15)) {
+  if (await tooManyPasswordAttempts(email)) {
     return { ok: false, error: "Too many failed attempts. Try again in 15 minutes, or reset your password." };
   }
 
@@ -86,11 +87,14 @@ export async function verifyAdminTotp(code: string): Promise<Result> {
   if (!secret) return { ok: false, error: "Your two-factor setup can't be read on this server. Ask the site owner to reset it." };
   const step = verifyTotp(secret, String(code).trim());
   // Each code works once, even within its 30-second window.
-  const ok = step !== null && step > (user.totp_last_step ?? -1);
+  // Claimed in one conditional UPDATE, so two requests racing with the same code can't both pass.
+  const ok =
+    step !== null &&
+    step > (user.totp_last_step ?? -1) &&
+    (await db.update("users", { totp_enabled: true, totp_last_step: step }, "id = ? AND (totp_last_step IS NULL OR totp_last_step < ?)", [check.userId, step])) > 0;
   await recordAttempt("admin_totp", check.userId, ok);
   if (!ok) return { ok: false, error: "That code didn't work. Check your authenticator app and try again." };
 
-  await db.update("users", { totp_enabled: true, totp_last_step: step }, "id = ?", [check.userId]);
   await markSessionMfaVerified();
   await logSignIn(check.userId);
   return { ok: true };
@@ -147,11 +151,16 @@ export async function requestPasswordReset(rawEmail: string): Promise<{ ok: true
     code_hash: codeHash(user.id, code),
     expires_at: new Date(Date.now() + RESET_MINUTES * 60_000),
   });
-  try {
-    await sendMail({ to: user.email, ...(await passwordResetEmail({ name: user.name, code, minutes: RESET_MINUTES })) });
-  } catch (e) {
-    console.error("[reset] email failed", e);
-  }
+  // Sent after the reply, so a real account doesn't answer slower than an unknown email.
+  const to = user.email;
+  const name = user.name;
+  after(async () => {
+    try {
+      await sendMail({ to, ...(await passwordResetEmail({ name, code, minutes: RESET_MINUTES })) });
+    } catch (e) {
+      console.error("[reset] email failed", e);
+    }
+  });
   return { ok: true, message: GENERIC_SENT };
 }
 

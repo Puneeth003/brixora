@@ -9,6 +9,7 @@ import { mfaRequiredFor } from "./mfa-groups";
 import { getMfaPolicy } from "./mfa-policy";
 import { hmac, randomToken, safeEqual, sha256 } from "./crypto";
 import { ADMIN_PATH_HEADER, nextQuery } from "./safe-next";
+import { AGENT_DEFAULT, parsePermissions, permissionsConfigName, type PermissionKey } from "./permissions";
 import type { Desk } from "./desks";
 import type { AgentType, Profile } from "./types";
 
@@ -200,8 +201,10 @@ export async function requireStaff(opts: { allowPartner?: boolean } = {}): Promi
 }
 
 /**
- * Admin only, plus agents who have this page ticked (permissions.ts): proxy.ts checks the
+ * Pages only. Admin, plus agents who have this page ticked (permissions.ts): proxy.ts checks the
  * ticks and sends a grant signed with this session. Everyone else goes to their CRM.
+ * Server actions must use requireAdminFor / requireFullAdmin instead: the grant belongs to
+ * the page URL, and an action can be posted to any page URL.
  */
 export async function requireAdmin(): Promise<Staff> {
   const staff = await requireStaff();
@@ -217,6 +220,25 @@ export async function requireFullAdmin(): Promise<Staff> {
   const staff = await requireStaff();
   if (staff.role !== "admin") redirect("/admin/clients");
   return staff;
+}
+
+/**
+ * For server actions (never requireAdmin there): an admin, or an agent whose own saved ticks
+ * include one of `keys`. requireAdmin's page grant only proves the agent may open the page the
+ * request was posted to, and any action can be posted to any page, so actions check the ticks
+ * themselves. No keys = admins only. Partners never pass.
+ */
+export async function requireAdminFor(...keys: PermissionKey[]): Promise<Staff> {
+  const staff = await requireStaff();
+  if (staff.role === "admin") return staff;
+  if (keys.length && !staff.isPartner) {
+    const row = await db.one<{ value: string | null }>("SELECT value FROM app_config WHERE name = ?", [
+      permissionsConfigName(staff.userId),
+    ]);
+    const perms = parsePermissions(row?.value) ?? AGENT_DEFAULT;
+    if (keys.some((k) => perms.includes(k))) return staff;
+  }
+  redirect("/admin/clients");
 }
 
 /** True when proxy.ts granted this request's page to the signed-in agent. */
@@ -261,6 +283,23 @@ export async function recordAttempt(kind: AttemptKind, identifier: string, succe
 }
 
 /** True when failures for this identifier or this IP within the window reach `max`. */
+/**
+ * Staff password lockout. Counted per email AND address, so someone who only knows an admin's
+ * email can't lock them out from one machine: 5 wrong passwords per email from one IP, 20 from
+ * one IP in all, and 50 per email from everywhere (a spread-out guessing run) in 15 minutes.
+ */
+export async function tooManyPasswordAttempts(email: string) {
+  const ip = await clientIp();
+  const since = new Date(Date.now() - 15 * 60_000);
+  const q = "SELECT COUNT(*) FROM auth_attempts WHERE kind = 'admin_password' AND success = 0 AND created_at > ?";
+  const [fromHere, total, byIp] = await Promise.all([
+    ip ? db.count(`${q} AND identifier = ? AND ip = ?`, [since, email, ip]) : db.count(`${q} AND identifier = ? AND ip IS NULL`, [since, email]),
+    db.count(`${q} AND identifier = ?`, [since, email]),
+    ip ? db.count(`${q} AND ip = ?`, [since, ip]) : Promise.resolve(0),
+  ]);
+  return fromHere >= 5 || total >= 50 || byIp >= 20;
+}
+
 export async function tooManyAttempts(kind: AttemptKind, identifier: string, max: number, windowMinutes: number, opts: { countSuccess?: boolean } = {}) {
   const ip = await clientIp();
   const success = opts.countSuccess ? "" : "AND success = 0";
