@@ -3,7 +3,7 @@ import Link from "next/link";
 import { requireFullAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { parseAutomation, type AutomationRow } from "@/lib/automations";
-import { RECIPES } from "@/lib/automation-types";
+import { MESSAGE_STEPS, RECIPES, flatten, journeyChannels, sendMode } from "@/lib/automation-types";
 import { PageHeader } from "@/components/admin/ui";
 import { AutomationList, type ListItem } from "./AutomationList";
 import { AutomationTabs } from "./AutomationTabs";
@@ -33,6 +33,9 @@ export default async function AutomationsPage() {
       trigger: a.trigger.type,
       steps: a.stepList.length,
       icons: a.stepList.slice(0, 6).map((s) => s.type),
+      channels: journeyChannels(a.stepList),
+      review: flatten(a.stepList).some((s) => MESSAGE_STEPS.includes(s.type) && sendMode(s.config) === "review"),
+      scheduled: flatten(a.stepList).some((s) => MESSAGE_STEPS.includes(s.type) && sendMode(s.config) === "schedule"),
       runs: a.runs_total,
       lastRun: a.last_run_at,
       inFlight: inFlight.get(a.id) ?? 0,
@@ -53,7 +56,7 @@ export default async function AutomationsPage() {
           </Link>
         }
       />
-      <AutomationList items={items} recipes={RECIPES.map((r) => ({ key: r.key, name: r.name, description: r.description, trigger: r.trigger.type }))} />
+      <AutomationList items={items} recipes={RECIPES.map((r) => ({ key: r.key, name: r.name, description: r.description, trigger: r.trigger.type, channels: journeyChannels(r.steps()) }))} />
     </>
   );
 }

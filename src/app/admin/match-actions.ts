@@ -4,12 +4,13 @@ import { revalidatePath } from "next/cache";
 import { requireAdmin, requireStaff } from "@/lib/auth";
 import { loadClientFor } from "@/lib/crm";
 import {
-  AUTO_SEND_CHOICES,
+  cleanLeadMatchSettings,
   dismissDraft,
   draftClientId,
   draftMatches,
   leadMatchSettings,
   saveLeadMatchSettings,
+  type LeadMatchSettings,
   sendDraft,
   type SendDraftResult,
 } from "@/lib/lead-matches";
@@ -55,15 +56,11 @@ export async function draftMatchesForLead(clientId: string): Promise<{ ok: boole
     : { ok: false, error: "No new matches: they already have a draft waiting, or nothing new suits them." };
 }
 
-export async function saveMatchSettings(input: { welcome: boolean; drafts: boolean; autoSendHours: number }): Promise<{ ok: boolean; error?: string }> {
+export async function saveMatchSettings(input: LeadMatchSettings): Promise<{ ok: boolean; error?: string }> {
   await requireAdmin();
-  const hours = Number(input?.autoSendHours);
-  await saveLeadMatchSettings({
-    welcome: input?.welcome !== false,
-    drafts: input?.drafts !== false,
-    autoSendHours: (AUTO_SEND_CHOICES as readonly number[]).includes(hours) ? hours : (await leadMatchSettings()).autoSendHours,
-  });
+  await saveLeadMatchSettings(cleanLeadMatchSettings(input ?? {}, await leadMatchSettings()));
   revalidatePath("/admin/matches");
   revalidatePath("/admin/automations/new-leads");
+  revalidatePath("/admin/automations/approvals");
   return { ok: true };
 }

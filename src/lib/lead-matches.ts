@@ -16,11 +16,12 @@ import type { Client, ListingType, PropertyType } from "./types";
 
 // New-lead WhatsApp flow (Leads → Matches to approve):
 //   1. A new lead arrives (website enquiry or requirement, Facebook Lead Ads, an
-//      integration): they get the "enquiry_welcome" thank-you at once.
+//      integration): they get the "enquiry_welcome" thank-you at once (or it waits in
+//      Automations → Messages to approve when set to "Review first").
 //   2. The site picks their best matching live listings as a draft.
 //   3. The lead owner and the admins get "staff_matches_pending" on WhatsApp, and the draft
-//      waits in Matches to approve. Nothing goes to the client until someone sends it
-//      (or, if turned on, it is sent automatically after N hours, during the day only).
+//      waits in Matches to approve. Per message (new-lead matches / new listing) it is
+//      sent by a person, straight away, after N hours, or daily at a set time (settings.modes).
 //   4. Sending makes a private shortlist link (/s/<token>) and messages the client
 //      ("matches_ready", or "new_listing_for_you" for a single new listing).
 // The same queue gets one draft per suiting lead when a new listing goes live, and their
@@ -43,36 +44,90 @@ const DAY_END_IST = 21;
 /** A new listing is offered to at most this many leads. */
 const MAX_LEADS_PER_LISTING = 200;
 
+/**
+ * How a prepared message goes out:
+ *   now       straight away (automatic sends wait for daytime, 9 am to 9 pm)
+ *   review    waits for someone to send it (Matches to approve / Messages to approve)
+ *   auto      waits for review, sent by itself after autoSendHours if nobody did
+ *   schedule  waits, and everything waiting goes out daily at sendAt (India time)
+ */
+export type MatchSendMode = "now" | "review" | "auto" | "schedule";
+export type DraftKind = "new_lead" | "new_listing";
+
 export type LeadMatchSettings = {
   /** Thank-you message to every new lead. */
   welcome: boolean;
+  /** Thank-you: at once, or into Messages to approve. */
+  welcomeMode: "now" | "review";
   /** Draft matches for new leads and new listings. */
   drafts: boolean;
-  /** Send a draft nobody reviewed after this many hours; 0 = never (always wait for approval). */
+  /** Per message: matches for a new lead (and "show more options"), a new listing for a lead. */
+  modes: Record<DraftKind, { mode: MatchSendMode; hours: number; at: string }>;
+  /** Old setting (before per-message modes); kept in step with modes.new_lead. */
   autoSendHours: number;
 };
 
 const SETTINGS_KEY = "lead_matches";
 const SCAN_KEY = "lead_matches_scan_at";
-export const DEFAULT_LEAD_MATCH_SETTINGS: LeadMatchSettings = { welcome: true, drafts: true, autoSendHours: 0 };
 export const AUTO_SEND_CHOICES = [0, 2, 4, 8, 24] as const;
+const MODE_VALUES: MatchSendMode[] = ["now", "review", "auto", "schedule"];
+const HM = /^([01]\d|2[0-3]):[0-5]\d$/;
+const SCHED_KEY = "lead_matches_sent_on";
+export const DEFAULT_LEAD_MATCH_SETTINGS: LeadMatchSettings = {
+  welcome: true,
+  welcomeMode: "now",
+  drafts: true,
+  modes: { new_lead: { mode: "review", hours: 4, at: "10:00" }, new_listing: { mode: "review", hours: 4, at: "10:00" } },
+  autoSendHours: 0,
+};
+
+/** Checks settings from the database or a form; unknown values fall back to `base`. */
+export function cleanLeadMatchSettings(v: Partial<LeadMatchSettings> & { autoSendHours?: unknown }, base = DEFAULT_LEAD_MATCH_SETTINGS): LeadMatchSettings {
+  const oldHours = Number(v.autoSendHours);
+  const legacy = (AUTO_SEND_CHOICES as readonly number[]).includes(oldHours) && oldHours > 0;
+  const mode = (k: DraftKind) => {
+    const m = (v.modes as Partial<LeadMatchSettings["modes"]> | undefined)?.[k];
+    const b = base.modes[k];
+    if (!m) return legacy ? { mode: "auto" as const, hours: oldHours, at: b.at } : b;
+    const hours = Number(m.hours);
+    return {
+      mode: MODE_VALUES.includes(m.mode) ? m.mode : b.mode,
+      hours: (AUTO_SEND_CHOICES as readonly number[]).includes(hours) && hours > 0 ? hours : b.hours,
+      at: typeof m.at === "string" && HM.test(m.at) ? m.at : b.at,
+    };
+  };
+  const modes = { new_lead: mode("new_lead"), new_listing: mode("new_listing") };
+  return {
+    welcome: v.welcome !== false,
+    welcomeMode: v.welcomeMode === "review" ? "review" : "now",
+    drafts: v.drafts !== false,
+    modes,
+    autoSendHours: modes.new_lead.mode === "auto" ? modes.new_lead.hours : 0,
+  };
+}
 
 export async function leadMatchSettings(): Promise<LeadMatchSettings> {
   const row = await db.one<{ value: string }>("SELECT value FROM app_config WHERE name = ?", [SETTINGS_KEY]);
   try {
-    const v = JSON.parse(row?.value ?? "{}") as Partial<LeadMatchSettings>;
-    const hours = Number(v.autoSendHours);
-    return {
-      welcome: v.welcome !== false,
-      drafts: v.drafts !== false,
-      autoSendHours: (AUTO_SEND_CHOICES as readonly number[]).includes(hours) ? hours : 0,
-    };
+    return cleanLeadMatchSettings(JSON.parse(row?.value ?? "{}") as Partial<LeadMatchSettings>);
   } catch {
     return DEFAULT_LEAD_MATCH_SETTINGS;
   }
 }
 
 export async function saveLeadMatchSettings(s: LeadMatchSettings) {
+  // A daily time already past today starts tomorrow, not the moment it's saved.
+  const { day, hm } = istNow();
+  const row = await db.one<{ value: string }>("SELECT value FROM app_config WHERE name = ?", [SCHED_KEY]);
+  const sentOn = JSON.parse(row?.value ?? "{}") as Partial<Record<DraftKind, string>>;
+  let changed = false;
+  for (const k of ["new_lead", "new_listing"] as DraftKind[]) {
+    if (s.modes[k].mode === "schedule" && hm >= s.modes[k].at && sentOn[k] !== day) {
+      sentOn[k] = day;
+      changed = true;
+    }
+  }
+  if (changed) await db.run("INSERT INTO app_config (name, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)", [SCHED_KEY, JSON.stringify(sentOn)]);
   await db.run("INSERT INTO app_config (name, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)", [SETTINGS_KEY, JSON.stringify(s)]);
 }
 
@@ -215,14 +270,34 @@ export async function leadArrived(clientId: string, opts: { created: boolean }) 
       if (!recent) {
         const about = property ? `the ${property.title}, ${property.locality}` : (wants ?? "a property with us");
         const who = owner?.name ? `${firstName(owner.name)} from our team` : "Someone from our team";
-        const sent = await notify(phone, "enquiry_welcome", [firstName(client.name), about, who]);
-        if (sent.ok && !sent.suppressed) await logClientActivity({ clientId, type: "whatsapp", body: "Thank-you message sent on WhatsApp (automatic)." });
+        const params = [firstName(client.name), about, who];
+        const waiting = await db.count("SELECT COUNT(*) FROM message_approvals WHERE kind = 'welcome' AND phone = ? AND status = 'pending'", [phone]).catch(() => 0);
+        if (settings.welcomeMode === "review") {
+          if (!waiting)
+            await db.insert("message_approvals", {
+              id: uuid(),
+              kind: "welcome",
+              client_id: client.id,
+              phone,
+              channel: "whatsapp",
+              title: "Thank-you message (enquiry_welcome)",
+              preview: welcomePreview(params),
+              payload: JSON.stringify({ params }),
+            });
+        } else {
+          const sent = await notify(phone, "enquiry_welcome", params);
+          if (sent.ok && !sent.suppressed) await logClientActivity({ clientId, type: "whatsapp", body: "Thank-you message sent on WhatsApp (automatic)." });
+        }
       }
     }
 
     // 2. + 3. Matches for approval, and who to tell.
     const draft = settings.drafts ? await draftMatches(client, "new_lead") : null;
-    if (draft) {
+    if (draft && settings.modes.new_lead.mode === "now") {
+      inBackground("send matches", () => autoSendDue());
+      if (opts.created && owner?.phone)
+        await notify(owner.phone, "staff_new_lead", [client.name, displayPhone(client.phone), wants ?? (property ? property.title : "a property"), `${site.url}/admin/clients/${client.id}`]);
+    } else if (draft) {
       const what = `${draft.count} match${draft.count === 1 ? "" : "es"} for ${client.name}${wants ? ` (${wants.replace(/^an? /, "")})` : ""}`;
       await alertStaff([owner, ...(await activeAdmins())], what);
     } else if (opts.created && owner?.phone) {
@@ -231,6 +306,11 @@ export async function leadArrived(clientId: string, opts: { created: boolean }) 
   } catch (e) {
     console.error("[lead-matches] lead arrival failed", e);
   }
+}
+
+/** What the thank-you says, for review (the approved template's wording isn't stored here). */
+export function welcomePreview([name, about, who]: string[]) {
+  return `Hi ${name}, thank you for your enquiry about ${about}. ${who} will call you shortly.`;
 }
 
 /**
@@ -275,6 +355,11 @@ export async function listingWentLive(propertyId: string) {
     perOwner.set(c.assigned_to, (perOwner.get(c.assigned_to) ?? 0) + 1);
   }
   if (!total) return 0;
+  if (settings.modes.new_listing.mode === "now") {
+    // Goes out by itself: no "waiting for approval" alerts.
+    inBackground("send new-listing matches", () => autoSendDue());
+    return total;
+  }
   const leadsText = (n: number) => `${n} lead${n === 1 ? "" : "s"}`;
   const listingText = `${l.title} in ${l.locality} (${formatPrice(Number(l.price), l.listing_type)})`;
   const admins = await activeAdmins();
@@ -300,10 +385,18 @@ async function scanNewListings() {
 }
 
 async function remindWaiting() {
+  // Only drafts that wait for a person (not the ones that go out by themselves).
+  const { modes } = await leadMatchSettings();
+  const kinds = [
+    ...(["review", "auto"].includes(modes.new_lead.mode) ? ["new_lead", "more"] : []),
+    ...(["review", "auto"].includes(modes.new_listing.mode) ? ["new_listing"] : []),
+  ];
+  if (!kinds.length) return;
   const due = await db.all<{ id: string; client_id: string; property_ids: string; name: string; assigned_to: string | null }>(
     `SELECT d.id, d.client_id, d.property_ids, c.name, c.assigned_to FROM lead_match_drafts d JOIN clients c ON c.id = d.client_id
-      WHERE d.status = 'pending' AND d.reminded_at IS NULL AND d.created_at < UTC_TIMESTAMP(3) - INTERVAL ${REMIND_AFTER_HOURS} HOUR
+      WHERE d.status = 'pending' AND d.kind IN (?) AND d.reminded_at IS NULL AND d.created_at < UTC_TIMESTAMP(3) - INTERVAL ${REMIND_AFTER_HOURS} HOUR
       LIMIT 50`,
+    [kinds],
   );
   for (const d of due) {
     const claimed = await db.run("UPDATE lead_match_drafts SET reminded_at = UTC_TIMESTAMP(3) WHERE id = ? AND reminded_at IS NULL", [d.id]);
@@ -319,13 +412,35 @@ function isDaytimeIST(now = new Date()) {
   return h >= DAY_START_IST && h < DAY_END_IST;
 }
 
+/** India time "HH:MM" and date "YYYY-MM-DD". */
+function istNow(now = new Date()) {
+  const ist = new Date(now.getTime() + 330 * 60_000).toISOString();
+  return { day: ist.slice(0, 10), hm: ist.slice(11, 16) };
+}
+
+/** Drafts that go out by themselves: per message, now / after N hours (daytime) or at the daily time. */
 async function autoSendDue() {
-  const { autoSendHours } = await leadMatchSettings();
-  if (!autoSendHours || !isDaytimeIST()) return;
-  const due = await db.all<{ id: string }>(
-    `SELECT id FROM lead_match_drafts WHERE status = 'pending' AND created_at < UTC_TIMESTAMP(3) - INTERVAL ${autoSendHours} HOUR ORDER BY created_at LIMIT 20`,
-  );
-  for (const d of due) await sendDraft(d.id, null);
+  const { modes } = await leadMatchSettings();
+  const { day, hm } = istNow();
+  const sentOn = JSON.parse((await db.one<{ value: string }>("SELECT value FROM app_config WHERE name = ?", [SCHED_KEY]))?.value ?? "{}") as Partial<Record<DraftKind, string>>;
+  for (const kind of ["new_lead", "new_listing"] as DraftKind[]) {
+    const m = modes[kind];
+    // "Show more options" drafts follow the new-lead setting.
+    const kinds = kind === "new_lead" ? ["new_lead", "more"] : ["new_listing"];
+    let after = -1;
+    if ((m.mode === "now" || m.mode === "auto") && isDaytimeIST()) after = m.mode === "now" ? 0 : m.hours;
+    if (m.mode === "schedule" && hm >= m.at && sentOn[kind] !== day) {
+      sentOn[kind] = day;
+      await db.run("INSERT INTO app_config (name, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)", [SCHED_KEY, JSON.stringify(sentOn)]);
+      after = 0;
+    }
+    if (after < 0) continue;
+    const due = await db.all<{ id: string }>(
+      `SELECT id FROM lead_match_drafts WHERE status = 'pending' AND kind IN (?) AND created_at <= UTC_TIMESTAMP(3) - INTERVAL ${after} HOUR ORDER BY created_at LIMIT ${m.mode === "schedule" ? 200 : 20}`,
+      [kinds],
+    );
+    for (const d of due) await sendDraft(d.id, null);
+  }
 }
 
 let running = false;

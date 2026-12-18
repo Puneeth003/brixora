@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { deleteAutomation, duplicateAutomation, setAutomationEnabled } from "@/app/admin/automation-actions";
-import { stepMeta, triggerMeta, type StepType, type TriggerType } from "@/lib/automation-types";
+import { stepMeta, triggerMeta, type Channel, type StepType, type TriggerType } from "@/lib/automation-types";
+import { ChannelIcons } from "@/components/admin/ChannelIcon";
 import { formatDateTime } from "@/lib/format";
 
 export type ListItem = {
@@ -16,13 +17,18 @@ export type ListItem = {
   trigger: TriggerType;
   steps: number;
   icons: StepType[];
+  /** WhatsApp / email / webhook / CRM: every channel its steps use. */
+  channels: Channel[];
+  /** Has a message set to "Review first" / "Schedule". */
+  review: boolean;
+  scheduled: boolean;
   runs: number;
   lastRun: string | null;
   inFlight: number;
   problems: number;
 };
 
-type RecipeCard = { key: string; name: string; description: string; trigger: TriggerType };
+type RecipeCard = { key: string; name: string; description: string; trigger: TriggerType; channels: Channel[] };
 
 export function AutomationList({ items, recipes }: { items: ListItem[]; recipes: RecipeCard[] }) {
   const router = useRouter();
@@ -81,8 +87,11 @@ export function AutomationList({ items, recipes }: { items: ListItem[]; recipes:
                 </button>
                 <Link href={`/admin/automations/${it.id}`} className="min-w-0 flex-1">
                   <p className="flex flex-wrap items-center gap-2 text-base font-extrabold text-[var(--s-text)]">
+                    <ChannelIcons channels={it.channels} />
                     {it.name}
                     <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${it.enabled ? "bg-emerald-50 text-emerald-700" : "bg-[var(--s-seg)] text-[var(--s-muted)]"}`}>{it.enabled ? "On" : "Off"}</span>
+                    {it.review && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-800">Review first</span>}
+                    {it.scheduled && <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-bold text-sky-800">Scheduled sends</span>}
                     {it.problems > 0 && <span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-bold text-red-700">{it.problems} with errors this week</span>}
                   </p>
                   <p className="mt-1 flex flex-wrap items-center gap-1.5 text-sm text-[var(--s-muted)]">
@@ -137,8 +146,11 @@ export function AutomationList({ items, recipes }: { items: ListItem[]; recipes:
           </Link>
           {recipes.map((r) => (
             <Link key={r.key} href={`/admin/automations/new?recipe=${r.key}`} className="rounded-3xl bg-white p-5 ring-1 ring-[var(--s-border)] transition hover:ring-[var(--brand)]">
-              <p className="text-xs font-bold text-[var(--s-muted)]">
-                {triggerMeta(r.trigger).icon} {triggerMeta(r.trigger).label}
+              <p className="flex items-center justify-between gap-2 text-xs font-bold text-[var(--s-muted)]">
+                <span>
+                  {triggerMeta(r.trigger).icon} {triggerMeta(r.trigger).label}
+                </span>
+                <ChannelIcons channels={r.channels} size="sm" />
               </p>
               <p className="mt-1 font-extrabold">{r.name}</p>
               <p className="mt-1 text-sm text-[var(--s-muted)]">{r.description}</p>

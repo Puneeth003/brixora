@@ -96,6 +96,15 @@ export default async function RunsPage({ params, searchParams }: { params: Promi
                         </>
                       )}
                       {r.status === "waiting" && !next && r.resume_at && <> · finishing {formatDateTime(r.resume_at)}</>}
+                      {r.status === "waiting" && next && !r.resume_at && !r.waiting_reply && (
+                        <>
+                          {" "}
+                          · {stepMeta(next.type).label} waiting in{" "}
+                          <Link href="/admin/automations/approvals" className="font-semibold text-[var(--brand)]">
+                            Messages to approve
+                          </Link>
+                        </>
+                      )}
                     </span>
                   </span>
                   {r.error && <span className="max-w-[26rem] truncate text-xs font-semibold text-red-600">{r.error}</span>}

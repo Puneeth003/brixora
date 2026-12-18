@@ -5,6 +5,7 @@ import { requireFullAdmin } from "@/lib/auth";
 import { db, uuid } from "@/lib/db";
 import { SETTINGS_ENTITY_ID, logActivity } from "@/lib/activity";
 import { cleanSteps, cleanTrigger, journeyProblem, loadAutomation, stopRun, stopRuns } from "@/lib/automations";
+import { decideApproval } from "@/lib/message-approvals";
 import type { Step, Trigger } from "@/lib/automation-types";
 
 type Result = { ok: true; id: string } | { ok: false; error: string };
@@ -110,4 +111,13 @@ export async function stopAutomationRun(runId: string): Promise<Result> {
   const stopped = await stopRun(String(runId));
   refresh();
   return stopped ? { ok: true, id: String(runId) } : { ok: false, error: "This journey isn't waiting any more." };
+}
+
+/** Automations → Messages to approve: send or skip one waiting message. */
+export async function decideMessage(id: string, send: boolean): Promise<{ ok: boolean; error?: string }> {
+  const staff = await requireFullAdmin();
+  const res = await decideApproval(String(id ?? ""), staff.userId, Boolean(send));
+  revalidatePath("/admin/automations/approvals");
+  revalidatePath("/admin/automations", "layout");
+  return res;
 }

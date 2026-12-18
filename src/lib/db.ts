@@ -168,6 +168,7 @@ export type Table =
   // Automations (migration 020)
   | "automations"
   | "automation_runs"
+  | "message_approvals"
   | "wa_quick_replies"
   | "lead_shortlists"
   | "lead_shortlist_items"

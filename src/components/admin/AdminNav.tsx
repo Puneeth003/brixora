@@ -32,6 +32,8 @@ type Counts = {
   chats?: number;
   /** Lead matches waiting for approval that this person may send (Leads → Matches to approve). */
   matches?: number;
+  /** Admins: journey / thank-you messages set to "Review first" (Automations → Messages to approve). */
+  approvals?: number;
 };
 type Item = {
   href: string;
@@ -189,7 +191,7 @@ function sectionsFor({ role, isPartner, desk, perms }: NavContext, counts: Count
         // Broadcasts, Templates, Message log and Opt-outs are tabs inside this one item.
         { href: "/admin/broadcasts", label: "WhatsApp", icon: "messages", count: counts.failed, tone: "bad", match: ["/admin/templates", "/admin/messages"] },
         // Make.com / Zapier style journeys: trigger → steps (lib/automations). Admins only.
-        { href: "/admin/automations", label: "Automations", icon: "automations", count: matchCount, tone: "warn", match: ["/admin/matches"] },
+        { href: "/admin/automations", label: "Automations", icon: "automations", count: matchCount + (counts.approvals ?? 0), tone: "warn", match: ["/admin/matches"] },
         { href: "/admin/trash", label: "Bin", icon: "trash" },
         { href: "/admin/settings", label: "Settings", icon: "settings" },
       ],

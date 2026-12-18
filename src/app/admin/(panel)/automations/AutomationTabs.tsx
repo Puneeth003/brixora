@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { pendingApprovalCount } from "@/lib/message-approvals";
 
 // Sub-navigation for Automations (admins): everything that runs by itself lives here.
 //   Journeys            the drag-and-click builder (lib/automations)
@@ -6,10 +7,11 @@ import Link from "next/link";
 //   WhatsApp replies    welcome, away and keyword auto-replies (lib/wa-inbox settings)
 //   WhatsApp notifications  the messages the website sends on events, and their templates
 //   New-lead messages   thank-you, auto-picked matches, auto-send (lib/lead-matches settings)
+//   Messages to approve journey messages and thank-yous set to "Review first" (lib/message-approvals)
 //   Matches to approve  the matches waiting for someone to send (/admin/matches)
 // The sidebar has one Automations item for all of them.
 
-export type AutomationTab = "journeys" | "routing" | "replies" | "notifications" | "new-leads" | "matches";
+export type AutomationTab = "journeys" | "routing" | "replies" | "notifications" | "new-leads" | "approvals" | "matches";
 
 const TABS: { key: AutomationTab; href: string; label: string }[] = [
   { key: "journeys", href: "/admin/automations", label: "Journeys" },
@@ -17,16 +19,18 @@ const TABS: { key: AutomationTab; href: string; label: string }[] = [
   { key: "replies", href: "/admin/automations/whatsapp-replies", label: "WhatsApp auto-replies" },
   { key: "notifications", href: "/admin/automations/whatsapp-notifications", label: "WhatsApp notifications" },
   { key: "new-leads", href: "/admin/automations/new-leads", label: "New-lead messages" },
+  { key: "approvals", href: "/admin/automations/approvals", label: "Messages to approve" },
   { key: "matches", href: "/admin/matches", label: "Matches to approve" },
 ];
 
-export function AutomationTabs({ active, matches = 0 }: { active: AutomationTab; matches?: number }) {
+export async function AutomationTabs({ active, matches = 0 }: { active: AutomationTab; matches?: number }) {
+  const approvals = await pendingApprovalCount();
   return (
     <nav aria-label="Automations" className="mb-6 max-w-full overflow-x-auto">
       <div className="inline-flex gap-0.5 rounded-2xl bg-[var(--s-seg)] p-1">
         {TABS.map((t) => {
           const on = active === t.key;
-          const count = t.key === "matches" ? matches : 0;
+          const count = t.key === "matches" ? matches : t.key === "approvals" ? approvals : 0;
           return (
             <Link
               key={t.key}

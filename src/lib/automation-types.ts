@@ -155,6 +155,65 @@ export const STEPS: { type: StepType; label: string; hint: string; icon: string;
 
 export const STEP_GROUPS: StepGroup[] = ["WhatsApp", "Messages", "Timing", "Logic", "Lead"];
 
+// ---------------------------------------------------------------------------
+// Channels (the icons on the Journeys list) and when a message is sent
+// ---------------------------------------------------------------------------
+
+export type Channel = "whatsapp" | "email" | "webhook" | "crm";
+export const CHANNELS: { key: Channel; label: string }[] = [
+  { key: "whatsapp", label: "WhatsApp" },
+  { key: "email", label: "Email" },
+  { key: "webhook", label: "Another app (webhook)" },
+  { key: "crm", label: "Leads / CRM" },
+];
+const STEP_CHANNEL: Partial<Record<StepType, Channel>> = {
+  send_template: "whatsapp",
+  send_text: "whatsapp",
+  chat_status: "whatsapp",
+  send_email: "email",
+  email_staff: "email",
+  webhook: "webhook",
+  change_stage: "crm",
+  assign: "crm",
+  add_tag: "crm",
+  remove_tag: "crm",
+  reminder: "crm",
+  note: "crm",
+  set_temperature: "crm",
+  set_follow_up: "crm",
+  prepare_matches: "crm",
+  offer_listing: "crm",
+};
+/** Every channel a journey uses (branches included), in the order of CHANNELS. */
+export function journeyChannels(steps: Step[]): Channel[] {
+  const used = new Set(flatten(steps).map((s) => STEP_CHANNEL[s.type]).filter(Boolean));
+  return CHANNELS.map((c) => c.key).filter((k) => used.has(k));
+}
+
+/** Steps that send a message to the lead: they can go out now, wait for review, or be scheduled. */
+export const MESSAGE_STEPS: StepType[] = ["send_template", "send_text", "send_email"];
+export type SendMode = "now" | "review" | "schedule";
+export const SEND_MODES: { value: SendMode; label: string; hint: string }[] = [
+  { value: "now", label: "Send immediately", hint: "Goes out as soon as the journey reaches it" },
+  { value: "review", label: "Review first", hint: "Waits in Messages to approve; the journey goes on once someone sends or skips it" },
+  { value: "schedule", label: "Schedule", hint: "Goes out at a set time of day, or when you're open" },
+];
+export const sendMode = (c: StepConfig): SendMode => (str(c.send) === "review" || str(c.send) === "schedule" ? (str(c.send) as SendMode) : "now");
+/** Schedule: "business" (next business hours) or a time of day "HH:MM" (India time). */
+export const isSendAt = (v: string) => v === "business" || /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+export function describeSend(c: StepConfig) {
+  const m = sendMode(c);
+  if (m === "review") return "after review";
+  if (m === "schedule") return str(c.sendAt) === "business" ? "in business hours" : `at ${timeLabel(str(c.sendAt))}`;
+  return "";
+}
+/** "09:30" → "9:30 am". */
+export function timeLabel(hm: string) {
+  const [h, m] = hm.split(":").map(Number);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return hm;
+  return `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h < 12 ? "am" : "pm"}`;
+}
+
 export const CONDITIONS: { field: ConditionField; label: string; ops: { value: string; label: string }[]; needsValue: boolean }[] = [
   { field: "replied", label: "Customer replied on WhatsApp (since this journey started)", ops: [{ value: "yes", label: "Yes" }, { value: "no", label: "No" }], needsValue: false },
   { field: "stage", label: "Lead's stage", ops: [{ value: "is", label: "is" }, { value: "not", label: "is not" }], needsValue: true },
@@ -356,6 +415,7 @@ export function blankStep(type: StepType): Step {
 
 export function stepProblem(s: Step): string | null {
   const c = s.config;
+  if (MESSAGE_STEPS.includes(s.type) && sendMode(c) === "schedule" && !isSendAt(str(c.sendAt))) return "Pick when to send it.";
   switch (s.type) {
     case "send_template":
       return str(c.name) ? null : "Pick a template.";

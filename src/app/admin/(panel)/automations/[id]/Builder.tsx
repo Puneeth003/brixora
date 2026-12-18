@@ -8,6 +8,8 @@ import { saveAutomation } from "@/app/admin/automation-actions";
 import { loadChatTemplates, type ChatTemplate } from "@/app/admin/chat-actions";
 import {
   CONDITIONS,
+  MESSAGE_STEPS,
+  SEND_MODES,
   STEPS,
   STEP_GROUPS,
   DEAL_EVENTS,
@@ -24,6 +26,7 @@ import {
   VARIABLES,
   blankStep,
   cloneStep,
+  describeSend,
   findStep,
   flatten,
   insertStep,
@@ -31,6 +34,7 @@ import {
   list,
   moveStep,
   removeStep,
+  sendMode,
   stepMeta,
   stepProblem,
   str,
@@ -624,6 +628,11 @@ function StepCard({ step, ctx }: { step: Step; ctx: CanvasCtx }) {
           </span>
           <span className="block font-extrabold">{m.label}</span>
           <span className="block text-sm break-words text-[var(--s-muted)]">{describe(step, ctx.lookups)}</span>
+          {MESSAGE_STEPS.includes(step.type) && sendMode(step.config) !== "now" && (
+            <span className={`mt-1.5 inline-block rounded-full px-2 py-0.5 text-[11px] font-bold ${sendMode(step.config) === "review" ? "bg-amber-50 text-amber-800" : "bg-sky-50 text-sky-800"}`}>
+              {sendMode(step.config) === "review" ? "⏸ Review first" : `🕘 Sends ${describeSend(step.config)}`}
+            </span>
+          )}
         </span>
       </div>
       {problem && <p className="mt-2 text-xs font-semibold text-amber-700">{problem}</p>}
@@ -1050,7 +1059,7 @@ function StepPanel({ step, lookups, onChange, onDelete, onClose }: { step: Step;
   let body: React.ReactNode = null;
   switch (step.type) {
     case "send_template":
-      body = <TemplateFields c={c} set={set} onReplace={onChange} />;
+      body = <TemplateFields c={c} set={set} onReplace={(n) => onChange({ ...n, send: c.send, sendAt: c.sendAt })} />;
       break;
     case "send_text":
       body = (
@@ -1177,12 +1186,63 @@ function StepPanel({ step, lookups, onChange, onDelete, onClose }: { step: Step;
     <div className="space-y-4">
       <PanelHead icon={m.icon} color={m.color} title={m.label} hint={m.hint} onClose={onClose} />
       {body}
+      {MESSAGE_STEPS.includes(step.type) && <WhenToSend c={c} set={set} />}
       {problem && <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">{problem}</p>}
       <div className="border-t border-[var(--s-border)] pt-4">
         <button type="button" onClick={onDelete} className="btn-ghost px-3 text-sm text-red-600">
           Delete this step{step.type === "condition" ? " (and both branches)" : ""}
         </button>
       </div>
+    </div>
+  );
+}
+
+/** 6:00 am to 10:00 pm, every half hour (India time). */
+const SEND_TIMES = Array.from({ length: 33 }, (_, i) => {
+  const h = 6 + Math.floor(i / 2);
+  const half = i % 2 === 1;
+  return { value: `${String(h).padStart(2, "0")}:${half ? "30" : "00"}`, label: `At ${h % 12 || 12}:${half ? "30" : "00"} ${h < 12 ? "am" : "pm"}` };
+});
+
+/** Message steps: send now, wait for review (Messages to approve), or at a time. */
+function WhenToSend({ c, set }: { c: StepConfig; set: (p: StepConfig) => void }) {
+  const mode = sendMode(c);
+  return (
+    <div className="space-y-3 rounded-2xl bg-[var(--s-seg)] p-3">
+      <p className={labelCls}>When to send</p>
+      <div className="grid grid-cols-3 gap-1 rounded-xl bg-white p-1">
+        {SEND_MODES.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            aria-pressed={mode === o.value}
+            onClick={() => set(o.value === "schedule" ? { send: o.value, sendAt: str(c.sendAt) || "10:00" } : { send: o.value })}
+            className={`rounded-lg px-2 py-1.5 text-xs font-bold transition ${mode === o.value ? "bg-[var(--brand)] text-white" : "text-[var(--s-muted)] hover:bg-[var(--s-seg)]"}`}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+      <p className="text-xs text-[var(--s-muted)]">{SEND_MODES.find((o) => o.value === mode)?.hint}</p>
+      {mode === "schedule" && (
+        <Dropdown
+          label="Send"
+          variant="field"
+          value={str(c.sendAt) || "10:00"}
+          onChange={(v) => set({ sendAt: v })}
+          options={[{ value: "business", label: "When you're open (business hours)" }, ...SEND_TIMES]}
+          searchable
+        />
+      )}
+      {mode === "review" && (
+        <p className="text-xs text-[var(--s-muted)]">
+          Shows up in{" "}
+          <Link href="/admin/automations/approvals" className="font-semibold text-[var(--brand)]">
+            Automations → Messages to approve
+          </Link>
+          . Skipping it lets the journey go on without sending.
+        </p>
+      )}
     </div>
   );
 }

@@ -14,6 +14,7 @@ import { ensureConversation, inboxSettings, isBusinessHours, sendChatTemplate, s
 import {
   CONDITIONS,
   MAX_STEPS,
+  MESSAGE_STEPS,
   branchStart,
   findStep,
   flatten,
@@ -21,7 +22,9 @@ import {
   isLeadTrigger,
   isTriggerType,
   list,
+  describeSend,
   nextAfter,
+  sendMode,
   stepMeta,
   stepProblem,
   str,
@@ -689,7 +692,8 @@ async function runDue() {
 
 type Lead = Client & { owner_name: string | null; owner_phone: string | null; property_title: string | null };
 
-type Outcome = { next: "continue" } | { next: "goto"; id: string | null } | { next: "wait"; ms: number; reply: boolean } | { next: "stop" };
+// "hold": stay on this step (review: until someone decides, ms null; schedule: ms).
+type Outcome = { next: "continue" } | { next: "goto"; id: string | null } | { next: "wait"; ms: number; reply: boolean } | { next: "hold"; ms: number | null } | { next: "stop" };
 
 const entry = (step: Step | null, label: string, ok: boolean, text: string): RunLogEntry => ({ at: new Date().toISOString(), step: step?.id ?? null, label, ok, text: text.slice(0, 500) });
 
@@ -757,6 +761,11 @@ async function runStep(a: Automation, run: RunRow, step: Step, log: RunLogEntry[
     if (!lead) fail("Skipped: this number isn't a lead.");
     return Boolean(lead);
   };
+
+  if (MESSAGE_STEPS.includes(step.type)) {
+    const held = await messageGate(run, step, lead, phone, ctx, f, ok);
+    if (held) return held;
+  }
 
   switch (step.type) {
     case "send_template": {
@@ -968,6 +977,107 @@ async function runStep(a: Automation, run: RunRow, step: Step, log: RunLogEntry[
   }
 }
 
+/** Context key for a message step's review / schedule state. */
+const sendKey = (stepId: string) => `send:${stepId}`;
+
+async function setContext(run: RunRow, patch: Record<string, string>) {
+  const ctx = { ...json<Record<string, string>>(run.context, {}), ...patch };
+  run.context = JSON.stringify(ctx);
+  await db.update("automation_runs", { context: run.context }, "id = ?", [run.id]);
+}
+
+/**
+ * "When to send" on a message step. Null = send now. Review: the message goes to Messages to
+ * approve and the run holds on this step until someone sends (context "approved") or skips it.
+ * Schedule: the run holds until the time, then sends (context "due").
+ */
+async function messageGate(
+  run: RunRow,
+  step: Step,
+  lead: Lead | null,
+  phone: string | null,
+  ctx: Record<string, string>,
+  f: (text: string) => Promise<string>,
+  ok: (text: string) => void,
+): Promise<Outcome | null> {
+  const c = step.config;
+  const mode = sendMode(c);
+  const state = ctx[sendKey(step.id)];
+  if (mode === "now" || state === "approved" || state === "due") return null;
+  if (state === "skipped") {
+    ok("Not sent: skipped in review.");
+    return { next: "continue" };
+  }
+  if (mode === "schedule") {
+    const at = str(c.sendAt);
+    const ms = at === "business" ? msUntilOpen(await inboxSettings(), Date.now()) : msUntilTime(at, Date.now());
+    if (!ms) return null;
+    await setContext(run, { [sendKey(step.id)]: "due" });
+    ok(`Scheduled: sending ${describeSend(c)} (in ${ms >= 3_600_000 ? `${Math.round(ms / 3_600_000)} h` : `${Math.max(1, Math.round(ms / 60_000))} min`}).`);
+    return { next: "hold", ms };
+  }
+  // Review first. Nothing to review when it couldn't go anyway: the send below logs why.
+  const email = step.type === "send_email";
+  if (email ? !lead?.email : !phone) return null;
+  const preview =
+    step.type === "send_email"
+      ? `${await f(str(c.subject))}\n\n${await f(str(c.text))}`
+      : step.type === "send_text"
+        ? await f(str(c.text))
+        : await (async () => {
+            const body = await Promise.all(list(c.body).map((v) => f(v)));
+            return (str(c.bodyText) || `Template ${str(c.name)}`).replace(/\{\{(\d+)\}\}/g, (m, n: string) => body[Number(n) - 1] ?? m);
+          })();
+  const a = await db.one<{ name: string }>("SELECT name FROM automations WHERE id = ?", [run.automation_id]);
+  await db.insert("message_approvals", {
+    id: uuid(),
+    kind: "journey",
+    run_id: run.id,
+    step_id: step.id,
+    client_id: lead?.id ?? null,
+    phone: phone ?? null,
+    channel: email ? "email" : "whatsapp",
+    title: `${a?.name ?? "Journey"}: ${stepMeta(step.type).label}${step.type === "send_template" ? ` (${str(c.name)})` : ""}`.slice(0, 200),
+    preview: preview.slice(0, 4000),
+    payload: email ? JSON.stringify({ to: lead?.email }) : null,
+  });
+  await setContext(run, { [sendKey(step.id)]: "pending" });
+  ok("Waiting for review in Messages to approve.");
+  return { next: "hold", ms: null };
+}
+
+/** Time until the next HH:MM in India time; 0 when it is that minute now. */
+function msUntilTime(hm: string, now: number) {
+  const [h, m] = hm.split(":").map(Number);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return 0;
+  const ist = new Date(now + 330 * 60_000);
+  const nowMin = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+  let diff = h * 60 + m - nowMin;
+  if (diff === 0) return 0;
+  if (diff < 0) diff += 1440;
+  return diff * 60_000 - ist.getUTCSeconds() * 1000;
+}
+
+/**
+ * Someone sent or skipped a journey message in review: the run carries on from that step
+ * straight away. Returns the send's error, if it failed.
+ */
+export async function resumeReviewed(runId: string, stepId: string, send: boolean): Promise<{ ok: boolean; error?: string }> {
+  const run = await db.one<RunRow>("SELECT * FROM automation_runs WHERE id = ?", [runId]);
+  if (!run || run.status !== "waiting" || run.step_id !== stepId) return { ok: false, error: "This journey has moved on or was stopped." };
+  if (json<Record<string, string>>(run.context, {})[sendKey(stepId)] !== "pending") return { ok: false, error: "This message was already decided." };
+  await setContext(run, { [sendKey(stepId)]: send ? "approved" : "skipped" });
+  const claimed = await db.run("UPDATE automation_runs SET status = 'running', resume_at = NULL WHERE id = ? AND status = 'waiting'", [runId]);
+  if (!claimed.affectedRows) return { ok: false, error: "This journey has moved on or was stopped." };
+  const startedAt = new Date().toISOString();
+  await executeRun(runId);
+  if (!send) return { ok: true };
+  const after = await db.one<{ log: string | null }>("SELECT log FROM automation_runs WHERE id = ?", [runId]);
+  const mine = json<RunLogEntry[]>(after?.log ?? null, []).filter((l) => l.step === stepId && l.at >= startedAt);
+  const bad = mine.find((l) => !l.ok);
+  return bad ? { ok: false, error: bad.text } : { ok: true };
+}
+
 /** Time until business hours (Live chat settings, India time); 0 when open now. Looks 8 days ahead. */
 function msUntilOpen(s: Awaited<ReturnType<typeof inboxSettings>>, now: number) {
   if (!s.days.length || isBusinessHours(s, now)) return 0;
@@ -1089,6 +1199,9 @@ async function executeRun(runId: string) {
     const failed = log.slice(before).find((l) => !l.ok);
     if (failed) lastError = failed.text;
     if (out.next === "stop") return save({ status: "done", step_id: null, resume_at: null, waiting_reply: false, error: lastError });
+    if (out.next === "hold") {
+      return save({ status: "waiting", step_id: step.id, resume_at: out.ms === null ? null : new Date(Date.now() + out.ms), waiting_reply: false, error: lastError });
+    }
     if (out.next === "wait") {
       return save({ status: "waiting", step_id: nextAfter(a.stepList, step.id), resume_at: new Date(Date.now() + out.ms), waiting_reply: out.reply, error: lastError });
     }

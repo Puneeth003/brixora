@@ -11,6 +11,7 @@ import { getSite } from "@/lib/site-settings";
 import { reminderBadgeCount } from "@/lib/reminders";
 import { unreadChats } from "@/lib/wa-inbox";
 import { pendingDraftCount } from "@/lib/lead-matches";
+import { pendingApprovalCount } from "@/lib/message-approvals";
 import { fromNow, startOfTodayIstIso } from "@/lib/time";
 import { AdminSidebar, UserCard } from "@/components/admin/AdminNav";
 import { adminSignOut } from "../actions";
@@ -110,6 +111,8 @@ async function Shell({ children }: { children: React.ReactNode }) {
   ]);
   // Lead matches waiting for approval (table from migration 018; 0 if it isn't there yet).
   const matches = partner ? 0 : await pendingDraftCount(staff).catch(() => 0);
+  // Messages set to "Review first" (migration 021; 0 if it isn't there yet). Admins only.
+  const approvals = staff.role === "admin" ? await pendingApprovalCount() : 0;
   // WhatsApp chats with unread customer messages (table from migration 019; 0 if missing).
   const chats = partner ? 0 : await unreadChats(staff).catch(() => 0);
   const color = (name: string) => {
@@ -152,6 +155,7 @@ async function Shell({ children }: { children: React.ReactNode }) {
           reminders,
           chats,
           matches,
+          approvals,
         }}
         footer={<UserCard name={displayName} email={staff.email} role={partner ? "partner" : staff.role} signOut={signOut} />}
       />
