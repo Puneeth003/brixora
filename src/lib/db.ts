@@ -137,6 +137,7 @@ export type Table =
   | "app_config"
   | "deal_staff"
   | "bin_items"
+  | "backup_requests"
   | "users"
   | "sessions"
   | "otp_codes"

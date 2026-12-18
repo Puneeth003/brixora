@@ -252,6 +252,8 @@ export type AttemptKind =
   | "reset_send"
   | "reset_verify"
   | "password_change"
+  | "backup_send"
+  | "backup_verify"
   | "enquiry";
 
 export async function recordAttempt(kind: AttemptKind, identifier: string, success: boolean) {

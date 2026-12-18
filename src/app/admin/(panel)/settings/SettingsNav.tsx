@@ -23,7 +23,9 @@ export const LEAD_SETUP_PAGES = [
 ] as const;
 /** Deal setup pages (admins). */
 export const DEAL_SETUP_PAGES = [{ key: "commission", href: "/admin/settings/commission", label: "Commission", hint: "Standard brokerage fee and shares" }] as const;
-export type LeadSetupKey = (typeof LEAD_SETUP_PAGES)[number]["key"] | (typeof DEAL_SETUP_PAGES)[number]["key"];
+/** Data pages (full admins only). */
+export const DATA_PAGES = [{ key: "backup", href: "/admin/settings/backup", label: "Backup", hint: "Download the whole database (.sql)" }] as const;
+export type LeadSetupKey = (typeof LEAD_SETUP_PAGES)[number]["key"] | (typeof DEAL_SETUP_PAGES)[number]["key"] | (typeof DATA_PAGES)[number]["key"];
 
 function NavLink({ href, label, hint, on }: { href: string; label: string; hint: string; on: boolean }) {
   return (
@@ -58,6 +60,10 @@ export function SettingsNav({ active, isAdmin }: { active: SettingsSectionKey | 
             ))}
             <li className="hidden px-3 pt-4 pb-1 text-[11px] font-extrabold tracking-[0.08em] text-[var(--s-muted)] uppercase md:block">Deals</li>
             {DEAL_SETUP_PAGES.map((p) => (
+              <NavLink key={p.key} href={p.href} label={p.label} hint={p.hint} on={p.key === active} />
+            ))}
+            <li className="hidden px-3 pt-4 pb-1 text-[11px] font-extrabold tracking-[0.08em] text-[var(--s-muted)] uppercase md:block">Data</li>
+            {DATA_PAGES.map((p) => (
               <NavLink key={p.key} href={p.href} label={p.label} hint={p.hint} on={p.key === active} />
             ))}
           </>

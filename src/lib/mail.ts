@@ -123,6 +123,28 @@ export async function passwordResetEmail({ name, code, minutes }: { name: string
   };
 }
 
+/** Code that unlocks a database backup download (Settings → Backup). */
+export async function backupCodeEmail({ name, code, minutes, ip }: { name: string | null; code: string; minutes: number; ip: string | null }) {
+  const site = await getSite();
+  const hi = name || "there";
+  const boxes = code
+    .split("")
+    .map((d) => `<td style="width:44px;height:52px;border:1.5px solid #d4d4d8;border-radius:10px;font-size:26px;font-weight:800;text-align:center">${esc(d)}</td>`)
+    .join('<td style="width:8px"></td>');
+  const from = ip ? ` from ${ip}` : "";
+  return {
+    subject: `${code} is your ${site.name} backup code`,
+    text: `Hi ${hi},\n\nSomeone signed in as you asked to download a full backup of the ${site.name} database${from}.\nYour code is: ${code}\nIt expires in ${minutes} minutes.\n\nIf this wasn't you, don't share the code and change your password now.\n\n— ${site.name}`,
+    html: layout(
+      site,
+      `<p style="margin:0 0 12px">Hi <strong>${esc(hi)}</strong>,</p>
+<p style="margin:0 0 20px">A full backup of the ${esc(site.name)} database was requested from your account${esc(from)}. Enter this code to download it. It expires in <strong>${minutes} minutes</strong>.</p>
+<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 auto 20px"><tr>${boxes}</tr></table>
+<p style="margin:0;color:#b91c1c;font-size:13px;font-weight:600">If this wasn't you, don't share the code and change your password now. The backup holds every lead, owner and listing.</p>`,
+    ),
+  };
+}
+
 /** Member sign-in code (the email alternative to the WhatsApp code). */
 export async function loginCodeEmail({ name, code, minutes }: { name: string | null; code: string; minutes: number }) {
   const site = await getSite();
