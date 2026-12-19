@@ -21,15 +21,22 @@ export const metadata: Metadata = { title: "Broadcast report" };
 
 const PER_PAGE = 50;
 
+// Same numbers as the stat cards above (Sent includes delivered and read; Delivered includes
+// read), so clicking a card lists exactly those people. Kept in step with export/route.ts.
 const RECIPIENT_TABS = [
   { key: "all", label: "All", where: "" },
+  { key: "sent", label: "Sent", where: "AND status IN ('sent', 'delivered', 'read')" },
+  { key: "delivered", label: "Delivered", where: "AND status IN ('delivered', 'read')" },
+  { key: "read", label: "Read", where: "AND status = 'read'" },
+  { key: "unread", label: "Not read", where: "AND status IN ('sent', 'delivered')" },
+  { key: "replied", label: "Replied", where: "AND replied_at IS NOT NULL" },
   { key: "failed", label: "Failed", where: "AND status = 'failed'" },
   { key: "pending", label: "Pending", where: "AND status IN ('pending', 'sending')" },
-  { key: "sent", label: "Sent", where: "AND status = 'sent'" },
-  { key: "delivered", label: "Delivered", where: "AND status = 'delivered'" },
-  { key: "read", label: "Read", where: "AND status = 'read'" },
-  { key: "replied", label: "Replied", where: "AND replied_at IS NOT NULL" },
+  { key: "skipped", label: "Skipped", where: "AND status = 'skipped'" },
 ] as const;
+
+/** Live chat for a number: the whole conversation (this broadcast included), reply or send a template. */
+const chatHref = (phone: string) => `/admin/chats?c=${phone.replace(/\D/g, "")}`;
 
 const RECIPIENT_STYLE: Record<string, string> = {
   pending: "bg-zinc-100 text-zinc-700",
@@ -156,6 +163,24 @@ export default async function BroadcastReportPage({ params, searchParams }: Page
     ),
   ]);
 
+  // Who these numbers are in the CRM, and the first thing each replied after the broadcast.
+  const phones = recipients.map((r) => r.phone);
+  const [leads, replies] = phones.length
+    ? await Promise.all([
+        db.all<{ id: string; name: string; phone: string }>("SELECT id, name, phone FROM clients WHERE phone IN (?) AND deleted_at IS NULL", [phones]),
+        db.all<{ phone: string; kind: string; body: string | null; created_at: string }>(
+          "SELECT phone, kind, body, created_at FROM wa_chat_messages WHERE direction = 'in' AND phone IN (?) AND created_at >= ? ORDER BY created_at",
+          [phones, b.started_at ?? b.created_at],
+        ),
+      ])
+    : [[], []];
+  const leadOf = new Map(leads.map((l) => [l.phone, l]));
+  const replyOf = (r: RecipientRow) => {
+    if (!r.replied_at) return null;
+    const m = replies.find((x) => x.phone === r.phone && (!r.sent_at || x.created_at >= r.sent_at));
+    return m ? (m.body?.trim() || `(${m.kind})`) : null;
+  };
+
   const ok = accepted(counts);
   const delivered = counts.delivered + counts.read;
   const waiting = counts.pending + counts.sending;
@@ -163,10 +188,12 @@ export default async function BroadcastReportPage({ params, searchParams }: Page
     all: counts.total,
     failed: counts.failed,
     pending: waiting,
-    sent: counts.sent,
-    delivered: counts.delivered,
+    sent: counts.sent + counts.delivered + counts.read,
+    delivered: counts.delivered + counts.read,
     read: counts.read,
+    unread: counts.sent + counts.delivered,
     replied: counts.replied,
+    skipped: counts.skipped,
   };
   const href = (key: string, pg = 1) => {
     const q = new URLSearchParams();
@@ -175,6 +202,7 @@ export default async function BroadcastReportPage({ params, searchParams }: Page
     const s = q.toString();
     return `/admin/broadcasts/${id}${s ? `?${s}` : ""}`;
   };
+  const list = (key: string) => `${href(key)}#recipients`;
 
   return (
     <>
@@ -212,13 +240,13 @@ export default async function BroadcastReportPage({ params, searchParams }: Page
       </dl>
 
       <div className="s-stats mb-5">
-        <StatCard label="Recipients" value={counts.total} />
-        <StatCard label="Sent" value={ok} />
-        <StatCard label="Delivered" value={delivered} />
-        <StatCard label="Read" value={counts.read} />
-        <StatCard label="Replied" value={counts.replied} />
-        <StatCard label="Failed" value={counts.failed} tone={counts.failed ? "bad" : "default"} />
-        <StatCard label="Pending" value={waiting} />
+        <StatCard label="Recipients" value={counts.total} href={list("all")} />
+        <StatCard label="Sent" value={ok} href={list("sent")} />
+        <StatCard label="Delivered" value={delivered} href={list("delivered")} />
+        <StatCard label="Read" value={counts.read} href={list("read")} />
+        <StatCard label="Replied" value={counts.replied} href={list("replied")} />
+        <StatCard label="Failed" value={counts.failed} tone={counts.failed ? "bad" : "default"} href={list("failed")} />
+        <StatCard label="Pending" value={waiting} href={list("pending")} />
         <StatCard label="Delivered rate" value={pct(delivered, ok)} />
         <StatCard label="Read rate" value={pct(counts.read, ok)} />
       </div>
@@ -261,7 +289,7 @@ export default async function BroadcastReportPage({ params, searchParams }: Page
         </section>
       </div>
 
-      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+      <div id="recipients" className="mb-4 flex scroll-mt-6 flex-wrap items-end justify-between gap-3">
         <SectionHeading className="!mb-0" count={counts.total}>
           Recipients
         </SectionHeading>
@@ -269,7 +297,11 @@ export default async function BroadcastReportPage({ params, searchParams }: Page
           Download CSV
         </a>
       </div>
-      <Tabs active={tab.key} tabs={RECIPIENT_TABS.map((t) => ({ key: t.key, label: t.label, href: href(t.key), count: tabCount[t.key] }))} />
+      <Tabs
+        active={tab.key}
+        tabs={RECIPIENT_TABS.filter((t) => t.key !== "skipped" || counts.skipped).map((t) => ({ key: t.key, label: t.label, href: list(t.key), count: tabCount[t.key] }))}
+      />
+      <p className="mb-3 text-xs text-[var(--s-muted)]">Click a number or Open chat to see the whole WhatsApp conversation with that person and reply.</p>
 
       {recipients.length ? (
         <>
@@ -283,6 +315,7 @@ export default async function BroadcastReportPage({ params, searchParams }: Page
                 <th>Error</th>
                 <th>Sent</th>
                 <th>Replied</th>
+                <th />
               </tr>
             </thead>
             <tbody>
@@ -291,8 +324,20 @@ export default async function BroadcastReportPage({ params, searchParams }: Page
                 const vars = [...(p.header ?? []), ...(p.body ?? [])].join(" | ");
                 return (
                   <tr key={r.id}>
-                    <td className="font-semibold whitespace-nowrap tabular-nums">{displayPhone(r.phone)}</td>
-                    <td className="max-w-40 truncate">{r.name ?? <span className="text-[var(--s-muted)]">—</span>}</td>
+                    <td className="whitespace-nowrap">
+                      <Link href={chatHref(r.phone)} className="font-semibold tabular-nums hover:text-[var(--brand)] hover:underline" title="Open chat">
+                        {displayPhone(r.phone)}
+                      </Link>
+                    </td>
+                    <td className="max-w-40 truncate">
+                      {leadOf.get(r.phone) ? (
+                        <Link href={`/admin/clients/${leadOf.get(r.phone)!.id}`} className="font-semibold hover:text-[var(--brand)] hover:underline" title="Open lead">
+                          {r.name ?? leadOf.get(r.phone)!.name}
+                        </Link>
+                      ) : (
+                        (r.name ?? <span className="text-[var(--s-muted)]">—</span>)
+                      )}
+                    </td>
                     <td className="max-w-xs truncate text-xs text-[var(--s-muted)]" title={vars}>
                       {vars || "—"}
                     </td>
@@ -303,7 +348,19 @@ export default async function BroadcastReportPage({ params, searchParams }: Page
                       {r.error ?? ""}
                     </td>
                     <td className="whitespace-nowrap text-[var(--s-muted)]">{formatDateTime(r.sent_at)}</td>
-                    <td className="whitespace-nowrap text-[var(--s-muted)]">{formatDateTime(r.replied_at)}</td>
+                    <td className="max-w-56 text-[var(--s-muted)]">
+                      <span className="block whitespace-nowrap">{formatDateTime(r.replied_at)}</span>
+                      {replyOf(r) && (
+                        <span className="block truncate text-xs font-medium text-[var(--s-text)]" title={replyOf(r)!}>
+                          “{replyOf(r)}”
+                        </span>
+                      )}
+                    </td>
+                    <td>
+                      <Link href={chatHref(r.phone)} className="btn-secondary px-3 py-1 text-xs whitespace-nowrap">
+                        Open chat
+                      </Link>
+                    </td>
                   </tr>
                 );
               })}

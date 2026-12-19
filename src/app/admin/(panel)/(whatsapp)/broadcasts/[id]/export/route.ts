@@ -7,13 +7,16 @@ import { db } from "@/lib/db";
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
+// Same as the report page's tabs (Sent includes delivered and read; Delivered includes read).
 const FILTERS: Record<string, string> = {
   failed: "AND status = 'failed'",
   pending: "AND status IN ('pending', 'sending')",
-  sent: "AND status = 'sent'",
-  delivered: "AND status = 'delivered'",
+  sent: "AND status IN ('sent', 'delivered', 'read')",
+  delivered: "AND status IN ('delivered', 'read')",
   read: "AND status = 'read'",
+  unread: "AND status IN ('sent', 'delivered')",
   replied: "AND replied_at IS NOT NULL",
+  skipped: "AND status = 'skipped'",
 };
 
 function csvCell(v: unknown) {
