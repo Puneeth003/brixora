@@ -22,7 +22,9 @@ import {
   setChatStatus,
   toggleChatStar,
   type ChatTemplate,
+  uploadChatHeaderMedia,
 } from "@/app/admin/chat-actions";
+import { MediaUpload } from "@/components/admin/MediaUpload";
 import type { ChatFilter, ChatListRow, Conversation, ThreadItem } from "@/lib/wa-inbox";
 
 // WhatsApp live chat: chat list | conversation | contact panel (AiSensy / WATI style).
@@ -1014,6 +1016,7 @@ function TemplateDialog({ phone, name, onClose, onSent }: { phone: string; name:
   const [body, setBody] = useState<string[]>([]);
   const [header, setHeader] = useState<string[]>([]);
   const [link, setLink] = useState("");
+  const [fileName, setFileName] = useState("");
   const [error, setError] = useState("");
   const [pending, start] = useTransition();
 
@@ -1038,6 +1041,7 @@ function TemplateDialog({ phone, name, onClose, onSent }: { phone: string; name:
     setBody(vars(next?.body ?? null).map((_, i) => (i === 0 ? first : "")));
     setHeader(next?.headerFormat === "TEXT" ? vars(next.header).map(() => "") : []);
     setLink("");
+    setFileName("");
   };
 
   const fillText = (text: string, values: string[], keys: number[]) => text.replace(/\{\{\s*(\d+)\s*\}\}/g, (all, n) => values[keys.indexOf(Number(n))] || all);
@@ -1049,7 +1053,7 @@ function TemplateDialog({ phone, name, onClose, onSent }: { phone: string; name:
       setError("");
       const r = await sendChatTemplateAction(
         phone,
-        { name: t.name, lang: t.lang, body, header, media: media ? { type: media as "image" | "video" | "document", link } : null },
+        { name: t.name, lang: t.lang, body, header, media: media ? { type: media as "image" | "video" | "document", link: link.trim(), filename: media === "document" && fileName ? fileName : undefined } : null },
         previewText,
       );
       if (r.ok) {
@@ -1092,10 +1096,33 @@ function TemplateDialog({ phone, name, onClose, onSent }: { phone: string; name:
               </label>
             ))}
             {media && (
-              <label className="block text-sm">
-                <span className="mb-1 block font-semibold">Header {media} link</span>
-                <input value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://…" className="w-full rounded-xl bg-[var(--s-seg)] px-3 py-2 outline-none focus:ring-2 focus:ring-[var(--brand)]" />
-              </label>
+              <div className="space-y-2">
+                <MediaUpload
+                  kind={media.toUpperCase() as "IMAGE" | "VIDEO" | "DOCUMENT"}
+                  upload={uploadChatHeaderMedia}
+                  extra={{ phone }}
+                  onUploaded={(url, filename) => {
+                    setLink(url);
+                    setFileName(filename);
+                  }}
+                />
+                <label className="block text-sm">
+                  <span className="mb-1 block font-semibold">Or paste a public {media} link</span>
+                  <input
+                    value={link}
+                    onChange={(e) => {
+                      setLink(e.target.value);
+                      setFileName("");
+                    }}
+                    placeholder="https://…"
+                    className="w-full rounded-xl bg-[var(--s-seg)] px-3 py-2 outline-none focus:ring-2 focus:ring-[var(--brand)]"
+                  />
+                </label>
+                {media === "image" && /^https:\/\/\S+$/.test(link.trim()) && (
+                  // eslint-disable-next-line @next/next/no-img-element -- an uploaded or pasted header image
+                  <img src={link.trim()} alt="Header image" className="h-24 w-auto max-w-full rounded-xl object-cover" />
+                )}
+              </div>
             )}
           </div>
           <div className="rounded-2xl bg-[#efeae2] p-4">

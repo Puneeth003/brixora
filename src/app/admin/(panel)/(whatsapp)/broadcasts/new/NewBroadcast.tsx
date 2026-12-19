@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { createBroadcastAction, estimateAudience, sendBroadcastTest, type AudienceEstimate } from "@/app/admin/broadcast-actions";
+import { createBroadcastAction, estimateAudience, sendBroadcastTest, uploadBroadcastMedia, type AudienceEstimate } from "@/app/admin/broadcast-actions";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { Dropdown, type DropdownOption } from "@/components/Dropdown";
 import type { AudienceSpec, BroadcastInput, Contact, VariableSource } from "@/lib/broadcast";
@@ -12,7 +12,7 @@ import type { MetaTemplate } from "@/lib/whatsapp";
 import { DatePicker } from "@/components/DatePicker";
 import { describeClientAudience } from "@/lib/broadcast-audience-text";
 import { libraryEntry } from "@/lib/wa-template-library";
-import { MediaUpload } from "./MediaUpload";
+import { MediaUpload } from "@/components/admin/MediaUpload";
 import { EMPTY_LEAD_FILTERS, LeadFilters, activeFilterCount, leadFiltersToSpec, type LeadFilterState, type ListingOption } from "./LeadFilters";
 
 // Admin → Broadcasts → New: a four-step wizard (template, audience, personalise, review).
@@ -1323,6 +1323,7 @@ export function NewBroadcast({
                   <p className="text-sm font-extrabold text-[var(--s-text)]">Header {tpl.headerFormat!.toLowerCase()}</p>
                   <MediaUpload
                     kind={tpl.headerFormat as "IMAGE" | "VIDEO" | "DOCUMENT"}
+                    upload={uploadBroadcastMedia}
                     onUploaded={(url, filename) => update({ mediaUrl: url, ...(tpl.headerFormat === "DOCUMENT" ? { mediaFilename: filename } : {}) })}
                   />
                   <div className={`grid gap-3 ${tpl.headerFormat === "DOCUMENT" ? "sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]" : ""}`}>

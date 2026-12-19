@@ -56,7 +56,7 @@ export const PAGE_PERMISSIONS: PagePermission[] = [
   { key: "workload", label: "Workload", group: "Team & reports", paths: ["/admin/workload"] },
   { key: "activity", label: "Activity", group: "Team & reports", paths: ["/admin/activity"] },
   { key: "reports", label: "Reports", group: "Team & reports", paths: ["/admin/reports"] },
-  { key: "whatsapp", label: "WhatsApp (broadcasts, templates, messages)", group: "Team & reports", paths: ["/admin/broadcasts", "/admin/templates", "/admin/messages"] },
+  { key: "whatsapp", label: "WhatsApp (broadcasts, templates, messages)", group: "Team & reports", paths: ["/admin/broadcasts", "/admin/templates", "/admin/messages", "/admin/media"] },
   { key: "lead_setup", label: "Lead setup (stages, sources, tags, teams, Facebook ads)", group: "Team & reports", paths: ["/admin/settings/"] },
 ];
 

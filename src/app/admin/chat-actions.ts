@@ -18,6 +18,7 @@ import {
   type InboxSettings,
 } from "@/lib/wa-inbox";
 import { metaTemplates, type HeaderMedia } from "@/lib/whatsapp";
+import { storeHeaderMedia, type MediaUploadResult } from "@/lib/broadcast-media-store";
 
 // Admin → WhatsApp → Live chat. Anyone who may see a chat (chatScope in lib/wa-inbox)
 // can answer it; settings and quick replies are admin-only.
@@ -273,4 +274,11 @@ export async function deleteQuickReply(id: number): Promise<Result> {
   revalidatePath("/admin/automations/whatsapp-replies");
   revalidatePath("/admin/chats");
   return { ok: true };
+}
+
+/** Live chat → Send a template: upload the header image / video / document. */
+export async function uploadChatHeaderMedia(form: FormData): Promise<MediaUploadResult> {
+  const { staff, error } = await staffFor(form.get("phone"));
+  if (error) return { ok: false, error };
+  return storeHeaderMedia(form.get("file"), String(form.get("kind") ?? ""), staff.userId);
 }

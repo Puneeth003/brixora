@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { Dropdown } from "@/components/Dropdown";
 import { saveAutomation } from "@/app/admin/automation-actions";
+import { uploadBroadcastMedia } from "@/app/admin/broadcast-actions";
+import { MediaUpload } from "@/components/admin/MediaUpload";
 import { loadChatTemplates, type ChatTemplate } from "@/app/admin/chat-actions";
 import {
   CONDITIONS,
@@ -1317,10 +1319,13 @@ function TemplateFields({ c, set, onReplace }: { c: StepConfig; set: (p: StepCon
         <VarText key={`h${i}`} label={`Header {{${i + 1}}}`} value={list(c.header)[i] ?? ""} onChange={(v) => setAt("header", i, v)} rows={1} max={60} />
       ))}
       {media && (
-        <label className="block">
-          <span className={labelCls}>Header {media} link (https)</span>
-          <input value={str(c.mediaLink)} onChange={(e) => set({ mediaLink: e.target.value, mediaType: media })} className={input} placeholder="https://…" />
-        </label>
+        <div className="space-y-2">
+          <MediaUpload kind={media.toUpperCase() as "IMAGE" | "VIDEO" | "DOCUMENT"} upload={uploadBroadcastMedia} onUploaded={(url) => set({ mediaLink: url, mediaType: media })} />
+          <label className="block">
+            <span className={labelCls}>Or paste a {media} link (https)</span>
+            <input value={str(c.mediaLink)} onChange={(e) => set({ mediaLink: e.target.value, mediaType: media })} className={input} placeholder="https://…" />
+          </label>
+        </div>
       )}
       {Array.from({ length: bodyCount }, (_, i) => (
         <VarText key={`b${i}`} label={`Variable {{${i + 1}}}`} value={list(c.body)[i] ?? ""} onChange={(v) => setAt("body", i, v)} rows={1} max={300} />

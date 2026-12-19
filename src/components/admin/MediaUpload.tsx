@@ -1,17 +1,43 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { uploadBroadcastMedia } from "@/app/admin/broadcast-actions";
-import { KIND_TEXT, MAX_BYTES, MEDIA_TYPES, acceptFor, type HeaderKind } from "@/lib/broadcast-media";
+import { Dropdown } from "@/components/Dropdown";
+import { pickableMedia } from "@/app/admin/media-actions";
+import { KIND_TEXT, MAX_BYTES, MEDIA_TYPES, acceptFor, type HeaderKind, type MediaUploadResult } from "@/lib/broadcast-media";
 
-/** Header image / video / document: drop or choose a file; it's stored and its public link filled in. */
-export function MediaUpload({ kind, onUploaded }: { kind: HeaderKind; onUploaded: (url: string, filename: string) => void }) {
+/**
+ * Template header image / video / document: drop or choose a file; it's stored (public at
+ * /wa-media/…) and its link filled in. Used by New broadcast, Live chat and Automations;
+ * `upload` is that screen's server action (each checks who may upload), `extra` its fields.
+ */
+export function MediaUpload({
+  kind,
+  upload: action,
+  extra,
+  hideLibrary,
+  onUploaded,
+}: {
+  kind: HeaderKind;
+  upload: (form: FormData) => Promise<MediaUploadResult>;
+  extra?: Record<string, string>;
+  /** The Media screen itself: no "choose a saved file". */
+  hideLibrary?: boolean;
+  onUploaded: (url: string, filename: string) => void;
+}) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const word = kind === "IMAGE" ? "image" : kind === "VIDEO" ? "video" : "document";
+  // WhatsApp → Media: files uploaded before, loaded when the box is first used.
+  const [library, setLibrary] = useState<{ url: string; filename: string }[] | null>(null);
+  const [picked, setPicked] = useState("");
+  const loadLibrary = () => {
+    if (library) return;
+    setLibrary([]);
+    pickableMedia(kind).then(setLibrary, () => setLibrary([]));
+  };
 
   async function upload(file: File | undefined) {
     if (!file || busy) return;
@@ -25,7 +51,8 @@ export function MediaUpload({ kind, onUploaded }: { kind: HeaderKind; onUploaded
       const form = new FormData();
       form.append("file", file);
       form.append("kind", kind);
-      const r = await uploadBroadcastMedia(form);
+      for (const [k, v] of Object.entries(extra ?? {})) form.append(k, v);
+      const r = await action(form);
       if (r.ok) {
         onUploaded(r.url, r.filename);
         setDone(r.filename);
@@ -72,8 +99,27 @@ export function MediaUpload({ kind, onUploaded }: { kind: HeaderKind; onUploaded
           e.target.value = "";
         }}
       />
+      {!hideLibrary && (
+      <div className="mt-2" onPointerEnter={loadLibrary} onFocus={loadLibrary}>
+        <Dropdown
+          label={`Or choose a saved ${word} (WhatsApp → Media)`}
+          variant="field"
+          searchable
+          value={picked}
+          placeholder={library === null ? `Choose from Media…` : library.length ? `${library.length} saved` : `No saved ${word}s yet`}
+          options={(library ?? []).map((m) => ({ value: m.url, label: m.filename }))}
+          onChange={(url) => {
+            setPicked(url);
+            setError(null);
+            setDone(null);
+            const m = library?.find((x) => x.url === url);
+            if (m) onUploaded(m.url, m.filename);
+          }}
+        />
+      </div>
+      )}
       {error && <p className="mt-1.5 text-xs font-bold text-[var(--s-late)]">{error}</p>}
-      {done && <p className="mt-1.5 text-xs font-bold text-[var(--brand)]">Uploaded {done}: its link is filled in below.</p>}
+      {done && <p className="mt-1.5 text-xs font-bold text-[var(--brand)]">Uploaded {done}: its link is filled in.</p>}
     </div>
   );
 }

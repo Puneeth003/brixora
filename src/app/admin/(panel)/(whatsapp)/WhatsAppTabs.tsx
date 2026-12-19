@@ -8,6 +8,7 @@ const TABS = [
   { href: "/admin/broadcasts", label: "Broadcasts" },
   { href: "/admin/templates", label: "Templates" },
   { href: "/admin/messages", label: "Message log" },
+  { href: "/admin/media", label: "Media" },
   { href: "/admin/broadcasts/opt-outs", label: "Opt-outs" },
   // Auto-replies, notifications and WhatsApp journeys are managed in Automations.
   { href: "/admin/automations/whatsapp-replies", label: "Automations" },

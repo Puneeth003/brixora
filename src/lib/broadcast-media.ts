@@ -4,6 +4,7 @@
 // message. Limits follow WhatsApp's (image 5 MB) and our upload limit (9 MB).
 
 export type HeaderKind = "IMAGE" | "VIDEO" | "DOCUMENT";
+export type MediaUploadResult = { ok: true; url: string; filename: string } | { ok: false; error: string };
 
 export const MEDIA_TYPES: Record<string, { ext: string; kind: HeaderKind }> = {
   "image/jpeg": { ext: "jpg", kind: "IMAGE" },
