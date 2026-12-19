@@ -327,6 +327,15 @@ export const SUGGESTED_TEMPLATES: Record<string, Omit<TemplateDraft, "language">
     footer: "Brixora",
     buttons: [],
   },
+  staff_broadcast_reply: {
+    name: "staff_broadcast_reply",
+    category: "UTILITY",
+    header: { format: "NONE" },
+    body: "New reply to your broadcast {{1}} from {{2}} ({{3}}):\n\n{{4}}\n\nOpen the chat and reply here: {{5}}",
+    bodyExamples: ["Diwali offers", "Anita", "+91 98450 12345", "Is the 2 BHK still available?", "https://brixora.in/admin/chats?c=919845012345"],
+    footer: "Brixora",
+    buttons: [],
+  },
   staff_new_lead: {
     name: "staff_new_lead",
     category: "UTILITY",

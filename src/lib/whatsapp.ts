@@ -26,7 +26,8 @@ export type NotifyTemplate =
   | "matches_ready" // [name, requirement, count, shortlist link] approved matches for a lead
   | "new_listing_for_you" // [name, property, locality, price, link] approved new-listing match
   | "staff_matches_pending" // [what's waiting, link] to the lead owner and admins
-  | "staff_new_lead"; // [name, phone, requirement, link] to the lead owner
+  | "staff_new_lead" // [name, phone, requirement, link] to the lead owner
+  | "staff_broadcast_reply"; // [broadcast, name, phone, reply, chat link] to the team number
 
 export type TemplateName = NotifyTemplate | "otp_login";
 
@@ -49,6 +50,7 @@ export const TEMPLATES: { key: TemplateName; category: "Authentication" | "Utili
   { key: "matches_ready", category: "Utility", purpose: "Matching properties for a lead (after approval)", params: ["name", "requirement", "count", "link"], sample: ["Anita", "a 2 BHK flat in Whitefield under ₹80 L", "5", "https://brixora.in/s/Xk3vQ9pLm2RtY7wNa4bCdE"] },
   { key: "new_listing_for_you", category: "Utility", purpose: "A new listing for a lead (after approval)", params: ["name", "property", "locality", "price", "link"], sample: ["Anita", "3 BHK flat at Prestige Lakeside", "Whitefield", "₹1.15 Cr", "https://brixora.in/s/Xk3vQ9pLm2RtY7wNa4bCdE"] },
   { key: "staff_matches_pending", category: "Utility", purpose: "Matches waiting for approval (to lead owner and admins)", params: ["what", "link"], sample: ["5 matches for Anita (2 BHK flat in Whitefield)", "https://brixora.in/admin/matches"] },
+  { key: "staff_broadcast_reply", category: "Utility", purpose: "Someone replied to a broadcast (to the team WhatsApp number)", params: ["broadcast", "name", "phone", "reply", "link"], sample: ["Diwali offers", "Anita", "+91 98450 12345", "Is the 2 BHK still available?", "https://brixora.in/admin/chats?c=919845012345"] },
   { key: "staff_new_lead", category: "Utility", purpose: "New lead assigned (to the lead owner)", params: ["name", "phone", "requirement", "link"], sample: ["Anita", "+91 98450 12345", "a 2 BHK flat in Whitefield", "https://brixora.in/admin/clients/3f2a9c1e-7b4d-4e8a-9f10-2c6b5d8e1a47"] },
 ];
 
@@ -81,11 +83,12 @@ export async function templateSettings(): Promise<Record<TemplateName, TemplateS
 }
 
 // Templates that still go to owners who replied STOP.
-const ESSENTIAL: TemplateName[] = ["otp_login", "listing_rejected", "change_rejected", "enquiry_forward", "staff_invite", "staff_matches_pending", "staff_new_lead"];
+const ESSENTIAL: TemplateName[] = ["otp_login", "listing_rejected", "change_rejected", "enquiry_forward", "staff_invite", "staff_matches_pending", "staff_new_lead", "staff_broadcast_reply"];
 const AUTH_TEMPLATES: TemplateName[] = ["otp_login"];
 
 type Result = { ok: boolean; status?: string; error?: string; suppressed?: boolean };
-export type SendResult = { ok: true; waMessageId: string } | { ok: false; error: string };
+/** code: Meta's error code; -1 = network trouble, timeout or a server error on Meta's side. */
+export type SendResult = { ok: true; waMessageId: string } | { ok: false; error: string; code?: number };
 
 /** Meta wants digits only, with country code (e.g. 919876543210). */
 export function normalizePhone(phone: string) {
@@ -224,10 +227,13 @@ async function postTemplate(conn: WhatsAppConnection, to: string, name: string, 
       signal: AbortSignal.timeout(15_000),
     });
     const json = await res.json().catch(() => ({}));
-    if (!res.ok) return { ok: false, error: json?.error?.error_data?.details ?? json?.error?.message ?? `HTTP ${res.status}` };
+    if (!res.ok) {
+      const code = typeof json?.error?.code === "number" ? json.error.code : res.status >= 500 || res.status === 429 ? -1 : undefined;
+      return { ok: false, error: json?.error?.error_data?.details ?? json?.error?.message ?? `HTTP ${res.status}`, code };
+    }
     return { ok: true, waMessageId: json.messages?.[0]?.id ?? "" };
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    return { ok: false, error: e instanceof Error ? e.message : String(e), code: -1 };
   }
 }
 

@@ -542,7 +542,7 @@ export async function setBroadcastStatus(id: string, from: BroadcastStatus[], to
 /** Puts failed recipients back in the queue and starts the broadcast again. */
 export async function retryFailedRecipients(id: string) {
   const res = await db.run(
-    "UPDATE broadcast_recipients SET status = 'pending', error = NULL, claim = NULL, wa_message_id = NULL WHERE broadcast_id = ? AND status = 'failed'",
+    "UPDATE broadcast_recipients SET status = 'pending', error = NULL, claim = NULL, wa_message_id = NULL, attempts = 0, retry_at = NULL WHERE broadcast_id = ? AND status = 'failed'",
     [id],
   );
   if (res.affectedRows) {
@@ -555,10 +555,41 @@ export async function retryFailedRecipients(id: string) {
 // Sending
 // ---------------------------------------------------------------------------
 
-const BATCH = 40;
-const CONCURRENCY = 8;
+// Sent one at a time with a breathing gap (about 40 a minute), so Meta's rate limits and
+// spam checks aren't hit; slow is fine. A message that fails for a reason that clears up
+// is put back in the queue and tried again later, up to MAX_ATTEMPTS sends in all:
+//   rate limits, temporary errors, network trouble   5, then 30 minutes later
+//   131049 "healthy ecosystem engagement" (Meta's per-person marketing limit)   1, then 2 days later
+// Numbers not on WhatsApp, bad template data and the like fail at once (no point retrying).
+const BATCH = 10;
+/** Gap between two messages, plus up to half of it again at random. */
+const GAP_MS = 1_200;
+const MAX_ATTEMPTS = 3;
 /** Stop after this long; the caller (or the next cron run) continues. */
 const TIME_BUDGET_MS = 50_000;
+const RATE_LIMIT = new Set([4, 80007, 130429, 131048, 131056]);
+const TEMPORARY = new Set([-1, 1, 2, 17, 131000, 131016, 133004]);
+const ECOSYSTEM = 131049;
+
+/** How long before trying again after a failed send `attempts` (1, 2…); null = don't. */
+function retryDelay(code: number | undefined, attempts: number): number | null {
+  if (code === undefined || attempts >= MAX_ATTEMPTS) return null;
+  if (code === ECOSYSTEM) return attempts * 86_400_000;
+  if (RATE_LIMIT.has(code) || TEMPORARY.has(code)) return (attempts === 1 ? 5 : 30) * 60_000;
+  return null;
+}
+
+function requeue(id: number, error: string, waitMs: number) {
+  const at = new Date(Date.now() + waitMs);
+  const when = at.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  return db.run("UPDATE broadcast_recipients SET status = 'pending', retry_at = ?, claim = NULL, wa_message_id = NULL, error = ? WHERE id = ?", [
+    at,
+    `${error.slice(0, 1800)} (trying again ${when})`,
+    id,
+  ]);
+}
+
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 let running: Promise<number> | null = null;
 
@@ -600,35 +631,43 @@ async function run(): Promise<number> {
       if (still?.status !== "sending") break;
 
       const claim = uuid();
+      // Retries wait for their time (retry_at).
       await db.run(
-        `UPDATE broadcast_recipients SET status = 'sending', claim = ?, claimed_at = UTC_TIMESTAMP(3)
-          WHERE broadcast_id = ? AND status = 'pending' ORDER BY id LIMIT ${BATCH}`,
+        `UPDATE broadcast_recipients SET status = 'sending', claim = ?, claimed_at = UTC_TIMESTAMP(3), attempts = attempts + 1, retry_at = NULL
+          WHERE broadcast_id = ? AND status = 'pending' AND (retry_at IS NULL OR retry_at <= UTC_TIMESTAMP(3)) ORDER BY id LIMIT ${BATCH}`,
         [claim, b.id],
       );
-      const rows = await db.all<{ id: number; phone: string; params: { body?: string[]; header?: string[] } }>(
-        "SELECT id, phone, params FROM broadcast_recipients WHERE claim = ? AND status = 'sending'",
+      const rows = await db.all<{ id: number; phone: string; attempts: number; params: { body?: string[]; header?: string[] } }>(
+        "SELECT id, phone, attempts, params FROM broadcast_recipients WHERE claim = ? AND status = 'sending' ORDER BY id",
         [claim],
       );
       if (!rows.length) break;
-      sent += rows.length;
 
-      for (let i = 0; i < rows.length; i += CONCURRENCY) {
-        await Promise.all(
-          rows.slice(i, i + CONCURRENCY).map(async (r) => {
-            const result = await sendTemplateMessage(
-              r.phone,
-              { name: b.template_name, lang: b.template_lang, body: r.params?.body ?? [], header: r.params?.header ?? [], media: b.config.headerMedia },
-              conn,
-            );
-            await db.run(
-              result.ok
-                ? "UPDATE broadcast_recipients SET status = 'sent', wa_message_id = ?, error = NULL, sent_at = UTC_TIMESTAMP(3) WHERE id = ? AND status = 'sending'"
-                : "UPDATE broadcast_recipients SET status = 'failed', error = ? WHERE id = ? AND status = 'sending'",
-              [result.ok ? result.waMessageId : result.error.slice(0, 2000), r.id],
-            );
-          }),
+      let limited = false;
+      for (const r of rows) {
+        if (limited || Date.now() - started >= TIME_BUDGET_MS) {
+          // Not sent in this run: back in the queue as it was (this try isn't counted).
+          await db.run("UPDATE broadcast_recipients SET status = 'pending', claim = NULL, attempts = GREATEST(attempts - 1, 0) WHERE id = ? AND status = 'sending'", [r.id]);
+          continue;
+        }
+        const result = await sendTemplateMessage(
+          r.phone,
+          { name: b.template_name, lang: b.template_lang, body: r.params?.body ?? [], header: r.params?.header ?? [], media: b.config.headerMedia },
+          conn,
         );
+        sent++;
+        if (result.ok) {
+          await db.run("UPDATE broadcast_recipients SET status = 'sent', wa_message_id = ?, error = NULL, sent_at = UTC_TIMESTAMP(3) WHERE id = ? AND status = 'sending'", [result.waMessageId, r.id]);
+        } else {
+          const wait = retryDelay(result.code, Number(r.attempts) || 1);
+          if (wait !== null) await requeue(r.id, result.error, wait);
+          else await db.run("UPDATE broadcast_recipients SET status = 'failed', error = ? WHERE id = ? AND status = 'sending'", [result.error.slice(0, 2000), r.id]);
+          // Meta says slow down: stop here; the next run (a minute later) carries on.
+          if (result.code !== undefined && RATE_LIMIT.has(result.code)) limited = true;
+        }
+        await pause(GAP_MS + Math.floor(Math.random() * (GAP_MS / 2)));
       }
+      if (limited) break;
     }
 
     const left = await db.count("SELECT COUNT(*) FROM broadcast_recipients WHERE broadcast_id = ? AND status IN ('pending', 'sending')", [b.id]);
@@ -645,24 +684,41 @@ async function run(): Promise<number> {
 const RANK: Record<string, number> = { pending: 0, sending: 0, sent: 1, delivered: 2, read: 3 };
 
 /** Delivery status from Meta for a broadcast message. Returns false if it isn't one. */
-export async function recordBroadcastStatus(waMessageId: string, status: string, error: string | null) {
-  const row = await db.one<{ id: number; status: RecipientStatus }>("SELECT id, status FROM broadcast_recipients WHERE wa_message_id = ? LIMIT 1", [waMessageId]);
+export async function recordBroadcastStatus(waMessageId: string, status: string, error: string | null, code?: number) {
+  const row = await db.one<{ id: number; broadcast_id: string; status: RecipientStatus; attempts: number }>(
+    "SELECT id, broadcast_id, status, attempts FROM broadcast_recipients WHERE wa_message_id = ? LIMIT 1",
+    [waMessageId],
+  );
   if (!row) return false;
   if (status === "failed") {
-    if ((RANK[row.status] ?? 0) < RANK.delivered) await db.run("UPDATE broadcast_recipients SET status = 'failed', error = ? WHERE id = ?", [error ?? "failed", row.id]);
+    if ((RANK[row.status] ?? 0) >= RANK.delivered) return true;
+    // Not delivered: some reasons (Meta's per-person marketing limit) clear up later.
+    const wait = retryDelay(code, Number(row.attempts) || 1);
+    if (wait !== null) {
+      await requeue(row.id, error ?? "failed", wait);
+      await db.run("UPDATE broadcasts SET status = 'sending', finished_at = NULL WHERE id = ? AND status = 'done'", [row.broadcast_id]);
+    } else {
+      await db.run("UPDATE broadcast_recipients SET status = 'failed', error = ? WHERE id = ?", [error ?? "failed", row.id]);
+    }
   } else if (status in RANK && RANK[status] > (RANK[row.status] ?? -1)) {
     await db.run("UPDATE broadcast_recipients SET status = ?, error = NULL WHERE id = ?", [status, row.id]);
   }
   return true;
 }
 
-/** An inbound message: marks the latest broadcast to that number (last 3 days) as replied. */
-export async function recordBroadcastReply(phone: string) {
-  await db.run(
-    `UPDATE broadcast_recipients SET replied_at = UTC_TIMESTAMP(3)
-      WHERE phone = ? AND replied_at IS NULL AND sent_at > ? ORDER BY sent_at DESC LIMIT 1`,
+/**
+ * An inbound message: marks the latest broadcast to that number (last 3 days) as replied.
+ * Returns that broadcast the first time the number replies to it (null otherwise).
+ */
+export async function recordBroadcastReply(phone: string): Promise<{ broadcast: string; name: string | null } | null> {
+  const row = await db.one<{ id: number; name: string | null; broadcast: string }>(
+    `SELECT r.id, r.name, b.name AS broadcast FROM broadcast_recipients r JOIN broadcasts b ON b.id = r.broadcast_id
+      WHERE r.phone = ? AND r.replied_at IS NULL AND r.sent_at > ? ORDER BY r.sent_at DESC LIMIT 1`,
     [phone, new Date(Date.now() - 3 * 86_400_000)],
   );
+  if (!row) return null;
+  const res = await db.run("UPDATE broadcast_recipients SET replied_at = UTC_TIMESTAMP(3) WHERE id = ? AND replied_at IS NULL", [row.id]);
+  return res.affectedRows ? { broadcast: row.broadcast, name: row.name } : null;
 }
 
 export async function optOut(phone: string, source: "reply" | "admin") {

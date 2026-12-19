@@ -260,6 +260,10 @@ export default async function BroadcastReportPage({ params, searchParams }: Page
           </span>
         </div>
         <ProgressBar counts={counts} size="lg" />
+        <p className="mt-3 text-xs text-[var(--s-muted)]">
+          Sent one by one with a short pause (about 40 a minute) so WhatsApp doesn&apos;t block it. Messages that fail for a reason that can clear up (Meta&apos;s limits, temporary errors) are tried again by
+          themselves, up to 3 times; they show under Pending until then. Replies are also sent to the team WhatsApp number.
+        </p>
       </div>
 
       <div className="mb-10 grid gap-6 lg:grid-cols-2">

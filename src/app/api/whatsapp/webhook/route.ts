@@ -4,11 +4,13 @@ import { safeEqual } from "@/lib/crypto";
 import { readBodyLimited } from "@/lib/read-body";
 import { env } from "@/lib/env";
 import { optIn, optOut, recordBroadcastReply, recordBroadcastStatus } from "@/lib/broadcast";
-import { normalizePhone } from "@/lib/whatsapp";
+import { brokeragePhone, normalizePhone, notify } from "@/lib/whatsapp";
+import { displayPhone } from "@/lib/format";
+import { site } from "@/lib/site";
 import { recordChatStatus, recordInbound, type InboundWa } from "@/lib/wa-inbox";
 import { nowMs } from "@/lib/time";
 import { onButtonReply } from "@/lib/lead-matches";
-import { connection } from "next/server";
+import { after, connection } from "next/server";
 
 // Meta WhatsApp webhook: delivery status updates (website messages and broadcasts),
 // replies to broadcasts, inbound STOP / START replies, and lead reply buttons (lib/lead-matches).
@@ -22,7 +24,7 @@ const RANK: Record<string, number> = { queued: 0, sent: 1, delivered: 2, read: 3
 const STOP_WORDS = ["STOP", "UNSUBSCRIBE", "STOP PROMOTIONS"];
 const START_WORDS = ["START", "SUBSCRIBE"];
 
-type StatusEvent = { id: string; status: string; errors?: { title?: string; message?: string }[] };
+type StatusEvent = { id: string; status: string; errors?: { code?: number; title?: string; message?: string }[] };
 type InboundMessage = InboundWa;
 type WaContact = { wa_id?: string; profile?: { name?: string } };
 
@@ -88,7 +90,7 @@ export async function POST(request: Request) {
 
       for (const s of value.statuses ?? []) {
         const error = s.errors?.[0]?.message ?? s.errors?.[0]?.title ?? null;
-        if (await recordBroadcastStatus(s.id, s.status, error)) continue;
+        if (await recordBroadcastStatus(s.id, s.status, error, s.errors?.[0]?.code)) continue;
         if (await recordChatStatus(s.id, s.status, error)) continue;
         const msg = await db.one<{ id: string; status: string }>("SELECT id, status FROM messages WHERE wa_message_id = ? LIMIT 1", [s.id]);
         if (!msg) continue;
@@ -104,9 +106,30 @@ export async function POST(request: Request) {
       for (const m of value.messages ?? []) {
         const text = (m.text?.body ?? m.button?.text ?? "").trim().toUpperCase();
         const phone = normalizePhone(m.from);
-        await recordBroadcastReply(phone);
+        const firstReply = await recordBroadcastReply(phone);
         // Live chat: the message itself, the lead link and any auto-reply.
         const profile = value.contacts?.find((c) => normalizePhone(c.wa_id ?? "") === phone)?.profile?.name ?? null;
+        // First reply to a broadcast: alert the team WhatsApp number (BROKERAGE_ENQUIRY_WHATSAPP),
+        // with what they wrote and a link to the chat. Template staff_broadcast_reply.
+        if (firstReply) {
+          const said = (m.text?.body ?? m.button?.text ?? m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title ?? "").trim() || `(${m.type ?? "message"})`;
+          const alert = async () => {
+            const team = await brokeragePhone();
+            if (!team || team === phone) return;
+            await notify(team, "staff_broadcast_reply", [
+              firstReply.broadcast.slice(0, 60),
+              (firstReply.name || profile || "A customer").slice(0, 60),
+              displayPhone(phone),
+              said.replace(/\s+/g, " ").slice(0, 500),
+              `${site.url.replace(/\/$/, "")}/admin/chats?c=${phone}`,
+            ]);
+          };
+          try {
+            after(alert);
+          } catch {
+            void alert().catch(() => {});
+          }
+        }
         await recordInbound(m, profile, nowMs());
         if (STOP_WORDS.includes(text)) {
           await db.update("users", { wa_opt_out: true }, "phone = ?", [phone]);

@@ -100,7 +100,7 @@ export default async function TemplatesPage({ searchParams }: PageProps<"/admin/
 
   // Template library: the website's new-lead messages, then the broadcast library.
   const statusOf = (name: string) => templates.find((t) => t.name === name)?.status ?? null;
-  const FLOW = ["enquiry_welcome", "matches_ready", "new_listing_for_you", "staff_matches_pending", "staff_new_lead"] as const;
+  const FLOW = ["enquiry_welcome", "matches_ready", "new_listing_for_you", "staff_matches_pending", "staff_new_lead", "staff_broadcast_reply"] as const;
   const library: LibraryRow[] = [
     ...TEMPLATES.filter((t) => t.key !== "otp_login" && SUGGESTED_TEMPLATES[t.key] && (FLOW.includes(t.key as (typeof FLOW)[number]) || !settings[t.key].added)).map((t) => {
       const d = SUGGESTED_TEMPLATES[t.key];
