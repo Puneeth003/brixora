@@ -21,7 +21,10 @@ import {
   type Contact,
   type VariableSource,
 } from "@/lib/broadcast";
-import { db } from "@/lib/db";
+import { db, uuid } from "@/lib/db";
+import { KIND_TEXT, MAX_BYTES, MEDIA_TYPES, type HeaderKind } from "@/lib/broadcast-media";
+import { site } from "@/lib/site";
+import { putFile } from "@/lib/storage";
 import { sendTemplateMessage, type HeaderMedia } from "@/lib/whatsapp";
 import type { ActionState } from "@/lib/types";
 
@@ -276,4 +279,30 @@ export async function removeOptOut(phone: string): Promise<ActionState> {
   await db.run("UPDATE users SET wa_opt_out = 0 WHERE phone = ?", [p]);
   revalidatePath("/admin/broadcasts/opt-outs");
   return { ok: true, message: `+${p} can get broadcasts again.` };
+}
+
+/** New broadcast → header image / video / document: upload from the computer. */
+export async function uploadBroadcastMedia(form: FormData): Promise<{ ok: true; url: string; filename: string } | { ok: false; error: string }> {
+  await requireAdminFor("whatsapp");
+  const file = form.get("file");
+  const kind = String(form.get("kind") ?? "") as HeaderKind;
+  if (!(file instanceof File) || !file.size) return { ok: false, error: "Choose a file." };
+  if (!(kind in MAX_BYTES)) return { ok: false, error: "This template has no media header." };
+  const type = MEDIA_TYPES[file.type];
+  if (!type || type.kind !== kind) return { ok: false, error: `This template needs: ${KIND_TEXT[kind]}.` };
+  if (file.size > MAX_BYTES[kind]) return { ok: false, error: `Too big: ${KIND_TEXT[kind]}. For bigger files, paste a public link instead.` };
+  const data = Buffer.from(await file.arrayBuffer());
+  // The bytes must match the type (no HTML or scripts saved as a "PDF").
+  const head = data.subarray(0, 12);
+  const ok =
+    type.ext === "jpg" ? head[0] === 0xff && head[1] === 0xd8
+    : type.ext === "png" ? head.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+    : type.ext === "pdf" ? head.subarray(0, 5).toString() === "%PDF-"
+    : type.ext === "mp4" || type.ext === "3gp" ? head.subarray(4, 8).toString() === "ftyp"
+    : type.ext === "txt" ? !/<\s*(script|html|svg|iframe)/i.test(data.subarray(0, 4096).toString())
+    : head.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04])) || head.subarray(0, 4).equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0]));
+  if (!ok) return { ok: false, error: "That file looks damaged or isn't what its name says." };
+  const key = `${uuid()}.${type.ext}`;
+  await putFile("broadcast-media", key, data);
+  return { ok: true, url: `${site.url.replace(/\/$/, "")}/wa-media/${key}`, filename: file.name.replace(/[\\/\r\n]/g, "").slice(0, 200) || `file.${type.ext}` };
 }

@@ -12,6 +12,7 @@ import type { MetaTemplate } from "@/lib/whatsapp";
 import { DatePicker } from "@/components/DatePicker";
 import { describeClientAudience } from "@/lib/broadcast-audience-text";
 import { libraryEntry } from "@/lib/wa-template-library";
+import { MediaUpload } from "./MediaUpload";
 import { EMPTY_LEAD_FILTERS, LeadFilters, activeFilterCount, leadFiltersToSpec, type LeadFilterState, type ListingOption } from "./LeadFilters";
 
 // Admin → Broadcasts → New: a four-step wizard (template, audience, personalise, review).
@@ -985,6 +986,16 @@ export function NewBroadcast({
                   {needMedia && <span className="rounded-lg bg-[var(--s-seg)] px-2 py-0.5 font-bold text-[var(--s-text-2)]">{tpl.headerFormat!.toLowerCase()} header</span>}
                 </div>
               )}
+              {tpl && !needMedia && (
+                // WhatsApp only allows a file on templates approved with a media header.
+                <p className="mt-2 rounded-xl bg-[var(--s-hover)] px-3 py-2 text-xs text-[var(--s-muted)]">
+                  To send an image, video or document (PDF, brochure…), pick a template with an image, video or document header, or{" "}
+                  <a href="/admin/templates/new" className="font-semibold text-[var(--brand)]">
+                    create one
+                  </a>
+                  . You upload the file in the next step.
+                </p>
+              )}
               {tpl && libraryEntry(tpl.name) && (
                 // Library templates (Templates → Template library) say who they're for and what each variable is.
                 <p className="mt-2 rounded-xl bg-[var(--s-brand-soft)] px-3 py-2 text-xs text-[var(--s-text-2)]">
@@ -1310,10 +1321,14 @@ export function NewBroadcast({
               {needMedia && (
                 <div className="space-y-3 rounded-2xl border border-[var(--s-border)] p-4">
                   <p className="text-sm font-extrabold text-[var(--s-text)]">Header {tpl.headerFormat!.toLowerCase()}</p>
+                  <MediaUpload
+                    kind={tpl.headerFormat as "IMAGE" | "VIDEO" | "DOCUMENT"}
+                    onUploaded={(url, filename) => update({ mediaUrl: url, ...(tpl.headerFormat === "DOCUMENT" ? { mediaFilename: filename } : {}) })}
+                  />
                   <div className={`grid gap-3 ${tpl.headerFormat === "DOCUMENT" ? "sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]" : ""}`}>
                     <div>
                       <label htmlFor="bc-media" className="label">
-                        Public link (https)
+                        Or paste a public link (https)
                       </label>
                       <input
                         id="bc-media"
@@ -1348,8 +1363,8 @@ export function NewBroadcast({
                     <img src={d.mediaUrl.trim()} alt="Header image preview" className="h-28 w-auto max-w-full rounded-xl border border-[var(--s-border)] object-cover" />
                   )}
                   <p className="text-xs text-[var(--s-muted)]">
-                    Meta downloads the file from this link for every message, so it must open without a login.
-                    {tpl.headerFormat === "IMAGE" ? " JPG or PNG, up to 5 MB." : tpl.headerFormat === "VIDEO" ? " MP4, up to 16 MB." : " PDF, up to 100 MB."}
+                    Meta downloads the file from this link for every message, so a pasted link must open without a login.
+                    {tpl.headerFormat === "IMAGE" ? " Links: JPG or PNG, up to 5 MB." : tpl.headerFormat === "VIDEO" ? " Links: MP4, up to 16 MB." : " Links: PDF, up to 100 MB."}
                   </p>
                 </div>
               )}
