@@ -2,9 +2,11 @@ import "server-only";
 import { db, uuid } from "./db";
 import { createOrMergeLead, clientScope } from "./crm";
 import { normalizeIndianPhone } from "./format";
-import { graphVersion, normalizePhone, sendTemplateMessage, whatsappConnection, type HeaderMedia, type WhatsAppConnection } from "./whatsapp";
+import { graphVersion, metaTemplates, normalizePhone, sendTemplateMessage, templateSettings, whatsappConnection, type HeaderMedia, type TemplateName, type WhatsAppConnection } from "./whatsapp";
+import { SUGGESTED_TEMPLATES } from "./wa-template-types";
 import { optIn, optOut, optedOutPhones } from "./broadcast";
 import type { Staff } from "./auth";
+import { greetName } from "./names";
 
 // WhatsApp live chat (an AiSensy / WATI style team inbox), migration 019.
 // Inbound messages arrive through the webhook (recordInbound); the team answers from
@@ -150,8 +152,7 @@ export function isBusinessHours(s: Pick<InboxSettings, "days" | "from" | "to">, 
 
 /** {name} → first name (or "there"). */
 export function fillName(text: string, name: string | null | undefined) {
-  const first = (name ?? "").trim().split(/\s+/)[0] || "there";
-  return text.replace(/\{name\}/gi, first);
+  return text.replace(/\{name\}/gi, greetName(name));
 }
 
 // ---------------------------------------------------------------------------
@@ -710,6 +711,25 @@ export async function unreadChats(staff: Staff) {
   return db.count(`SELECT COUNT(*) FROM wa_conversations w LEFT JOIN clients c ON c.id = w.client_id WHERE w.unread > 0 AND ${scope.sql}`, scope.values);
 }
 
+// Template wording for the chat thread (it only stores the values). Meta's list is fetched
+// at most every 10 minutes; the template library's wording is the fallback.
+let bodies: { at: number; byName: Map<string, string> } | null = null;
+async function templateBodies() {
+  if (bodies && Date.now() - bodies.at < 10 * 60_000) return bodies.byName;
+  const list = await metaTemplates().catch(() => null);
+  const byName = new Map<string, string>();
+  for (const t of list ?? []) if (!byName.has(t.name)) byName.set(t.name, [t.body, t.footer].filter(Boolean).join("\n\n"));
+  // Meta unreachable: try again in a minute rather than 10.
+  bodies = { at: list ? Date.now() : Date.now() - 9 * 60_000, byName };
+  return byName;
+}
+
+/** The message as the customer saw it: {{1}}… filled in. Falls back to the values. */
+function filled(body: string | undefined, params: string[]) {
+  if (!body) return params.join(" · ") || null;
+  return body.replace(/\{\{\s*(\d+)\s*\}\}/g, (m, n: string) => params[Number(n) - 1] ?? m);
+}
+
 /** Everything with this number, oldest first: chat, website notifications and broadcasts. */
 export async function thread(phone: string, limit = 400): Promise<ThreadItem[]> {
   const [chat, notes, casts] = await Promise.all([
@@ -728,6 +748,12 @@ export async function thread(phone: string, limit = 400): Promise<ThreadItem[]> 
       [phone],
     ),
   ]);
+  const [byName, settings] = notes.length || casts.length ? await Promise.all([templateBodies(), templateSettings()]) : [new Map<string, string>(), null];
+  // Website messages are logged by our key (enquiry_welcome); Meta's name may differ (Automations → WhatsApp notifications).
+  const noteBody = (key: string) => {
+    const metaName = settings?.[key as TemplateName]?.name ?? key;
+    return byName.get(metaName) ?? byName.get(key) ?? (SUGGESTED_TEMPLATES[key] ? [SUGGESTED_TEMPLATES[key].body, SUGGESTED_TEMPLATES[key].footer].filter(Boolean).join("\n\n") : undefined);
+  };
   const items: ThreadItem[] = [
     ...chat.map((m) => ({
       id: m.id,
@@ -748,7 +774,7 @@ export async function thread(phone: string, limit = 400): Promise<ThreadItem[]> 
       id: `msg-${m.id}`,
       direction: "out" as const,
       kind: "template",
-      body: (m.payload?.params ?? []).join(" · ") || null,
+      body: filled(noteBody(m.template_name), (m.payload?.params ?? []).map(String)),
       mediaId: null,
       mediaMime: null,
       mediaName: null,
@@ -765,7 +791,7 @@ export async function thread(phone: string, limit = 400): Promise<ThreadItem[]> 
         id: `bc-${r.id}`,
         direction: "out" as const,
         kind: "template",
-        body: params.map(String).join(" · ") || null,
+        body: filled(byName.get(r.template_name), params.map(String)),
         mediaId: null,
         mediaMime: null,
         mediaName: null,

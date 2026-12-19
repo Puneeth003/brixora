@@ -5,6 +5,7 @@ import { Dropdown } from "@/components/Dropdown";
 import { createShortlist } from "@/app/admin/shortlist-actions";
 import { useShortlistSelection } from "./selection";
 import { ShareLink } from "./ShareLink";
+import { greetName } from "@/lib/names";
 
 // Turns the listings ticked in Best suggestions into a shortlist link for this client.
 
@@ -19,7 +20,7 @@ type Created = { id: string; url: string; message: string; count: number; skippe
 
 export function ShortlistComposer({ client, brand }: { client: { id: string; name: string; phone: string }; brand: string }) {
   const { selected, clear } = useShortlistSelection();
-  const first = client.name.trim().split(/\s+/)[0] || "the client";
+  const first = greetName(client.name, "the client");
   const [title, setTitle] = useState("");
   const [note, setNote] = useState("");
   const [expiry, setExpiry] = useState("30");

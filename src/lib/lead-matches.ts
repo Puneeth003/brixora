@@ -267,7 +267,12 @@ export async function leadArrived(clientId: string, opts: { created: boolean }) 
         `SELECT COUNT(*) FROM messages WHERE recipient_phone = ? AND template_name = 'enquiry_welcome' AND created_at > UTC_TIMESTAMP(3) - INTERVAL ${WELCOME_EVERY_DAYS} DAY`,
         [phone],
       );
-      if (!recent) {
+      // Already talking on WhatsApp (they wrote to us, got the auto-reply or a reply from the
+      // team in the last day): a thank-you on top would be a second greeting.
+      const chatting = await db
+        .count("SELECT COUNT(*) FROM wa_chat_messages WHERE phone = ? AND created_at > UTC_TIMESTAMP(3) - INTERVAL 1 DAY", [phone])
+        .catch(() => 0);
+      if (!recent && !chatting) {
         const about = property ? `the ${property.title}, ${property.locality}` : (wants ?? "a property with us");
         const who = owner?.name ? `${firstName(owner.name)} from our team` : "Someone from our team";
         const params = [firstName(client.name), about, who];

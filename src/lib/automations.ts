@@ -37,6 +37,7 @@ import {
   type TriggerType,
 } from "./automation-types";
 import type { Client } from "./types";
+import { greetName } from "./names";
 
 // Automations (More → Automations): Make.com / Zapier style journeys, migration 020.
 // Events are read from the tables that already record them, so every way a lead can arrive
@@ -713,7 +714,7 @@ async function loadLead(clientId: string | null, phone: string | null): Promise<
 async function fill(text: string, lead: Lead | null, phone: string | null, ctx: Record<string, string> = {}) {
   const stages = lead ? mergedStages(await stageMap()) : [];
   const who = lead?.name ?? (ctx.name || null);
-  const first = (who ?? "").trim().split(/\s+/)[0] ?? "";
+  const first = greetName(who, "");
   const propertyId = ctx.property_id || lead?.property_id || null;
   const p = propertyId && /\{(property|property_ref|property_link|price)\}/.test(text)
     ? await db.one<{ title: string; reference_no: string; price: number; listing_type: "sale" | "rent" }>("SELECT title, reference_no, price, listing_type FROM properties WHERE id = ?", [propertyId])

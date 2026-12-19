@@ -1,3 +1,4 @@
+import { greetName } from "./names";
 import "server-only";
 import { db } from "./db";
 import { hmac } from "./crypto";
@@ -24,7 +25,7 @@ export const isShortlistToken = (t: string) => /^[A-Za-z0-9_-]{22,48}$/.test(t);
 
 export const shortlistUrl = (token: string) => `${site.url}/s/${token}`;
 
-export const firstName = (name: string) => name.trim().split(/\s+/)[0] || "there";
+export const firstName = (name: string) => greetName(name);
 
 /** The WhatsApp message the agent sends with the link. */
 export function shortlistMessage(clientName: string, brand: string, url: string, count: number) {

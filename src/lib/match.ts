@@ -1,4 +1,5 @@
 import type { Client, ListingType, PropertyType } from "./types";
+import { greetName } from "./names";
 
 // Does a listing suit a client? Plain rules, shared by the dashboard's "New matches",
 // the "Matching clients" card on a listing and the share buttons. They mirror
@@ -65,6 +66,6 @@ export function isNewListing(approvedAt: string | null | undefined, now: number)
 
 /** Pre-filled WhatsApp text for sharing a listing with a client. */
 export function shareMessage(clientName: string, listing: { title: string; priceLabel: string; locality: string; url: string }) {
-  const first = clientName.trim().split(/\s+/)[0] || "there";
+  const first = greetName(clientName);
   return `Hi ${first}, a new listing that may suit you: ${listing.title}, ${listing.priceLabel}, ${listing.locality}. ${listing.url}`;
 }

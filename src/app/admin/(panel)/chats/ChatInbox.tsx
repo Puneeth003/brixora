@@ -25,6 +25,7 @@ import {
   uploadChatHeaderMedia,
 } from "@/app/admin/chat-actions";
 import { MediaUpload } from "@/components/admin/MediaUpload";
+import { greetName } from "@/lib/names";
 import type { ChatFilter, ChatListRow, Conversation, ThreadItem } from "@/lib/wa-inbox";
 
 // WhatsApp live chat: chat list | conversation | contact panel (AiSensy / WATI style).
@@ -567,7 +568,7 @@ function ThreadPane({ me, now, staff, labels, quickReplies, active }: Props & { 
   // "/" opens the quick replies that match what follows it.
   const slash = mode === "reply" && text.startsWith("/") ? text.slice(1).toLowerCase() : null;
   const matches = useMemo(() => (slash === null ? [] : quickReplies.filter((r) => r.shortcut.includes(slash) || r.body.toLowerCase().includes(slash)).slice(0, 6)), [slash, quickReplies]);
-  const fill = (body: string) => setText(body.replace(/\{name\}/gi, (name.split(/\s+/)[0] || "there").replace(/^\+.*/, "there")));
+  const fill = (body: string) => setText(body.replace(/\{name\}/gi, greetName(name)));
 
   const windowLeft = active.windowEndsAt ? new Date(active.windowEndsAt).getTime() - now : 0;
   const canType = mode === "note" || (active.windowOpen && !active.optedOut);
@@ -1031,7 +1032,7 @@ function TemplateDialog({ phone, name, onClose, onSent }: { phone: string; name:
   const bodyVars = vars(t?.body ?? null);
   const headerVars = t?.headerFormat === "TEXT" ? vars(t.header) : [];
   const media = t && ["IMAGE", "VIDEO", "DOCUMENT"].includes(t.headerFormat ?? "") ? (t.headerFormat as string).toLowerCase() : null;
-  const first = name.startsWith("+") ? "" : name.split(/\s+/)[0];
+  const first = greetName(name, "");
 
   const choose = (v: string) => {
     setPick(v);
