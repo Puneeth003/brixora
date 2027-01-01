@@ -107,8 +107,10 @@ export async function completeVerification(_prev: ActionState, formData: FormDat
   const v = await visitFor(staff, String(formData.get("id") ?? ""));
   if (!v) return { ok: false, error: "Visit not found." };
   if (v.status !== "scheduled") return { ok: false, error: "This visit is already closed." };
-  // The person who visits is the one who signs it off; an admin can reassign the visit.
-  if (v.assigned_to !== staff.userId) return { ok: false, error: "Only the person assigned to this visit can complete it. Reassign it to yourself first." };
+  // The person who visits signs it off. Admins may complete any open visit themselves; it
+  // is then recorded under their name (the earlier assignee goes on the activity log).
+  const takeover = v.assigned_to !== staff.userId;
+  if (takeover && staff.role !== "admin") return { ok: false, error: "Only the person assigned to this visit can complete it. Ask an admin to reassign it to you." };
 
   const result = String(formData.get("result") ?? "");
   if (result !== "verified" && result !== "issues") return { ok: false, error: "Choose Verified or Issues found." };
@@ -155,7 +157,7 @@ export async function completeVerification(_prev: ActionState, formData: FormDat
     // Only if still open: a cancel or a second submit in the meantime wins.
     const changed = await tx.update(
       "site_verifications",
-      { status: "completed", result, visited_at: now, checklist, notes, latitude: lat, longitude: lng, location_accuracy_m: accuracy },
+      { status: "completed", result, visited_at: now, checklist, notes, latitude: lat, longitude: lng, location_accuracy_m: accuracy, assigned_to: staff.userId },
       "id = ? AND status = 'scheduled'",
       [v.id],
     );
@@ -175,7 +177,14 @@ export async function completeVerification(_prev: ActionState, formData: FormDat
     action: result === "verified" ? "verified_on_site" : "verification_issues",
     actorType: "admin", // "admin" covers all staff; the actor's own role comes from actorId
     actorId: staff.userId,
-    diff: { visit_id: v.id, notes, location: lat !== null ? `${lat},${lng}` : null, distance_from_pin_m: fromPin, pin_check: pinCheck },
+    diff: {
+      visit_id: v.id,
+      notes,
+      location: lat !== null ? `${lat},${lng}` : null,
+      distance_from_pin_m: fromPin,
+      pin_check: pinCheck,
+      ...(takeover ? { completed_by_admin_instead_of: v.assigned_to } : {}),
+    },
   });
   if (v.property_status === "approved") {
     updateTag("listings");

@@ -114,6 +114,8 @@ export default async function SiteVisitPage({ params }: PageProps<"/admin/verifi
   const fromPin = pin && lat !== null && lng !== null ? distanceMetres(pin, { lat, lng }) : null;
 
   const isAssignee = visit.assigned_to === staff.userId;
+  // Admins can complete any open visit themselves (it is then recorded under their name).
+  const canComplete = isAssignee || staff.role === "admin";
   const photoGrid = photos.length > 0 && (
     <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
       {photos.map((ph) => (
@@ -127,7 +129,7 @@ export default async function SiteVisitPage({ params }: PageProps<"/admin/verifi
             {/* eslint-disable-next-line @next/next/no-img-element -- private, staff-only route */}
             <img src={`/admin/originals/${ph.storage_path}`} alt="Visit photo" loading="lazy" className="size-full object-cover" />
           </a>
-          {canAct && isAssignee && (
+          {canAct && canComplete && (
             <form action={deleteVerificationPhoto.bind(null, ph.id)} className="absolute top-1.5 right-1.5">
               <button className="rounded-lg bg-white/90 px-2 py-1 text-[11px] font-bold text-[var(--s-late)] shadow-sm" aria-label="Delete this photo">
                 Delete
@@ -250,18 +252,25 @@ export default async function SiteVisitPage({ params }: PageProps<"/admin/verifi
         </div>
 
         <div className="min-w-0 space-y-5">
-          {canAct && !isAssignee ? (
+          {canAct && !canComplete ? (
             <section className="card space-y-2 p-5 sm:p-6 text-sm">
               <p className="text-lg font-extrabold tracking-tight">Assigned to {visit.assignee_name ?? "someone else"}</p>
               <p className="text-[var(--s-text-2)]">
-                Only the person assigned to this visit can complete it. To do it yourself, reassign it from the listing&apos;s Site audit panel.
+                Only the person assigned to this visit, or an admin, can complete it.
               </p>
               {photoGrid}
             </section>
           ) : canAct ? (
-            <VisitForm visitId={visit.id} checklist={VERIFICATION_CHECKLIST} photoCount={photos.length} pin={pin}>
-              {photoGrid}
-            </VisitForm>
+            <>
+              {!isAssignee && (
+                <p className="rounded-2xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900 ring-1 ring-amber-200">
+                  Assigned to {visit.assignee_name ?? "someone else"}. As an admin you can complete it yourself: it will be saved under your name.
+                </p>
+              )}
+              <VisitForm visitId={visit.id} checklist={VERIFICATION_CHECKLIST} photoCount={photos.length} pin={pin}>
+                {photoGrid}
+              </VisitForm>
+            </>
           ) : (
             <>
               <section
