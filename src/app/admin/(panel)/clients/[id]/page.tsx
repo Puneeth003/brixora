@@ -9,7 +9,8 @@ import { loadClientFor, matchingListings, staffOptions } from "@/lib/crm";
 import { displayPhone, formatDate, formatDateTime, formatPrice } from "@/lib/format";
 import { istInputValue, nowMs } from "@/lib/time";
 import { allSources, sourceLabel, sourceOptions } from "@/lib/lead-sources";
-import { clientDesk } from "@/lib/desks";
+import { clientDesk, type Desk } from "@/lib/desks";
+import { CLIENT_TYPES } from "@/lib/crm-constants";
 import { PropertyStatusBadge } from "@/components/StatusBadge";
 import { FollowUp, requirementSummary } from "@/components/crm/ClientBadges";
 import { ClientStatusBadge } from "@/components/crm/ClientStageBadge";
@@ -33,7 +34,7 @@ import { OwnerPicker } from "@/components/crm/OwnerPicker";
 import { HighlightStar } from "@/components/leads/LeadRowParts";
 import { IconMail, IconPhone, IconWhatsApp } from "@/components/leads/icons";
 import { markEnquiryRead } from "../../../crm-actions";
-import type { EnquiryMessage, PropertyStatus } from "@/lib/types";
+import type { Client, EnquiryMessage, PropertyStatus } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Client" };
 
@@ -131,6 +132,7 @@ export default async function ClientPage({ params }: PageProps<"/admin/clients/[
             <div className="dw-title">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-[22px] leading-tight font-extrabold tracking-tight text-[#101828]">{c.name}</h1>
+                <LeadKindBadge desk={clientDesk(c)} type={c.type} />
                 <ClientStatusBadge status={c.status} desk={clientDesk(c)} />
                 <StageSlaBadge client={c} now={now} />
                 {member && <span className="badge bg-[var(--s-brand-soft)] text-[var(--brand)]">Member</span>}
@@ -335,6 +337,24 @@ function SectionTitle({ children, count }: { children: React.ReactNode; count?: 
       {children}
       {count !== undefined && <span className="rounded-lg bg-[var(--s-seg)] px-2 py-0.5 text-xs font-bold">{count}</span>}
     </h2>
+  );
+}
+
+// What kind of lead this is, from its desk: a buyer, a rental (tenant or landlord) or a sale (owner selling).
+const KIND: Record<Desk, { label: string; cls: string }> = {
+  buy: { label: "Buy", cls: "bg-sky-50 text-sky-700 ring-sky-200" },
+  rent: { label: "Rental", cls: "bg-amber-50 text-amber-700 ring-amber-200" },
+  sale: { label: "Sale", cls: "bg-emerald-50 text-emerald-700 ring-emerald-200" },
+};
+
+function LeadKindBadge({ desk, type }: { desk: Desk; type: Client["type"] }) {
+  const kind = KIND[desk];
+  const who = CLIENT_TYPES.find((t) => t.value === type)?.label;
+  return (
+    <span className={`badge ring-1 ring-inset ${kind.cls}`} title={`${kind.label} lead${who ? ` · ${who}` : ""}`}>
+      {kind.label}
+      {who ? ` · ${who}` : ""}
+    </span>
   );
 }
 
