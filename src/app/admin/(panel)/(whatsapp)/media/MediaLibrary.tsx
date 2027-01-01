@@ -112,12 +112,12 @@ export function MediaLibrary({ items }: { items: MediaRow[] }) {
         <div className={`grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 ${pending ? "opacity-70" : ""}`}>
           {shown.map((m) => (
             <div key={m.id} className="flex flex-col overflow-hidden rounded-3xl bg-white ring-1 ring-[var(--s-border)]">
-              <a href={m.url} target="_blank" rel="noreferrer" className="grid aspect-video place-items-center bg-[var(--s-seg)]">
+              <a href={m.url} target="_blank" rel="noreferrer" className="relative grid aspect-video place-items-center overflow-hidden bg-[var(--s-seg)]">
                 {m.kind === "IMAGE" ? (
                   // eslint-disable-next-line @next/next/no-img-element -- uploaded WhatsApp header image
-                  <img src={m.url} alt={m.filename} className="h-full w-full object-cover" loading="lazy" />
+                  <img src={m.url} alt={m.filename} className="absolute inset-0 h-full w-full object-contain" loading="lazy" />
                 ) : m.kind === "VIDEO" ? (
-                  <video src={m.url} className="h-full w-full object-cover" preload="metadata" muted />
+                  <video src={m.url} className="absolute inset-0 h-full w-full object-contain" preload="metadata" muted />
                 ) : (
                   <span className="text-4xl" aria-hidden>
                     📄

@@ -161,7 +161,7 @@ async function Shell({ children }: { children: React.ReactNode }) {
       />
       {/* Desktop: the content column scrolls on its own; the sidebar never moves with it. */}
       <div id="admin-scroll" className="flex min-w-0 flex-1 flex-col md:overflow-y-auto md:overscroll-contain md:py-3 md:pr-3">
-        <div className="admin-canvas flex min-h-full flex-1 flex-col md:rounded-[28px]">
+        <div className="admin-canvas flex min-h-full flex-[1_0_auto] flex-col md:rounded-[28px]">
           {/* Phones: slim top bar beside the menu button. */}
           <header className="flex items-center justify-end gap-2 px-4 pt-3 pb-1 pl-[68px] md:hidden">
             {!partner && (
