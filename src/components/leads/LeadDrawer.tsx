@@ -4,7 +4,7 @@ import type { Staff } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { loadClientFor, staffOptions } from "@/lib/crm";
 import { OwnerPicker } from "@/components/crm/OwnerPicker";
-import { ACTIVITY_TYPES, label } from "@/lib/crm-constants";
+import { ACTIVITY_TYPES, CLIENT_TYPES, label } from "@/lib/crm-constants";
 import { clientDesk, DESKS } from "@/lib/desks";
 import { displayPhone, formatDate, formatDateTime, formatPrice } from "@/lib/format";
 import { allSources, sourceLabel, sourceOptions } from "@/lib/lead-sources";
@@ -98,6 +98,19 @@ export async function LeadDrawer({ staff, id, tab, now }: { staff: Staff; id: st
   const temp = temperatureInfo(c.temperature);
   const deskText = DESKS.find((d) => d.value === desk)?.label ?? "";
   const lt = c.listing_type ?? undefined;
+  // Sellers and landlords offer a property; buyers, tenants and investors want one. The
+  // Requirement card words itself for the side the lead is on.
+  const ownerSide = c.type === "seller" || c.type === "landlord";
+  const intent =
+    c.type === "seller"
+      ? c.listing_type === "rent" ? "Wants to rent out" : "Wants to sell"
+      : c.type === "landlord"
+        ? "Wants to rent out"
+        : c.type === "tenant" || c.listing_type === "rent"
+          ? "Wants to rent"
+          : c.type === "investor"
+            ? "Wants to invest"
+            : "Wants to buy";
   const budget =
     c.budget_min || c.budget_max
       ? c.budget_min && c.budget_max
@@ -145,7 +158,7 @@ export async function LeadDrawer({ staff, id, tab, now }: { staff: Staff; id: st
   const hero = (
     <div className="dw-hero">
       <div className="dw-hero-l">
-        <span className="dw-hero-val-lbl">{c.deal_value ? "Deal value" : budget ? "Budget" : "Looking for"}</span>
+        <span className="dw-hero-val-lbl">{c.deal_value ? "Deal value" : budget ? (ownerSide ? (c.type === "landlord" || c.listing_type === "rent" ? "Expected rent" : "Asking price") : "Budget") : ownerSide ? "Offering" : "Looking for"}</span>
         <span className="dw-hero-val">{c.deal_value ? formatPrice(Number(c.deal_value), lt) : (budget ?? requirementSummary({ ...c, budget_min: null, budget_max: null }).split(" · ")[0])}</span>
       </div>
       <div className="dw-hero-chips">
@@ -252,13 +265,13 @@ export async function LeadDrawer({ staff, id, tab, now }: { staff: Staff; id: st
 
       <section className="dw-card">
         <div className="dw-card-hd">
-          <IconMapPin /> Requirement
+          <IconMapPin /> {ownerSide ? "Property" : "Requirement"}
         </div>
         <div className="dw-grid">
-          {field("Looking for", requirementSummary({ ...c, budget_min: null, budget_max: null, localities: null, bedrooms: null }) + (c.listing_type ? ` · ${c.listing_type === "rent" ? "Rent" : "Buy / sell"}` : ""))}
-          {field("Bedrooms", c.bedrooms ? `${c.bedrooms}+ BHK` : null)}
-          {field("Budget", budget, true)}
-          {field("Localities", c.localities, true)}
+          {field("Lead", `${label(CLIENT_TYPES, c.type)} · ${intent.toLowerCase()}`)}
+          {field("Bedrooms", c.bedrooms ? (ownerSide ? `${c.bedrooms} BHK` : `${c.bedrooms}+ BHK`) : null)}
+          {field(ownerSide ? (c.type === "landlord" || c.listing_type === "rent" ? "Expected rent" : "Asking price") : "Budget", budget, true)}
+          {field(ownerSide ? "Locality" : "Localities", c.localities, true)}
           {field("Property types", c.property_types?.length ? c.property_types.join(", ").replace(/_/g, " ") : null, true)}
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
