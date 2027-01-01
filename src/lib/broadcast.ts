@@ -77,7 +77,22 @@ export type AudienceSpec = {
   enquiries?: { days: number | null } | null;
   /** Uploaded CSV / pasted numbers. `fields` holds the other CSV columns, by header. */
   contacts?: { phone: string; name?: string; fields?: Record<string, string> }[];
+  /** Leads chosen one by one (client ids). */
+  picked?: string[];
+  /** Everyone an earlier broadcast went to, or only those who read / replied / … */
+  previous?: { id: string; who: PreviousWho } | null;
 };
+
+export type PreviousWho = "all" | "delivered" | "read" | "unread" | "replied" | "not_replied" | "failed";
+export const PREVIOUS_WHO: { value: PreviousWho; label: string; where: string }[] = [
+  { value: "all", label: "Everyone it went to", where: "status IN ('sent', 'delivered', 'read', 'failed')" },
+  { value: "delivered", label: "Delivered", where: "status IN ('delivered', 'read')" },
+  { value: "read", label: "Read it", where: "status = 'read'" },
+  { value: "unread", label: "Didn't read it", where: "status IN ('sent', 'delivered')" },
+  { value: "replied", label: "Replied", where: "replied_at IS NOT NULL" },
+  { value: "not_replied", label: "Didn't reply", where: "replied_at IS NULL AND status IN ('sent', 'delivered', 'read')" },
+  { value: "failed", label: "Failed (send again)", where: "status = 'failed'" },
+];
 
 /** Where one template variable gets its value. */
 export type VariableSource =
@@ -193,6 +208,26 @@ export async function resolveAudience(spec: AudienceSpec): Promise<AudienceResul
       days ? [new Date(Date.now() - days * 86_400_000)] : [],
     );
     for (const r of rows) raw.push({ phone: r.phone, name: r.name, fields: {} });
+  }
+
+  if (spec.picked?.length) {
+    const rows = await db.all<ClientAudienceRow>(leadRowsSql("c.id IN (?)"), [spec.picked.slice(0, MAX_RECIPIENTS)]);
+    for (const r of rows) raw.push({ phone: r.phone, name: r.name, fields: clientFields(r) });
+  }
+
+  if (spec.previous) {
+    const who = PREVIOUS_WHO.find((w) => w.value === spec.previous!.who) ?? PREVIOUS_WHO[0];
+    const rows = await db.all<{ phone: string; name: string | null }>(
+      `SELECT phone, name FROM broadcast_recipients WHERE broadcast_id = ? AND ${who.where} ORDER BY id`,
+      [spec.previous.id],
+    );
+    // Lead details (area, budget, agent…) when the number is a lead, so variables still fill in.
+    const leads = rows.length ? await db.all<ClientAudienceRow>(leadRowsSql("c.phone IN (?)"), [rows.map((r) => r.phone)]) : [];
+    const byPhone = new Map(leads.map((l) => [l.phone, l]));
+    for (const r of rows) {
+      const lead = byPhone.get(r.phone);
+      raw.push({ phone: r.phone, name: r.name ?? lead?.name ?? null, fields: lead ? clientFields(lead) : {} });
+    }
   }
 
   for (const c of spec.contacts ?? []) raw.push({ phone: c.phone, name: c.name?.trim() || null, fields: c.fields ?? {} });
@@ -420,6 +455,19 @@ export async function clientAudienceQuery(f: ClientAudience): Promise<{ sql: str
            ORDER BY c.created_at`,
     values,
   };
+}
+
+/** The lead columns the audience needs, for leads picked by id or found by phone. */
+function leadRowsSql(where: string) {
+  return `SELECT c.name, c.phone, c.email, c.localities, c.bedrooms, c.budget_min, c.budget_max, c.listing_type,
+                 u.name AS agent_name, u.phone AS agent_phone,
+                 ep.title AS property_title, ep.reference_no AS property_ref, ep.locality AS property_locality,
+                 ep.price AS property_price, ep.listing_type AS property_listing_type
+            FROM clients c
+            LEFT JOIN properties ep ON ep.id = c.property_id
+            LEFT JOIN users u ON u.id = c.assigned_to
+           WHERE c.deleted_at IS NULL AND c.phone IS NOT NULL AND ${where}
+           ORDER BY c.created_at`;
 }
 
 /** Values a template variable can take from a lead (see the Personalise step). */

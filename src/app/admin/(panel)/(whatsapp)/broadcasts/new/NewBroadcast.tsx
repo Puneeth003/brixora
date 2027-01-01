@@ -13,6 +13,7 @@ import { DatePicker } from "@/components/DatePicker";
 import { describeClientAudience } from "@/lib/broadcast-audience-text";
 import { libraryEntry } from "@/lib/wa-template-library";
 import { MediaUpload } from "@/components/admin/MediaUpload";
+import { CustomerPicker, PastBroadcastPicker, type PickedCustomer } from "./AudiencePickers";
 import { EMPTY_LEAD_FILTERS, LeadFilters, activeFilterCount, leadFiltersToSpec, type LeadFilterState, type ListingOption } from "./LeadFilters";
 
 // Admin → Broadcasts → New: a four-step wizard (template, audience, personalise, review).
@@ -37,6 +38,13 @@ type Draft = {
   members: boolean;
   enquiries: boolean;
   days: string;
+  /** Leads chosen one by one. */
+  picking: boolean;
+  picked: PickedCustomer[];
+  /** The people an earlier broadcast went to (all, or read / replied / failed…). */
+  past: boolean;
+  pastId: string;
+  pastWho: string;
   /** Numbers pasted straight in (like the Opt-outs page), for this broadcast only. */
   paste: boolean;
   pasted: string;
@@ -72,6 +80,11 @@ const EMPTY: Draft = {
   members: false,
   enquiries: false,
   days: "30",
+  picking: false,
+  picked: [],
+  past: false,
+  pastId: "",
+  pastWho: "all",
   paste: false,
   pasted: "",
   upload: false,
@@ -547,11 +560,15 @@ export function NewBroadcast({
       members: d.members,
       enquiries: d.enquiries ? { days: d.days === "all" ? null : Number(d.days) } : null,
       contacts: allContacts,
+      picked: d.picking ? d.picked.map((p) => p.id) : [],
+      previous: d.past && d.pastId ? { id: d.pastId, who: d.pastWho as NonNullable<AudienceSpec["previous"]>["who"] } : null,
     }),
-    [d.clients, d.lf, d.skipRecent, d.members, d.enquiries, d.days, allContacts],
+    [d.clients, d.lf, d.skipRecent, d.members, d.enquiries, d.days, allContacts, d.picking, d.picked, d.past, d.pastId, d.pastWho],
   );
   const specKey = useMemo(() => JSON.stringify(spec), [spec]);
-  const hasSource = d.clients || d.members || d.enquiries || allContacts.length > 0;
+  const hasSource = d.clients || d.members || d.enquiries || allContacts.length > 0 || (d.picking && d.picked.length > 0) || (d.past && Boolean(d.pastId));
+  // Lead details (area, budget, agent…) are there for CRM leads, chosen leads and past broadcasts' leads.
+  const leadish = d.clients || d.picking || d.past;
   const tooManyRows = allContacts.length > maxRecipients;
 
   // Count the audience on the server, 500 ms after the last change.
@@ -611,8 +628,8 @@ export function NewBroadcast({
       { value: "field:name", label: "Name", group: "From each contact" },
       { value: "field:phone", label: "Phone", group: "From each contact" },
     ];
-    if (d.clients || d.members) opts.push({ value: "field:email", label: "Email", hint: "CRM leads, members", group: "From each contact" });
-    if (d.clients) {
+    if (leadish || d.members) opts.push({ value: "field:email", label: "Email", hint: "CRM leads, members", group: "From each contact" });
+    if (leadish) {
       for (const [field, label] of [
         ["localities", "Location"],
         ["budget", "Budget"],
@@ -628,7 +645,7 @@ export function NewBroadcast({
     for (const col of fieldColumns) opts.push({ value: `field:${col}`, label: col, hint: "CSV column", group: "Uploaded list" });
     const seen = new Set<string>();
     return opts.filter((o) => !seen.has(o.value) && Boolean(seen.add(o.value)));
-  }, [d.clients, d.members, fieldColumns]);
+  }, [leadish, d.members, fieldColumns]);
 
   const names = (o: Option[]) => Object.fromEntries(o.map((x) => [x.value, x.label]));
   const leadFilterLines = d.clients
@@ -683,7 +700,11 @@ export function NewBroadcast({
 
   // ----- Validation -----
   const audienceError = !hasSource
-    ? (d.upload || d.paste) && !d.clients && !d.members && !d.enquiries
+    ? d.past && !d.pastId && !d.upload && !d.paste && !d.picking
+      ? "Choose the past broadcast."
+      : d.picking && !d.upload && !d.paste && !d.past
+        ? "Tick at least one customer."
+        : (d.upload || d.paste) && !d.clients && !d.members && !d.enquiries
       ? d.paste && !d.upload
         ? "Paste at least one number."
         : "Upload a file."
@@ -1067,6 +1088,28 @@ export function NewBroadcast({
                 </SourceCard>
 
                 <SourceCard
+                  id="src-picked"
+                  title={`Choose customers${d.picking && d.picked.length ? ` · ${d.picked.length} chosen` : ""}`}
+                  description="Search your leads by name or number and tick the ones who should get it."
+                  checked={d.picking}
+                  onChange={(on) => update({ picking: on })}
+                  icon={<Icon d="M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9" />}
+                >
+                  <CustomerPicker value={d.picked} onChange={(picked) => update({ picked })} />
+                </SourceCard>
+
+                <SourceCard
+                  id="src-past"
+                  title="From a past broadcast"
+                  description="Send to the people an earlier broadcast went to: everyone, or only those who read, replied, didn't read or failed."
+                  checked={d.past}
+                  onChange={(on) => update({ past: on })}
+                  icon={<Icon d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5" />}
+                >
+                  <PastBroadcastPicker id={d.pastId} who={d.pastWho} onChange={(patch) => update(patch)} />
+                </SourceCard>
+
+                <SourceCard
                   id="src-members"
                   title="Website members"
                   description="Owners with an account and a phone number."
@@ -1390,6 +1433,8 @@ export function NewBroadcast({
                           from{" "}
                           {[
                             d.clients && "CRM leads",
+                            d.picking && d.picked.length > 0 && plural(d.picked.length, "chosen customer"),
+                            d.past && d.pastId && "a past broadcast",
                             d.members && "website members",
                             d.enquiries && `enquiries (${DAY_OPTIONS.find((o) => o.value === d.days)?.label.toLowerCase()})`,
                             d.paste && pasted.phones.length > 0 && `${plural(pasted.phones.length, "pasted number")}`,

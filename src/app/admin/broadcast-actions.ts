@@ -10,6 +10,7 @@ import {
   drainBroadcasts,
   getBroadcast,
   MAX_RECIPIENTS,
+  PREVIOUS_WHO,
   optIn,
   optOut,
   resolveAudience,
@@ -110,7 +111,45 @@ function cleanAudience(a: unknown): AudienceSpec {
       }
       return { phone: String(r.phone ?? "").slice(0, 40), name: r.name ? String(r.name).slice(0, 120) : undefined, fields };
     }),
+    picked: Array.isArray(v.picked) ? [...new Set(v.picked.map(String).filter((id) => UUIDISH.test(id)))].slice(0, MAX_RECIPIENTS) : [],
+    previous: (() => {
+      const p = v.previous as Record<string, unknown> | null | undefined;
+      if (!p || typeof p.id !== "string" || !UUIDISH.test(p.id)) return null;
+      const who = PREVIOUS_WHO.find((w) => w.value === p.who)?.value ?? "all";
+      return { id: p.id, who };
+    })(),
   };
+}
+
+export type CustomerHit = { id: string; name: string; phone: string; stage: string; agent: string | null };
+
+/** New broadcast → Audience → Choose customers: search leads by name or number. */
+export async function searchBroadcastCustomers(q: string): Promise<CustomerHit[]> {
+  await requireAdminFor("whatsapp");
+  const term = String(q ?? "").trim().slice(0, 60);
+  if (term.length < 2) return [];
+  const digits = term.replace(/\D/g, "");
+  const like = `%${term.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+  const rows = await db.all<{ id: string; name: string; phone: string; status: string; agent: string | null }>(
+    `SELECT c.id, c.name, c.phone, c.status, u.name AS agent FROM clients c LEFT JOIN users u ON u.id = c.assigned_to
+      WHERE c.deleted_at IS NULL AND c.phone IS NOT NULL AND (c.name LIKE ?${digits.length >= 3 ? " OR c.phone LIKE ?" : ""})
+      ORDER BY c.updated_at DESC LIMIT 30`,
+    digits.length >= 3 ? [like, `%${digits}%`] : [like],
+  );
+  return rows.map((r) => ({ id: r.id, name: r.name, phone: r.phone, stage: r.status, agent: r.agent }));
+}
+
+/** New broadcast → Audience → From a past broadcast: the ones to pick from, newest first. */
+export async function pastBroadcastsForAudience(): Promise<{ id: string; name: string; at: string | null; total: number; read: number; replied: number; failed: number }[]> {
+  await requireAdminFor("whatsapp");
+  const rows = await db.all<{ id: string; name: string; at: string | null; total: number; read: number; replied: number; failed: number }>(
+    `SELECT b.id, b.name, COALESCE(b.started_at, b.scheduled_at, b.created_at) AS at, COUNT(r.id) AS total,
+            SUM(r.status = 'read') AS \`read\`, SUM(r.replied_at IS NOT NULL) AS replied, SUM(r.status = 'failed') AS failed
+       FROM broadcasts b JOIN broadcast_recipients r ON r.broadcast_id = b.id
+      WHERE b.status IN ('sending', 'done', 'paused', 'cancelled')
+      GROUP BY b.id ORDER BY at DESC LIMIT 60`,
+  );
+  return rows.map((r) => ({ ...r, total: Number(r.total), read: Number(r.read) || 0, replied: Number(r.replied) || 0, failed: Number(r.failed) || 0 }));
 }
 
 function cleanInput(raw: unknown): BroadcastInput | string {

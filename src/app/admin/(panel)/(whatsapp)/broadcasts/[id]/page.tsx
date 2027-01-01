@@ -6,6 +6,7 @@ import { requireAdmin } from "@/lib/auth";
 import {
   broadcastCounts,
   getBroadcast,
+  PREVIOUS_WHO,
   type AudienceSpec,
   type BroadcastConfig,
   type RecipientRow,
@@ -108,8 +109,21 @@ function Preview({ config }: { config: BroadcastConfig }) {
   );
 }
 
-function AudienceSummary({ audience }: { audience: AudienceSpec & { uploaded?: number } }) {
+function AudienceSummary({ audience, previousName }: { audience: AudienceSpec & { uploaded?: number }; previousName: string | null }) {
   const items: React.ReactNode[] = [];
+  if (audience.picked?.length) items.push(<>{audience.picked.length} customer{audience.picked.length === 1 ? "" : "s"} chosen one by one</>);
+  if (audience.previous) {
+    const who = PREVIOUS_WHO.find((w) => w.value === audience.previous!.who)?.label.toLowerCase() ?? "everyone it went to";
+    items.push(
+      <>
+        From the broadcast{" "}
+        <Link href={`/admin/broadcasts/${audience.previous.id}`} className="font-semibold text-[var(--brand)] hover:underline">
+          {previousName ?? "(deleted)"}
+        </Link>
+        : {who}
+      </>,
+    );
+  }
   if (audience.clients) {
     const filters = describeClientAudience(audience.clients);
     items.push(<>CRM leads{filters.length ? ` (${filters.join("; ")})` : " (all)"}</>);
@@ -151,6 +165,7 @@ export default async function BroadcastReportPage({ params, searchParams }: Page
 
   const config = parsed<BroadcastConfig>(b.config);
   const audience = parsed<AudienceSpec & { uploaded?: number }>(b.audience);
+  const previousName = audience.previous?.id ? ((await db.one<{ name: string }>("SELECT name FROM broadcasts WHERE id = ?", [audience.previous.id]))?.name ?? null) : null;
   const tab = RECIPIENT_TABS.find((t) => t.key === sp.status) ?? RECIPIENT_TABS[0];
   const page = pageFrom(sp.page);
 
@@ -288,7 +303,7 @@ export default async function BroadcastReportPage({ params, searchParams }: Page
         <section>
           <SectionHeading>Audience</SectionHeading>
           <div className="rounded-3xl bg-white p-5 shadow-[var(--s-shadow)]">
-            <AudienceSummary audience={audience} />
+            <AudienceSummary audience={audience} previousName={previousName} />
           </div>
         </section>
       </div>
