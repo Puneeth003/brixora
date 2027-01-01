@@ -161,6 +161,7 @@ export type Table =
   | "site_verification_photos"
   | "broadcasts"
   | "broadcast_recipients"
+  | "broadcast_drafts"
   | "wa_optouts"
   // WhatsApp live chat (migration 019)
   | "wa_conversations"

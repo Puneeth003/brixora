@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { createBroadcastAction, estimateAudience, sendBroadcastTest, uploadBroadcastMedia, type AudienceEstimate } from "@/app/admin/broadcast-actions";
+import { createBroadcastAction, deleteBroadcastDraft, estimateAudience, saveBroadcastDraft, sendBroadcastTest, uploadBroadcastMedia, type AudienceEstimate } from "@/app/admin/broadcast-actions";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { Dropdown, type DropdownOption } from "@/components/Dropdown";
 import type { AudienceSpec, BroadcastInput, Contact, VariableSource } from "@/lib/broadcast";
@@ -476,7 +476,10 @@ export function NewBroadcast({
   localities,
   propertyTypes,
   listings,
+  draft,
 }: {
+  /** A saved draft to carry on (Broadcasts → Drafts → Continue). */
+  draft: { id: string; data: unknown } | null;
   templates: MetaTemplate[];
   disabled: boolean;
   maxRecipients: number;
@@ -503,6 +506,9 @@ export function NewBroadcast({
   const [testing, startTest] = useTransition();
   const [sending, startSend] = useTransition();
   const restored = useRef(false);
+  /** The saved draft's id (null until the first save). */
+  const draftId = useRef<string | null>(draft?.id ?? null);
+  const [draftSaved, setDraftSaved] = useState<"saving" | "saved" | "error" | null>(null);
   const finished = useRef(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -513,8 +519,9 @@ export function NewBroadcast({
   useEffect(() => {
     if (restored.current) return;
     try {
-      const raw = localStorage.getItem(DRAFT_KEY);
-      const saved = raw ? (JSON.parse(raw) as Partial<Draft>) : null;
+      // A draft opened from the list; otherwise one this browser kept from before drafts were saved.
+      const raw = draft ? null : localStorage.getItem(DRAFT_KEY);
+      const saved = (draft?.data ?? (raw ? JSON.parse(raw) : null)) as Partial<Draft> | null;
       if (saved?.v === 1) {
         const known = templates.some((t) => tKey(t) === saved.tpl);
         // Drafts from before the lead filters kept type / stage / source at the top level.
@@ -528,7 +535,7 @@ export function NewBroadcast({
       // Storage blocked or a corrupt draft: start fresh.
     }
     restored.current = true;
-  }, [templates]);
+  }, [templates, draft]);
 
   // ----- Audience -----
   const list = useMemo(() => (d.upload ? analyseList(d.text) : null), [d.upload, d.text]);
@@ -597,28 +604,55 @@ export function NewBroadcast({
   const sample = estimate?.res.ok ? estimate.res.sample : [];
   const previewContact = hasSource ? (sample[0] ?? null) : null;
 
-  // Save the draft (debounced). Big uploaded lists are left out.
+  // Save the draft to Broadcasts → Drafts (debounced), once it has a name or a template.
+  // Big uploaded lists are left out. One save at a time, so the first one's id is reused.
+  const saving = useRef<Promise<unknown> | null>(null);
   useEffect(() => {
-    if (!restored.current || finished.current) return;
+    if (!restored.current || finished.current || disabled) return;
+    if (!d.name.trim() && !d.tpl) return;
     const timer = setTimeout(() => {
-      try {
-        const big = contacts.length > DRAFT_MAX_ROWS || d.text.length > 1_000_000;
-        let save: Draft = big ? { ...d, text: "", fileName: null, phoneCol: null, nameCol: null, uploadDropped: true } : d;
-        if (save.pasted.length > 200_000) save = { ...save, pasted: "" };
-        localStorage.setItem(DRAFT_KEY, JSON.stringify(save));
-      } catch {
-        // Storage full or blocked: the draft just isn't kept.
-      }
-    }, 400);
+      const big = contacts.length > DRAFT_MAX_ROWS || d.text.length > 1_000_000;
+      let save: Draft = big ? { ...d, text: "", fileName: null, phoneCol: null, nameCol: null, uploadDropped: true } : d;
+      if (save.pasted.length > 200_000) save = { ...save, pasted: "" };
+      const run = async () => {
+        await saving.current?.catch(() => {});
+        if (finished.current) return;
+        setDraftSaved("saving");
+        try {
+          const res = await saveBroadcastDraft(draftId.current, save);
+          // Kept even when sent meanwhile, so clearDraft() deletes this one.
+          if (res.ok) draftId.current = res.id;
+          if (finished.current) return;
+          if (res.ok) {
+            // A refresh carries on the same draft.
+            if (!window.location.search.includes(res.id)) window.history.replaceState(null, "", `/admin/broadcasts/new?draft=${res.id}`);
+            setDraftSaved("saved");
+            try {
+              localStorage.removeItem(DRAFT_KEY);
+            } catch {
+              // ignore
+            }
+          } else setDraftSaved("error");
+        } catch {
+          setDraftSaved("error");
+        }
+      };
+      saving.current = run();
+    }, 1200);
     return () => clearTimeout(timer);
-  }, [d, contacts.length]);
+  }, [d, contacts.length, disabled]);
 
-  function clearDraft() {
+  async function clearDraft() {
     try {
       localStorage.removeItem(DRAFT_KEY);
     } catch {
       // ignore
     }
+    await saving.current?.catch(() => {});
+    const id = draftId.current;
+    draftId.current = null;
+    setDraftSaved(null);
+    if (id) await deleteBroadcastDraft(id).catch(() => {});
   }
 
   // ----- Variables -----
@@ -821,7 +855,7 @@ export function NewBroadcast({
         const res = await createBroadcastAction(input);
         if (res.ok) {
           finished.current = true;
-          clearDraft();
+          await clearDraft();
           router.push(`/admin/broadcasts/${res.id}`);
         } else setSendError(res.error);
       } catch {
@@ -831,14 +865,15 @@ export function NewBroadcast({
   }
 
   async function startOver() {
-    const ok = await confirm({ title: "Start over?", message: "This clears everything you've entered for this broadcast.", confirmLabel: "Start over", danger: true });
+    const ok = await confirm({ title: "Start over?", message: "This clears everything you've entered for this broadcast and deletes its saved draft.", confirmLabel: "Start over", danger: true });
     if (!ok) return;
-    clearDraft();
+    window.history.replaceState(null, "", "/admin/broadcasts/new");
     setD(EMPTY);
     setRestoredDraft(false);
     setTestState(null);
     setSendError(null);
     setFileError(null);
+    await clearDraft();
   }
 
   // ----- Template options -----
@@ -938,7 +973,7 @@ export function NewBroadcast({
       {restoredDraft && (
         <div className="mb-6 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[var(--s-brand-soft)] px-4 py-3 text-sm text-[var(--s-text-2)]">
           <span>
-            <strong className="text-[var(--brand)]">Draft restored.</strong> Carry on where you left off.
+            <strong className="text-[var(--brand)]">Draft restored.</strong> Carry on where you left off. It&apos;s also under Broadcasts → Drafts.
           </span>
           <button type="button" onClick={startOver} className="text-sm font-bold text-[var(--s-text-2)] underline underline-offset-2 hover:text-[var(--s-text)]">
             Start over
@@ -1558,6 +1593,11 @@ export function NewBroadcast({
             <p className="px-2 text-xs text-[var(--s-muted)]">
               Going to <strong className="text-[var(--s-text)]">{plural(count, "person", "people")}</strong>
               {tpl.category === "MARKETING" ? " · marketing rates apply per delivered message" : ""}
+            </p>
+          )}
+          {draftSaved && (
+            <p className={`px-2 text-xs ${draftSaved === "error" ? "font-semibold text-[var(--s-late)]" : "text-[var(--s-muted)]"}`} aria-live="polite">
+              {draftSaved === "saving" ? "Saving draft…" : draftSaved === "saved" ? "Draft saved · find it under Broadcasts → Drafts" : "Couldn't save the draft. It will try again when you change something."}
             </p>
           )}
           {(d.name || d.tpl) && !restoredDraft && (

@@ -5,6 +5,7 @@ import { broadcastCounts, type BroadcastRow, type BroadcastStatus } from "@/lib/
 import { db } from "@/lib/db";
 import { formatDateTime } from "@/lib/format";
 import { Empty, PageHeader, Pagination, StatCard, Table, Tabs, pageFrom } from "@/components/admin/ui";
+import { DraftDelete } from "./DraftDelete";
 import { BroadcastStatusBadge, ProgressBar, accepted, pct } from "./parts";
 
 export const metadata: Metadata = { title: "Broadcasts" };
@@ -19,6 +20,10 @@ const TABS: { key: string; label: string; statuses: BroadcastStatus[] }[] = [
   { key: "cancelled", label: "Cancelled", statuses: ["cancelled"] },
 ];
 
+const DRAFT_STEPS = ["Choosing the template", "Choosing the audience", "Filling the variables", "Ready to review"];
+
+type DraftRow = { id: string; name: string; template_name: string | null; updated_at: string; step: string | null; editor: string | null };
+
 type ListRow = Pick<BroadcastRow, "id" | "name" | "template_name" | "status" | "scheduled_at" | "started_at" | "finished_at">;
 
 function when(b: ListRow) {
@@ -30,15 +35,29 @@ function when(b: ListRow) {
 export default async function BroadcastsPage({ searchParams }: PageProps<"/admin/broadcasts">) {
   await requireAdmin();
   const sp = await searchParams;
+  const drafts = sp.status === "drafts";
   const tab = TABS.find((t) => t.key === sp.status) ?? TABS[0];
   const page = pageFrom(sp.page);
+
+  const [draftCount, draftRows] = await Promise.all([
+    db.one<{ n: number }>("SELECT COUNT(*) AS n FROM broadcast_drafts"),
+    drafts
+      ? db.all<DraftRow>(
+          `SELECT d.id, d.name, d.template_name, d.updated_at, JSON_UNQUOTE(JSON_EXTRACT(d.data, '$.step')) AS step, u.name AS editor
+             FROM broadcast_drafts d LEFT JOIN users u ON u.id = COALESCE(d.updated_by, d.created_by)
+            ORDER BY d.updated_at DESC LIMIT ? OFFSET ?`,
+          [PER_PAGE, (page - 1) * PER_PAGE],
+        )
+      : Promise.resolve([] as DraftRow[]),
+  ]);
+  const nDrafts = Number(draftCount?.n ?? 0);
 
   const [statusRows, rows, recent] = await Promise.all([
     db.all<{ status: BroadcastStatus; n: number }>("SELECT status, COUNT(*) AS n FROM broadcasts GROUP BY status"),
     db.all<ListRow>(
       `SELECT id, name, template_name, status, scheduled_at, started_at, finished_at FROM broadcasts
         WHERE status IN (?) ORDER BY created_at DESC LIMIT ? OFFSET ?`,
-      [tab.statuses, PER_PAGE, (page - 1) * PER_PAGE],
+      [drafts ? ["__none__"] : tab.statuses, PER_PAGE, (page - 1) * PER_PAGE],
     ),
     db.one<{ broadcasts: number; sent: number; delivered: number; read_n: number; replied: number }>(
       `SELECT COUNT(DISTINCT b.id) AS broadcasts,
@@ -90,9 +109,63 @@ export default async function BroadcastsPage({ searchParams }: PageProps<"/admin
         </>
       )}
 
-      <Tabs active={tab.key} tabs={TABS.map((t) => ({ key: t.key, label: t.label, href: href(t.key), count: tabCount(t) }))} />
+      <Tabs
+        active={drafts ? "drafts" : tab.key}
+        tabs={[
+          ...TABS.map((t) => ({ key: t.key, label: t.label, href: href(t.key), count: tabCount(t) })),
+          { key: "drafts", label: "Drafts", href: href("drafts"), count: nDrafts },
+        ]}
+      />
 
-      {rows.length ? (
+      {drafts ? (
+        draftRows.length ? (
+          <>
+            <Table>
+              <thead>
+                <tr>
+                  <th>Draft</th>
+                  <th>Where it got to</th>
+                  <th>Last edited</th>
+                  <th className="text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {draftRows.map((r) => (
+                  <tr key={r.id}>
+                    <td className="max-w-xs">
+                      <Link href={`/admin/broadcasts/new?draft=${r.id}`} className="block truncate font-bold text-[var(--s-text)] hover:text-[var(--brand)]">
+                        {r.name || "Untitled broadcast"}
+                      </Link>
+                      <span className="mt-0.5 block truncate font-mono text-xs text-[var(--s-muted)]">{r.template_name || "No template yet"}</span>
+                    </td>
+                    <td className="whitespace-nowrap text-[var(--s-text-2)]">{DRAFT_STEPS[Math.min(3, Math.max(0, Number(r.step) || 0))]}</td>
+                    <td className="whitespace-nowrap">
+                      {formatDateTime(r.updated_at)}
+                      {r.editor && <span className="block text-xs text-[var(--s-muted)]">by {r.editor}</span>}
+                    </td>
+                    <td className="text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1">
+                        <Link href={`/admin/broadcasts/new?draft=${r.id}`} className="btn-secondary px-3 py-1.5 text-xs">
+                          Continue
+                        </Link>
+                        <DraftDelete id={r.id} name={r.name} />
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+            <Pagination page={page} perPage={PER_PAGE} total={nDrafts} href={(pg) => href("drafts", pg)} />
+          </>
+        ) : (
+          <Empty>
+            <p className="text-base font-extrabold text-[var(--s-text)]">No drafts</p>
+            <p className="mx-auto mt-2 max-w-md font-medium">
+              A new broadcast is saved here as a draft as soon as it has a name or a template, until it&apos;s sent or scheduled.
+            </p>
+          </Empty>
+        )
+      ) : rows.length ? (
         <>
           <Table>
             <thead>
@@ -139,7 +212,7 @@ export default async function BroadcastsPage({ searchParams }: PageProps<"/admin
           </Table>
           <Pagination page={page} perPage={PER_PAGE} total={tabCount(tab)} href={(pg) => href(tab.key, pg)} />
         </>
-      ) : total === 0 ? (
+      ) : total === 0 && nDrafts === 0 ? (
         <Empty>
           <p className="text-base font-extrabold text-[var(--s-text)]">No broadcasts yet</p>
           <p className="mx-auto mt-2 max-w-md font-medium">

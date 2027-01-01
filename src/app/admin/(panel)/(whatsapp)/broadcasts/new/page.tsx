@@ -14,8 +14,17 @@ import { NewBroadcast } from "./NewBroadcast";
 
 export const metadata: Metadata = { title: "New broadcast" };
 
-export default async function NewBroadcastPage() {
+export default async function NewBroadcastPage({ searchParams }: PageProps<"/admin/broadcasts/new">) {
   await requireAdmin();
+  const draftParam = (await searchParams).draft;
+  const draftId = typeof draftParam === "string" && /^[0-9a-f-]{36}$/i.test(draftParam) ? draftParam : null;
+  const draftRow = draftId ? await db.one<{ id: string; data: string }>("SELECT id, data FROM broadcast_drafts WHERE id = ?", [draftId]) : null;
+  let draft: { id: string; data: unknown } | null = null;
+  try {
+    draft = draftRow ? { id: draftRow.id, data: JSON.parse(draftRow.data) } : null;
+  } catch {
+    draft = null;
+  }
   // Stages (every desk's, merged by key) and sources come from Settings, custom ones included.
   const [conn, meta, stages, sources, agents, tags, listings, clientLocalities] = await Promise.all([
     whatsappConnection(),
@@ -83,7 +92,13 @@ export default async function NewBroadcastPage() {
           </Link>
         </div>
       )}
+      {draftId && !draft && (
+        <p role="status" className="mb-6 rounded-2xl bg-[var(--s-brand-soft)] px-4 py-3 text-sm text-[var(--s-text-2)]">
+          That draft was deleted or already sent. You&apos;re starting a new broadcast.
+        </p>
+      )}
       <NewBroadcast
+        draft={draft}
         templates={templates}
         disabled={Boolean(problem)}
         maxRecipients={MAX_RECIPIENTS}

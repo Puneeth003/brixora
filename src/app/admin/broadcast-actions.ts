@@ -323,3 +323,39 @@ export async function uploadBroadcastMedia(form: FormData): Promise<MediaUploadR
   const staff = await requireAdminFor("whatsapp");
   return storeHeaderMedia(form.get("file"), String(form.get("kind") ?? ""), staff.userId);
 }
+
+// ----- Drafts (Broadcasts → Drafts): New broadcast saves itself as it goes. -----
+
+const DRAFT_MAX_CHARS = 3_000_000;
+
+/** Saves the wizard's state. `id` null creates the draft; returns its id. */
+export async function saveBroadcastDraft(id: string | null, data: unknown): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
+  const staff = await requireAdminFor("whatsapp");
+  if (!data || typeof data !== "object" || Array.isArray(data)) return { ok: false, error: "Nothing to save." };
+  const json = JSON.stringify(data);
+  if (json.length > DRAFT_MAX_CHARS) return { ok: false, error: "This draft is too big to save. Upload a smaller list." };
+  const v = data as Record<string, unknown>;
+  const name = String(v.name ?? "").trim().slice(0, 200);
+  const tpl = String(v.tpl ?? "").split("|")[0].slice(0, 512) || null;
+  if (id !== null) {
+    if (!UUIDISH.test(String(id))) return { ok: false, error: "Draft not found." };
+    const n = await db.update("broadcast_drafts", { name, template_name: tpl, data: json, updated_by: staff.userId, updated_at: new Date() }, "id = ?", [id]);
+    if (n) return { ok: true, id };
+    // Deleted in another tab: save it again as a new draft.
+  }
+  const newId = crypto.randomUUID();
+  // No revalidatePath: it would re-render the wizard mid-typing; the list is read fresh anyway.
+  await db.insert("broadcast_drafts", { id: newId, name, template_name: tpl, data: json, created_by: staff.userId, updated_by: staff.userId });
+  return { ok: true, id: newId };
+}
+
+export async function deleteBroadcastDraft(id: string): Promise<ActionState> {
+  const staff = await requireAdminFor("whatsapp");
+  if (!UUIDISH.test(String(id))) return { ok: false, error: "Draft not found." };
+  const row = await db.one<{ name: string }>("SELECT name FROM broadcast_drafts WHERE id = ?", [id]);
+  if (!row) return { ok: false, error: "Draft already deleted." };
+  await db.run("DELETE FROM broadcast_drafts WHERE id = ?", [id]);
+  await logActivity({ entityType: "message", entityId: id, action: "broadcast_draft_deleted", actorType: "admin", actorId: staff.userId, diff: { name: row.name } });
+  revalidatePath("/admin/broadcasts");
+  return { ok: true, message: "Draft deleted." };
+}
