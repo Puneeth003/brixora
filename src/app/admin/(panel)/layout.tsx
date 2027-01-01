@@ -113,6 +113,17 @@ async function Shell({ children }: { children: React.ReactNode }) {
   const matches = partner ? 0 : await pendingDraftCount(staff).catch(() => 0);
   // Messages set to "Review first" (migration 021; 0 if it isn't there yet). Admins only.
   const approvals = staff.role === "admin" ? await pendingApprovalCount() : 0;
+  // Leads offered for claiming (migration 026; 0 if it isn't there yet): this person's, or every open one for admins.
+  const claims = partner
+    ? 0
+    : await db
+        .count(
+          isAdmin
+            ? "SELECT COUNT(*) FROM lead_offers WHERE status = 'open'"
+            : "SELECT COUNT(*) FROM lead_offers o JOIN lead_offer_recipients r ON r.offer_id = o.id WHERE o.status = 'open' AND r.user_id = ?",
+          isAdmin ? [] : [staff.userId],
+        )
+        .catch(() => 0);
   // WhatsApp chats with unread customer messages (table from migration 019; 0 if missing).
   const chats = partner ? 0 : await unreadChats(staff).catch(() => 0);
   const color = (name: string) => {
@@ -156,6 +167,7 @@ async function Shell({ children }: { children: React.ReactNode }) {
           chats,
           matches,
           approvals,
+          claims,
         }}
         footer={<UserCard name={displayName} email={staff.email} role={partner ? "partner" : staff.role} signOut={signOut} />}
       />

@@ -5,7 +5,9 @@ import { hmac, safeEqual, tryDecrypt } from "./crypto";
 import { createOrMergeLead } from "./crm";
 import { fieldsFor } from "./lead-fields";
 import { leadMessage, mapFbLead, type FbFieldData } from "./fb-lead-ads-map";
-import type { LeadIntegration, LeadIntegrationEvent, LeadIntegrationOutcome } from "./types";
+import { categoryOf } from "./routing";
+import type { PropertyCategory } from "./routing-types";
+import type { ClientType, LeadIntegration, LeadIntegrationEvent, LeadIntegrationOutcome, ListingType } from "./types";
 
 // Facebook / Instagram Lead Ads (integration type fb_lead_ads). One lead_integrations row
 // per Facebook page: page_id is the page, config_enc holds the encrypted page access token,
@@ -140,6 +142,7 @@ export type FbLead = {
   field_data?: FbFieldData;
   ad_id?: string;
   ad_name?: string;
+  adset_name?: string;
   campaign_name?: string;
   form_id?: string;
   platform?: string;
@@ -148,7 +151,32 @@ export type FbLead = {
 
 export async function fetchFbLead(cfg: FbConfig, leadgenId: string): Promise<FbLead> {
   if (!cfg.pageAccessToken) throw new GraphError("No page access token saved.", false);
-  return graph<FbLead>(cfg, encodeURIComponent(leadgenId), { fields: "id,created_time,field_data,ad_id,form_id,platform,is_organic" });
+  const basic = "id,created_time,field_data,ad_id,form_id,platform,is_organic";
+  try {
+    // Campaign / ad names (for lead routing) need ads permissions on some setups: fall back without them.
+    return await graph<FbLead>(cfg, encodeURIComponent(leadgenId), { fields: `${basic},ad_name,adset_name,campaign_name` });
+  } catch (err) {
+    if (err instanceof GraphError && err.transient) throw err;
+    return graph<FbLead>(cfg, encodeURIComponent(leadgenId), { fields: basic });
+  }
+}
+
+type FormProfile = { category: PropertyCategory | null; listing_type: ListingType | null; client_type: ClientType | null };
+
+/** Records the form (Automations → Lead routing → Facebook forms) and returns the category set for it. */
+async function formProfile(integrationId: number, formId: string | undefined, formName: string | null): Promise<FormProfile | null> {
+  if (!formId) return null;
+  try {
+    await db.run(
+      `INSERT INTO lead_form_profiles (integration_id, form_id, form_name, leads_count, last_seen_at) VALUES (?, ?, ?, 1, UTC_TIMESTAMP(3))
+       ON DUPLICATE KEY UPDATE form_name = COALESCE(VALUES(form_name), form_name), leads_count = leads_count + 1, last_seen_at = VALUES(last_seen_at)`,
+      [integrationId, formId.slice(0, 64), formName],
+    );
+    return await db.one<FormProfile>("SELECT category, listing_type, client_type FROM lead_form_profiles WHERE integration_id = ? AND form_id = ?", [integrationId, formId.slice(0, 64)]);
+  } catch (err) {
+    console.error("[fb-lead-ads] form profile failed", err);
+    return null;
+  }
 }
 
 /** The lead form's name, or null (best effort; never throws). */
@@ -371,7 +399,20 @@ async function runClaimed(row: LeadIntegration, cfg: FbConfig, eventId: number, 
   const formId = lead.form_id ?? hint.formId;
   const formName = await fetchFormName(cfg, formId);
   const fields = await fieldsFor(row.desk).catch(() => []);
-  const mapped = mapFbLead(lead.field_data ?? [], { type: row.client_type, desk: row.desk, fields });
+  const profile = await formProfile(row.id, formId, formName);
+  const mapped = mapFbLead(lead.field_data ?? [], { type: row.client_type, desk: row.desk, fields, formType: profile?.client_type, formListing: profile?.listing_type });
+  // What they answered decides the category; otherwise the form's setting.
+  const propertyCategory = categoryOf(null, mapped.propertyTypes, null) ?? profile?.category ?? null;
+  const sourceMeta: Record<string, string> = Object.fromEntries(
+    Object.entries({
+      form_id: formId,
+      form_name: formName ?? undefined,
+      campaign: lead.campaign_name,
+      adset: lead.adset_name,
+      ad: lead.ad_name,
+      platform: lead.platform === "ig" ? "instagram" : "facebook",
+    }).filter((e): e is [string, string] => typeof e[1] === "string" && e[1] !== ""),
+  );
   const head = [
     `${platform} lead ad`,
     formName ? `form "${formName}"` : formId ? `form ${formId}` : null,
@@ -398,6 +439,8 @@ async function runClaimed(row: LeadIntegration, cfg: FbConfig, eventId: number, 
     stage: row.default_stage,
     source: lead.platform === "ig" ? "instagram_ads" : row.default_source || "facebook_ads",
     integrationId: row.id,
+    propertyCategory,
+    sourceMeta,
     listingType: mapped.listingType,
     propertyTypes: mapped.propertyTypes,
     localities: mapped.localities,

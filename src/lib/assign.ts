@@ -2,13 +2,18 @@ import "server-only";
 import { configValue, db } from "./db";
 import { deskForClientType, deskForListingType, deskLabel, isDesk, type Desk } from "./desks";
 import { logClientActivity } from "./crm";
-import { ruleAssignee } from "./assign-rules";
+import { routeByRules } from "./assign-rules";
+import { availabilityFor, leadContext } from "./routing";
+import { offerLead, recordHandout, shareLead } from "./lead-routing";
 import type { ClientType, ListingType } from "./types";
 
 // Lead auto-assignment (feature: assign). Called after a CRM client is created or updated
 // by a website enquiry / requirement (crm.ts) and by partner-submitted leads. Decides the
 // client's desk and, when nobody holds the lead and app_config auto_assign_leads = '1',
-// assigns it round-robin to active staff on that desk (or on no desk). Must never throw into the caller.
+// runs the routing rules (assign-rules.ts: conditions, people / teams / departments /
+// everyone, one person, offer to all or shared). A claim rule leaves the lead unassigned
+// with an open offer (lead-routing.ts). No rule decides: round-robin to available staff on
+// that desk (or on no desk), skipping people on leave or at their cap. Must never throw into the caller.
 
 export type AssignResult = { desk: Desk | null; assignedTo: string | null; changed: boolean };
 
@@ -48,17 +53,26 @@ function deskFor(c: LeadRow): Desk {
  * The next person on a desk's round-robin: active in-house agents (not channel partners or
  * auditors) on that desk first; when the desk has none, agents set to "No desk"
  * (users.desk NULL), who work every desk. Within each group: fewest open clients first,
- * then whoever was given a lead longest ago.
+ * then whoever was given a lead longest ago. People switched off, on leave or at a lead cap
+ * are skipped; people on duty come first, and off-duty people only when nobody is on duty.
  */
 export async function nextAssignee(desk: Desk) {
-  return db.one<{ id: string; name: string | null; email: string | null }>(
+  const list = await deskQueue(desk);
+  if (!list.length) return null;
+  const avail = await availabilityFor(list.map((u) => u.id)).catch(() => new Map());
+  const ok = list.filter((u) => !avail.get(u.id)?.blocked && !avail.get(u.id)?.capped);
+  return ok.find((u) => !avail.get(u.id)?.offDuty) ?? ok[0] ?? null;
+}
+
+async function deskQueue(desk: Desk) {
+  return db.all<{ id: string; name: string | null; email: string | null }>(
     `SELECT u.id, u.name, u.email
        FROM users u
        LEFT JOIN clients c ON c.assigned_to = u.id AND c.status NOT IN ('won', 'lost') AND c.deleted_at IS NULL
       WHERE u.is_active = 1 AND u.role = 'agent' AND (u.desk IN (?) OR u.desk IS NULL) AND (u.agent_type IS NULL OR u.agent_type = 'agent')
       GROUP BY u.id, u.name, u.email, u.desk, u.last_assigned_at, u.created_at
       ORDER BY u.desk IS NULL ASC, COUNT(c.id) ASC, u.last_assigned_at IS NOT NULL, u.last_assigned_at ASC, u.created_at ASC
-      LIMIT 1`,
+      LIMIT 60`,
     // Two desks for people: sale and buy leads go to the Sale desk, rent leads to Rent.
     [desk === "rent" ? ["rent"] : ["sale", "buy"]],
   );
@@ -105,12 +119,24 @@ export async function assignLead(clientId: string, opts: { actorId?: string | nu
     if (c.status === "won" || c.status === "lost") return { desk, assignedTo: null, changed };
     if (!(await autoAssignOn())) return { desk, assignedTo: null, changed };
 
-    // Assignment rules (by source / integration, teams) first, then the desk round-robin.
-    const rule = await ruleAssignee({ clientId: c.id, desk, source: c.source, integrationId: c.integration_id }).catch((err) => {
-      console.error("[assign] rules failed", err);
-      return null;
-    });
-    const agent = rule ? { id: rule.userId, name: rule.name, email: rule.email } : await nextAssignee(desk);
+    // Assignment rules (conditions, teams, departments) first, then the desk round-robin.
+    const ctx = await leadContext(c.id, desk).catch(() => null);
+    const decision = ctx
+      ? await routeByRules(ctx).catch((err) => {
+          console.error("[assign] rules failed", err);
+          return null;
+        })
+      : null;
+
+    // Offered to many at once: it stays unassigned until someone takes it (lead-routing.ts).
+    if (decision?.kind === "offer") {
+      if (await db.one("SELECT 1 AS x FROM lead_offers WHERE client_id = ? AND status = 'open'", [c.id])) return { desk, assignedTo: null, changed };
+      await offerLead(c.id, decision.recipients, decision.rule);
+      return { desk, assignedTo: null, changed: true };
+    }
+
+    const rule = decision?.kind === "assign" ? decision : null;
+    const agent = rule ? rule.agent : await nextAssignee(desk);
     if (!agent) return { desk, assignedTo: null, changed }; // nobody on the desk: shows in the Unassigned leads queue
 
     const now = new Date();
@@ -126,9 +152,11 @@ export async function assignLead(clientId: string, opts: { actorId?: string | nu
     await logClientActivity({
       clientId: c.id,
       type: "assigned",
-      body: `Auto-assigned to ${agent.name ?? agent.email ?? "agent"} (${rule ? `rule: ${rule.ruleName}` : deskLabel(desk)})`,
+      body: `Auto-assigned to ${agent.name ?? agent.email ?? "agent"} (${rule ? `rule: ${rule.rule.name}` : deskLabel(desk)})`,
       actorId: opts.actorId ?? null,
     });
+    await recordHandout(c.id, agent, rule ? "rule" : "round_robin", rule?.rule ?? null);
+    if (rule?.coOwners.length) await shareLead(c.id, rule.coOwners, rule.rule);
     return { desk, assignedTo: agent.id, changed: true };
   } catch (err) {
     console.error("[assign] failed", err);

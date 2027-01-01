@@ -155,7 +155,15 @@ function coerceField(field: LeadCustomField, raw: string): CustomFieldValue | un
  * Maps a lead's field_data. `phone` is returned as typed (the CRM normalises it and rejects
  * numbers that aren't Indian mobiles). `type` / `desk` are the integration's fixed values.
  */
-export function mapFbLead(fieldData: FbFieldData, opts: { type: ClientType | null; desk: Desk | null; fields: LeadCustomField[] }): FbMappedLead {
+/**
+ * opts.type is the integration's default client type; opts.formType / formListing come from
+ * the form's profile (Automations → Lead routing → Facebook forms). What the person answered
+ * wins, then the form's setting, then the integration's, then the desk's default.
+ */
+export function mapFbLead(
+  fieldData: FbFieldData,
+  opts: { type: ClientType | null; desk: Desk | null; fields: LeadCustomField[]; formType?: ClientType | null; formListing?: ListingType | null },
+): FbMappedLead {
   const raw = new Map<string, string>();
   for (const f of fieldData ?? []) {
     const key = answerKey(String(f?.name ?? ""));
@@ -215,8 +223,10 @@ export function mapFbLead(fieldData: FbFieldData, opts: { type: ClientType | nul
   }
 
   let type: ClientType;
-  if (opts.type) type = opts.type;
-  else if (intent && typeFitsDesk(intent, opts.desk)) type = intent;
+  if (intent && typeFitsDesk(intent, opts.desk)) type = intent;
+  else if (opts.formType && typeFitsDesk(opts.formType, opts.desk)) type = opts.formType;
+  else if (opts.formListing === "rent" && typeFitsDesk("tenant", opts.desk)) type = "tenant";
+  else if (opts.type) type = opts.type;
   else type = defaultTypeForDesk(opts.desk);
 
   const listingType: ListingType = opts.desk === "rent" || type === "tenant" || type === "landlord" ? "rent" : "sale";

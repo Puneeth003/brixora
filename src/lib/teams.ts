@@ -34,6 +34,9 @@ export type TeamMemberView = { userId: string; name: string | null; email: strin
 export type TeamView = {
   id: number;
   name: string;
+  /** A department groups teams (parentId on its teams); rules can target either. */
+  kind: "department" | "team";
+  parentId: number | null;
   desk: Desk | null;
   description: string | null;
   isActive: boolean;
@@ -53,8 +56,8 @@ export async function inHouseStaff(): Promise<StaffOption[]> {
 /** Every team (active first, then by name) with its members, managers first. */
 export async function listTeams(): Promise<TeamView[]> {
   const [teams, members] = await Promise.all([
-    db.all<{ id: number; name: string; desk: Desk | null; description: string | null; is_active: number }>(
-      "SELECT id, name, desk, description, is_active FROM teams ORDER BY is_active DESC, name, id",
+    db.all<{ id: number; name: string; kind: "department" | "team" | null; parent_id: number | null; desk: Desk | null; description: string | null; is_active: number }>(
+      "SELECT id, name, kind, parent_id, desk, description, is_active FROM teams ORDER BY is_active DESC, name, id",
     ),
     db.all<{ team_id: number; user_id: string; role: TeamRole; name: string | null; email: string | null; desk: Desk | null; ok: number }>(
       `SELECT m.team_id, m.user_id, m.role, u.name, u.email, u.desk, ${IN_HOUSE_SQL} AS ok
@@ -64,6 +67,8 @@ export async function listTeams(): Promise<TeamView[]> {
   return teams.map((t) => ({
     id: Number(t.id),
     name: t.name,
+    kind: t.kind === "department" ? "department" : "team",
+    parentId: t.parent_id ? Number(t.parent_id) : null,
     desk: t.desk,
     description: t.description,
     isActive: Boolean(Number(t.is_active)),

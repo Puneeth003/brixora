@@ -36,55 +36,105 @@ function initials(text: string) {
 }
 
 export function TeamsManager({ teams, staff }: { teams: TeamView[]; staff: StaffPick[] }) {
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<"team" | "department" | null>(null);
+  const departments = teams.filter((t) => t.kind === "department");
+  const depIds = new Set(departments.map((d) => d.id));
+  const loose = teams.filter((t) => t.kind === "team" && !(t.parentId && depIds.has(t.parentId)));
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-xl font-extrabold tracking-tight text-[var(--s-text)]">Teams</h2>
-          <p className="text-sm text-[var(--s-muted)]">Managers see every lead their team holds; team leads see their members&apos; leads; members see their own.</p>
+          <h2 className="text-xl font-extrabold tracking-tight text-[var(--s-text)]">Departments and teams</h2>
+          <p className="text-sm text-[var(--s-muted)]">
+            Managers see every lead their team holds (a department manager: every team in the department); team leads see their members&apos; leads; members see
+            their own.
+          </p>
         </div>
         {!adding && (
-          <button type="button" className="btn-primary" onClick={() => setAdding(true)}>
-            New team
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="btn-secondary" onClick={() => setAdding("department")}>
+              New department
+            </button>
+            <button type="button" className="btn-primary" onClick={() => setAdding("team")}>
+              New team
+            </button>
+          </div>
         )}
       </div>
 
       {adding && (
         <div className="card p-5 sm:p-6">
-          <h3 className="mb-4 font-extrabold text-[var(--s-text)]">New team</h3>
-          <TeamForm onDone={() => setAdding(false)} />
+          <h3 className="mb-4 font-extrabold text-[var(--s-text)]">{adding === "department" ? "New department" : "New team"}</h3>
+          <TeamForm kind={adding} departments={departments} onDone={() => setAdding(null)} />
         </div>
       )}
 
-      {teams.length ? (
-        teams.map((t) => <TeamCard key={t.id} team={t} staff={staff} />)
-      ) : (
-        !adding && (
-          <div className="card p-6 text-sm text-[var(--s-muted)]">
-            No teams yet. Create one to give a manager or team lead sight of their people&apos;s leads, or to route leads to a group of agents.
+      {departments.map((d) => (
+        <div key={d.id} className="space-y-3 rounded-[28px] border border-[var(--s-border)] bg-[var(--s-seg)]/40 p-3 sm:p-4">
+          <TeamCard team={d} staff={staff} departments={departments} childCount={teams.filter((t) => t.parentId === d.id).length} />
+          <div className="space-y-3 border-l-2 border-[var(--s-border-strong)] pl-3 sm:pl-5">
+            {teams
+              .filter((t) => t.kind === "team" && t.parentId === d.id)
+              .map((t) => (
+                <TeamCard key={t.id} team={t} staff={staff} departments={departments} />
+              ))}
+            {!teams.some((t) => t.parentId === d.id) && (
+              <p className="px-2 py-1 text-sm text-[var(--s-muted)]">No teams in this department yet. Create a team and choose this department for it.</p>
+            )}
           </div>
-        )
+        </div>
+      ))}
+
+      {loose.map((t) => (
+        <TeamCard key={t.id} team={t} staff={staff} departments={departments} />
+      ))}
+
+      {!teams.length && !adding && (
+        <div className="card p-6 text-sm text-[var(--s-muted)]">
+          No teams yet. Create one to give a manager or team lead sight of their people&apos;s leads, or to route leads to a group of agents. Use a department
+          (e.g. &ldquo;Rentals&rdquo;) to group several teams.
+        </div>
       )}
     </section>
   );
 }
 
-function TeamForm({ team, onDone }: { team?: TeamView; onDone: () => void }) {
+function TeamForm({ team, kind: kindProp, departments, onDone }: { team?: TeamView; kind?: "team" | "department"; departments: TeamView[]; onDone: () => void }) {
   const [state, action, pending] = useActionState(saveTeam, null);
   const id = useId();
+  const [kind, setKind] = useState<"team" | "department">(team?.kind ?? kindProp ?? "team");
+  const word = kind === "department" ? "Department" : "Team";
+  const parents = departments.filter((d) => d.id !== team?.id);
   useEffect(() => {
     if (state?.ok) onDone();
   }, [state, onDone]);
   return (
     <form action={action} className="grid gap-4 sm:grid-cols-2">
       {team && <input type="hidden" name="id" value={team.id} />}
+      <input type="hidden" name="kind" value={kind} />
+      {team && (
+        <div className="sm:col-span-2">
+          <p className="label">This is a</p>
+          <div className="inline-flex gap-0.5 rounded-2xl bg-[var(--s-seg)] p-1">
+            {(["team", "department"] as const).map((k) => (
+              <button
+                key={k}
+                type="button"
+                aria-pressed={kind === k}
+                onClick={() => setKind(k)}
+                className={`rounded-xl px-3.5 py-1.5 text-sm font-bold ${kind === k ? "bg-white text-[var(--s-text)] shadow-sm" : "text-[var(--s-muted)]"}`}
+              >
+                {k === "team" ? "Team" : "Department"}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <div>
         <label htmlFor={`${id}-name`} className="label">
-          Team name
+          {word} name
         </label>
-        <input id={`${id}-name`} name="name" defaultValue={team?.name} required minLength={2} maxLength={120} className="input" placeholder="e.g. Rent – Kadri & Bejai" />
+        <input id={`${id}-name`} name="name" defaultValue={team?.name} required minLength={2} maxLength={120} className="input" placeholder={kind === "department" ? "e.g. Rentals" : "e.g. Rent – Kadri & Bejai"} />
       </div>
       <div>
         <label htmlFor={`${id}-desk`} className="label">
@@ -92,18 +142,35 @@ function TeamForm({ team, onDone }: { team?: TeamView; onDone: () => void }) {
         </label>
         <Dropdown id={`${id}-desk`} name="desk" label="Desk" variant="field" options={DESK_OPTIONS} defaultValue={team?.desk ?? ""} />
       </div>
+      {kind === "team" && (
+        <div className="sm:col-span-2">
+          <label htmlFor={`${id}-parent`} className="label">
+            Department <span className="font-normal text-[var(--s-muted)]">(optional)</span>
+          </label>
+          <Dropdown
+            id={`${id}-parent`}
+            name="parent_id"
+            label="Department"
+            variant="field"
+            options={[{ value: "", label: "Not in a department" }, ...parents.map((d) => ({ value: String(d.id), label: d.name }))]}
+            defaultValue={team?.parentId ? String(team.parentId) : ""}
+          />
+        </div>
+      )}
       <div className="sm:col-span-2">
         <label htmlFor={`${id}-desc`} className="label">
           Description <span className="font-normal text-[var(--s-muted)]">(optional)</span>
         </label>
-        <input id={`${id}-desc`} name="description" defaultValue={team?.description ?? ""} maxLength={500} className="input" placeholder="What this team handles" />
+        <input id={`${id}-desc`} name="description" defaultValue={team?.description ?? ""} maxLength={500} className="input" placeholder={`What this ${word.toLowerCase()} handles`} />
       </div>
       <p className="text-xs text-[var(--s-muted)] sm:col-span-2">
-        A team set to one desk only takes that desk&apos;s leads from assignment rules. &ldquo;Any desk&rdquo; teams take leads from every desk.
+        {kind === "department"
+          ? "A department's managers see the leads of every team in it. A rule can give leads to the whole department: its own members plus everyone in its teams."
+          : "A team set to one desk only takes that desk's leads from assignment rules. “Any desk” teams take leads from every desk."}
       </p>
       <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
         <button className="btn-primary" disabled={pending}>
-          {pending ? "Saving…" : team ? "Save team" : "Create team"}
+          {pending ? "Saving…" : team ? `Save ${word.toLowerCase()}` : `Create ${word.toLowerCase()}`}
         </button>
         <button type="button" className="btn-secondary" onClick={onDone}>
           Cancel
@@ -114,7 +181,8 @@ function TeamForm({ team, onDone }: { team?: TeamView; onDone: () => void }) {
   );
 }
 
-function TeamCard({ team, staff }: { team: TeamView; staff: StaffPick[] }) {
+function TeamCard({ team, staff, departments, childCount = 0 }: { team: TeamView; staff: StaffPick[]; departments: TeamView[]; childCount?: number }) {
+  const word = team.kind === "department" ? "department" : "team";
   const router = useRouter();
   const [confirm, dialog] = useConfirm();
   const [editing, setEditing] = useState(false);
@@ -154,14 +222,15 @@ function TeamCard({ team, staff }: { team: TeamView; staff: StaffPick[] }) {
     <article className={`card p-5 sm:p-6 ${team.isActive ? "" : "opacity-75"} ${pending ? "pointer-events-none opacity-70" : ""}`}>
       {editing ? (
         <>
-          <h3 className="mb-4 font-extrabold text-[var(--s-text)]">Edit team</h3>
-          <TeamForm team={team} onDone={() => setEditing(false)} />
+          <h3 className="mb-4 font-extrabold text-[var(--s-text)]">Edit {word}</h3>
+          <TeamForm team={team} departments={departments} onDone={() => setEditing(false)} />
         </>
       ) : (
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <h3 className="flex flex-wrap items-center gap-2 text-lg font-extrabold tracking-tight text-[var(--s-text)]">
               {team.name}
+              {team.kind === "department" && <span className="badge bg-[var(--s-brand-soft)] text-[var(--brand)]">Department · {childCount} {childCount === 1 ? "team" : "teams"}</span>}
               <span className="badge bg-[var(--s-seg)] text-[var(--s-text-2)]">{deskName ?? "Any desk"}</span>
               {!team.isActive && <span className="badge bg-amber-100 text-amber-800">Off</span>}
             </h3>
@@ -190,7 +259,7 @@ function TeamCard({ team, staff }: { team: TeamView; staff: StaffPick[] }) {
           </ul>
         ) : (
           <p className="rounded-2xl border border-dashed border-[var(--s-border-strong)] px-4 py-5 text-center text-sm text-[var(--s-muted)]">
-            No one in this team yet. Add a manager and the agents below.
+            {team.kind === "department" ? "No one directly in this department. Add its head as manager to let them see every team in it." : "No one in this team yet. Add a manager and the agents below."}
           </p>
         )}
       </div>

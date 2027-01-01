@@ -34,6 +34,8 @@ type Counts = {
   matches?: number;
   /** Admins: journey / thank-you messages set to "Review first" (Automations → Messages to approve). */
   approvals?: number;
+  /** Leads offered to this person (admins: every open offer) waiting for someone to take them (Leads to claim). */
+  claims?: number;
 };
 type Item = {
   href: string;
@@ -92,6 +94,9 @@ function sectionsFor({ role, isPartner, desk, perms }: NavContext, counts: Count
   const leads: Item[] = [
     { href: "/admin/sales", label: "Sales overview", icon: "sales" },
     { href: "/admin/clients", label: "Leads", icon: "clients", count: counts.enquiries, tone: "bad" },
+    // Leads a routing rule offered to several people: first to take it gets it (lib/lead-routing).
+    // Only shown while something is waiting.
+    ...(counts.claims ? [{ href: "/admin/claims", label: "Leads to claim", icon: "lead", count: counts.claims, tone: "bad" as const }] : []),
   ];
   // Auto-picked listings for leads, sent only once someone approves them (lib/lead-matches).
   // Kept under Automations: a tab of /admin/automations for admins; agents (who don't build

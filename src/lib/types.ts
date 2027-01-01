@@ -310,6 +310,8 @@ export type Client = {
   source: ClientSource;
   listing_type: ListingType | null;
   property_types: PropertyType[];
+  /** Residential / commercial / plot, when known (lead routing, migration 026). */
+  property_category: "residential" | "commercial" | "plot" | null;
   localities: string | null;
   bedrooms: number | null;
   budget_min: number | null;
@@ -339,6 +341,8 @@ export type Client = {
   custom_json: Record<string, CustomFieldValue> | null;
   /** The lead integration that delivered the lead. */
   integration_id: number | null;
+  /** Where exactly it came from: Facebook form, campaign, ad (lead routing). */
+  source_meta: Record<string, string> | null;
   /** In Trash since (soft delete); null = live. */
   deleted_at: string | null;
   deleted_by: string | null;

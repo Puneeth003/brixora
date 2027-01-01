@@ -31,6 +31,7 @@ import { ShortlistPanel } from "@/components/crm/shortlist/ShortlistPanel";
 import { ClientVisits } from "@/components/crm/visits/ClientVisits";
 import { ConvertToDeal } from "@/components/deals/ConvertToDeal";
 import { OwnerPicker } from "@/components/crm/OwnerPicker";
+import { CoOwnersPicker } from "@/components/crm/CoOwnersPicker";
 import { HighlightStar } from "@/components/leads/LeadRowParts";
 import { IconMail, IconPhone, IconWhatsApp } from "@/components/leads/icons";
 import { markEnquiryRead } from "../../../crm-actions";
@@ -48,6 +49,13 @@ export default async function ClientPage({ params }: PageProps<"/admin/clients/[
   if (!c) notFound();
   const now = nowMs();
 
+  // Co-owners (Shared with, migration 026; none if the table isn't there yet).
+  const coOwners = await db
+    .all<{ id: string; name: string | null; email: string | null }>(
+      "SELECT u.id, u.name, u.email FROM client_owners co JOIN users u ON u.id = co.user_id WHERE co.client_id = ? ORDER BY co.created_at",
+      [c.id],
+    )
+    .catch(() => []);
   const [activities, enquiries, people, member, interest, matches, staffList, sources] = await Promise.all([
     db.all<TimelineEntry>(
       `SELECT a.*, u.name AS actor_name, p.reference_no FROM client_activities a
@@ -248,6 +256,11 @@ export default async function ClientPage({ params }: PageProps<"/admin/clients/[
                     <span className="text-amber-700">Unassigned</span>
                   )}
                 </Row>
+                {(staff.role === "admin" || coOwners.length > 0) && (
+                  <Row term="Shared with">
+                    <CoOwnersPicker clientId={c.id} ownerId={c.assigned_to} coOwners={coOwners} staff={staffList} canEdit={staff.role === "admin"} />
+                  </Row>
+                )}
                 {broker && (
                   <Row term="Broker">
                     {broker.name ?? broker.email}

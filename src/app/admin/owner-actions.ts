@@ -51,3 +51,42 @@ export async function changeLeadOwner(clientId: string, ownerId: string, expecte
   revalidatePath(`/admin/clients/${clientId}`);
   return { ok: true, message: to ? `Owner changed to ${who}.` : "Lead is now unassigned." };
 }
+
+// ---------------------------------------------------------------------------
+// Co-owners ("Shared with"): other staff who see and work the lead. The owner above stays
+// the one for reports and commission. Routing rules set to "Shared" add them too.
+// ---------------------------------------------------------------------------
+
+async function coOwnerTarget(clientId: string, userId: string) {
+  if (!isUuid(String(clientId)) || !isUuid(String(userId))) return null;
+  const [lead, user] = await Promise.all([
+    db.one<{ id: string; assigned_to: string | null }>("SELECT id, assigned_to FROM clients WHERE id = ? AND deleted_at IS NULL", [clientId]),
+    db.one<{ id: string; name: string | null; email: string | null }>(
+      `SELECT id, name, email FROM users
+        WHERE id = ? AND is_active = 1 AND role IN ('admin', 'agent') AND (agent_type IS NULL OR agent_type IN ('agent', 'auditor'))`,
+      [userId],
+    ),
+  ]);
+  return lead && user ? { lead, user, who: user.name ?? user.email ?? "agent" } : null;
+}
+
+export async function addCoOwner(clientId: string, userId: string): Promise<ActionState> {
+  const admin = await requireFullAdmin();
+  const t = await coOwnerTarget(clientId, userId);
+  if (!t) return { ok: false, error: "Choose an active agent. Channel partners can't work leads." };
+  if (t.lead.assigned_to === t.user.id) return { ok: false, error: `${t.who} already owns this lead.` };
+  const res = await db.run("INSERT IGNORE INTO client_owners (client_id, user_id, added_by) VALUES (?, ?, ?)", [clientId, userId, admin.userId]);
+  if (res.affectedRows) await logClientActivity({ clientId, type: "note", body: `Shared with ${t.who}`, actorId: admin.userId });
+  revalidatePath(`/admin/clients/${clientId}`);
+  return { ok: true, message: `Shared with ${t.who}.` };
+}
+
+export async function removeCoOwner(clientId: string, userId: string): Promise<ActionState> {
+  const admin = await requireFullAdmin();
+  if (!isUuid(String(clientId)) || !isUuid(String(userId))) return { ok: false, error: "Lead not found." };
+  const u = await db.one<{ name: string | null; email: string | null }>("SELECT name, email FROM users WHERE id = ?", [userId]);
+  const res = await db.run("DELETE FROM client_owners WHERE client_id = ? AND user_id = ?", [clientId, userId]);
+  if (res.affectedRows) await logClientActivity({ clientId, type: "note", body: `No longer shared with ${u?.name ?? u?.email ?? "agent"}`, actorId: admin.userId });
+  revalidatePath(`/admin/clients/${clientId}`);
+  return { ok: true, message: "Removed." };
+}

@@ -15,6 +15,10 @@ export const dbConfigured = Boolean(process.env.DB_USER && process.env.DB_NAME);
 // JSON columns, by name. Parsed here so MariaDB (which stores JSON as LONGTEXT) and
 // MySQL behave the same.
 const JSON_COLUMNS = new Set([
+  // Lead routing (migration 026).
+  "conditions",
+  "tried",
+  "source_meta",
   "amenities",
   "original_submission",
   "proposed",
@@ -191,7 +195,15 @@ export type Table =
   | "lead_integrations"
   | "lead_integration_events"
   | "assignment_rules"
-  | "assignment_rule_targets";
+  | "assignment_rule_targets"
+  // Lead routing (migration 026)
+  | "staff_availability"
+  | "lead_offers"
+  | "lead_offer_recipients"
+  | "client_owners"
+  | "lead_routing"
+  | "lead_routing_log"
+  | "lead_form_profiles";
 
 function setClause(row: Record<string, unknown>) {
   const keys = Object.keys(row).filter((k) => row[k] !== undefined);

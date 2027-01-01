@@ -336,6 +336,15 @@ export const SUGGESTED_TEMPLATES: Record<string, Omit<TemplateDraft, "language">
     footer: "Brixora",
     buttons: [],
   },
+  staff_lead_offer: {
+    name: "staff_lead_offer",
+    category: "UTILITY",
+    header: { format: "NONE" },
+    body: "New lead up for grabs: {{1}}, looking {{2}}.\n\nThe first person to take it gets it. Open for {{3}} minutes: {{4}}",
+    bodyExamples: ["Anita", "to rent, 2 BHK, in Kadri", "10", "https://brixora.in/admin/claims"],
+    footer: "Brixora",
+    buttons: [],
+  },
   staff_new_lead: {
     name: "staff_new_lead",
     category: "UTILITY",

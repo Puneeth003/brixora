@@ -5,13 +5,10 @@ import { copyToBin } from "@/lib/bin";
 import { revalidatePath } from "next/cache";
 import { requireAdminFor } from "@/lib/auth";
 import { db, transaction } from "@/lib/db";
-import { deskLabel, isDesk, type Desk } from "@/lib/desks";
+import { isDesk, type Desk } from "@/lib/desks";
 import { logActivity, SETTINGS_ENTITY_ID } from "@/lib/activity";
-import { autoAssignOn, nextAssignee } from "@/lib/assign";
-import { MAX_WEIGHT, previewRules, type RulePreview } from "@/lib/assign-rules";
-import { allSources } from "@/lib/lead-sources";
 import { IN_HOUSE_SQL, isTeamRole, staffName } from "@/lib/teams";
-import type { ActionState, AssignmentMatchType, AssignmentStrategy, TeamRole } from "@/lib/types";
+import type { ActionState, TeamRole } from "@/lib/types";
 
 // Settings → Teams & assignment (feature: teams & assignment rules). Admin only: every
 // action re-checks requireAdminFor("lead_setup"). Changes are logged to the activity log (Settings).
@@ -25,9 +22,6 @@ const toId = (v: unknown) => {
 const text = (fd: FormData, key: string, max: number) => String(fd.get(key) ?? "").trim().replace(/\s+/g, " ").slice(0, max);
 const deskFrom = (v: unknown): Desk | null => (isDesk(v) ? v : null);
 
-const MATCH_TYPES: AssignmentMatchType[] = ["any", "source", "integration"];
-const STRATEGIES: AssignmentStrategy[] = ["round_robin", "random", "first", "weighted"];
-const MAX_TARGETS = 50;
 
 function refresh() {
   revalidatePath(PAGE);
@@ -51,23 +45,33 @@ export async function saveTeam(_prev: ActionState, fd: FormData): Promise<Action
   const name = text(fd, "name", 120);
   const desk = deskFrom(fd.get("desk"));
   const description = text(fd, "description", 500) || null;
-  if (name.length < 2) return { ok: false, error: "Give the team a name." };
+  const kind = fd.get("kind") === "department" ? "department" : "team";
+  const parentId = kind === "team" ? toId(fd.get("parent_id")) : null;
+  if (name.length < 2) return { ok: false, error: kind === "department" ? "Give the department a name." : "Give the team a name." };
+  if (parentId) {
+    const parent = await db.one<{ kind: string }>("SELECT kind FROM teams WHERE id = ?", [parentId]);
+    if (!parent || parent.kind !== "department" || parentId === id) return { ok: false, error: "Choose a department for the team." };
+  }
+  if (id && kind === "team" && (await db.one("SELECT 1 AS x FROM teams WHERE parent_id = ? LIMIT 1", [id]))) {
+    return { ok: false, error: "This department still has teams in it. Move them out first." };
+  }
 
   try {
     if (id) {
-      const changed = await db.update("teams", { name, desk, description }, "id = ?", [id]);
+      const changed = await db.update("teams", { name, kind, parent_id: parentId, desk, description }, "id = ?", [id]);
       if (!changed && !(await db.one("SELECT 1 FROM teams WHERE id = ?", [id]))) return { ok: false, error: "That team no longer exists." };
-      await log(admin.userId, "team_edited", { team: name, desk, description });
+      await log(admin.userId, "team_edited", { team: name, kind, parent_id: parentId, desk, description });
     } else {
-      await db.insert("teams", { name, desk, description, created_by: admin.userId });
-      await log(admin.userId, "team_created", { team: name, desk });
+      await db.insert("teams", { name, kind, parent_id: parentId, desk, description, created_by: admin.userId });
+      await log(admin.userId, "team_created", { team: name, kind, parent_id: parentId, desk });
     }
   } catch (e) {
-    if (isDuplicate(e)) return { ok: false, error: `There is already a team called ${name}.` };
+    if (isDuplicate(e)) return { ok: false, error: `There is already a team or department called ${name}.` };
     throw e;
   }
   refresh();
-  return { ok: true, message: id ? "Team saved." : "Team created." };
+  const what = kind === "department" ? "Department" : "Team";
+  return { ok: true, message: id ? `${what} saved.` : `${what} created.` };
 }
 
 export async function setTeamActive(teamId: number, active: boolean): Promise<ActionState> {
@@ -156,118 +160,7 @@ export async function removeTeamMember(teamId: number, userId: string): Promise<
 // Assignment rules
 // ---------------------------------------------------------------------------
 
-type TargetInput = { type: "user" | "team"; userId?: string | null; teamId?: number | null; weight?: number; teamMode?: "round_robin" | "manager" };
-
-function parseTargets(raw: unknown): TargetInput[] | null {
-  try {
-    const list = JSON.parse(String(raw ?? "[]"));
-    if (!Array.isArray(list)) return null;
-    return list.slice(0, MAX_TARGETS).map((t) => ({
-      type: t?.type === "team" ? "team" : "user",
-      userId: typeof t?.userId === "string" ? t.userId : null,
-      teamId: toId(t?.teamId),
-      weight: Math.min(MAX_WEIGHT, Math.max(1, Math.round(Number(t?.weight) || 1))),
-      teamMode: t?.teamMode === "manager" ? "manager" : "round_robin",
-    }));
-  } catch {
-    return null;
-  }
-}
-
-export async function saveRule(_prev: ActionState, fd: FormData): Promise<ActionState> {
-  const admin = await requireAdminFor("lead_setup");
-  const id = toId(fd.get("id"));
-  const name = text(fd, "name", 120);
-  const desk = deskFrom(fd.get("desk"));
-  const matchType = String(fd.get("match_type") ?? "any") as AssignmentMatchType;
-  const strategy = String(fd.get("strategy") ?? "round_robin") as AssignmentStrategy;
-  const active = fd.get("is_active") !== "0";
-  const targets = parseTargets(fd.get("targets"));
-
-  if (name.length < 2) return { ok: false, error: "Give the rule a name, e.g. “Facebook leads to the Rent team”." };
-  if (!MATCH_TYPES.includes(matchType)) return { ok: false, error: "Choose which leads the rule applies to." };
-  if (!STRATEGIES.includes(strategy)) return { ok: false, error: "Choose how leads are shared." };
-  if (!targets) return { ok: false, error: "The list of people and teams could not be read. Reload and try again." };
-
-  let matchValue: string | null = null;
-  if (matchType === "source") {
-    matchValue = String(fd.get("match_source") ?? "").trim();
-    if (!(await allSources()).some((s) => s.key === matchValue)) return { ok: false, error: "Choose a lead source." };
-  } else if (matchType === "integration") {
-    const integ = toId(fd.get("match_integration"));
-    if (!integ || !(await db.one("SELECT 1 FROM lead_integrations WHERE id = ?", [integ]))) return { ok: false, error: "Choose an integration." };
-    matchValue = String(integ);
-  }
-
-  // Keep only real, distinct targets: in-house staff and existing teams.
-  const userIds = [...new Set(targets.filter((t) => t.type === "user" && isUuid(t.userId)).map((t) => t.userId as string))];
-  const teamIds = [...new Set(targets.filter((t) => t.type === "team" && t.teamId).map((t) => t.teamId as number))];
-  const [okUsers, okTeams] = await Promise.all([
-    userIds.length ? db.all<{ id: string }>(`SELECT u.id FROM users u WHERE u.id IN (${userIds.map(() => "?").join(", ")}) AND ${IN_HOUSE_SQL}`, userIds) : [],
-    teamIds.length ? db.all<{ id: number }>(`SELECT id FROM teams WHERE id IN (${teamIds.map(() => "?").join(", ")})`, teamIds) : [],
-  ]);
-  const goodUser = new Set(okUsers.map((u) => u.id));
-  const goodTeam = new Set(okTeams.map((t) => Number(t.id)));
-  const seen = new Set<string>();
-  const clean = targets.filter((t) => {
-    const key = t.type === "user" ? `u:${t.userId}` : `t:${t.teamId}`;
-    const ok = t.type === "user" ? goodUser.has(t.userId ?? "") : goodTeam.has(t.teamId ?? 0);
-    if (!ok || seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-  if (!clean.length) return { ok: false, error: "Add at least one person or team to give these leads to." };
-
-  const row = { name, desk, match_type: matchType, match_value: matchValue, strategy, is_active: active ? 1 : 0 };
-  const result = await transaction(async (tx) => {
-    let ruleId = id;
-    if (ruleId) {
-      const exists = await tx.one<{ id: number }>("SELECT id FROM assignment_rules WHERE id = ? FOR UPDATE", [ruleId]);
-      if (!exists) return null;
-      await tx.update("assignment_rules", row, "id = ?", [ruleId]);
-      // Keep each surviving team's rotation position; the rest is rebuilt.
-      const old = await tx.all<{ team_id: number | null; team_rr_cursor: number }>(
-        "SELECT team_id, team_rr_cursor FROM assignment_rule_targets WHERE rule_id = ? AND target_type = 'team'",
-        [ruleId],
-      );
-      await tx.run("DELETE FROM assignment_rule_targets WHERE rule_id = ?", [ruleId]);
-      await insertTargets(tx, ruleId, clean, new Map(old.map((o) => [Number(o.team_id), Number(o.team_rr_cursor) || 0])));
-    } else {
-      const max = await tx.one<{ p: number | null }>("SELECT MAX(priority) AS p FROM assignment_rules");
-      const res = await tx.insert("assignment_rules", { ...row, priority: (Number(max?.p) || 0) + 10, created_by: admin.userId });
-      ruleId = Number(res.insertId);
-      await insertTargets(tx, ruleId, clean, new Map());
-    }
-    return ruleId;
-  });
-  if (!result) return { ok: false, error: "That rule no longer exists." };
-
-  await log(admin.userId, id ? "assignment_rule_edited" : "assignment_rule_created", {
-    rule: name,
-    desk,
-    applies_to: matchType === "any" ? "every lead" : `${matchType}: ${matchValue}`,
-    strategy,
-    targets: clean.length,
-  });
-  refresh();
-  return { ok: true, message: id ? "Rule saved." : "Rule added." };
-}
-
-async function insertTargets(tx: typeof db, ruleId: number, targets: TargetInput[], cursors: Map<number, number>) {
-  let position = 0;
-  for (const t of targets) {
-    await tx.insert("assignment_rule_targets", {
-      rule_id: ruleId,
-      target_type: t.type,
-      user_id: t.type === "user" ? t.userId : null,
-      team_id: t.type === "team" ? t.teamId : null,
-      weight: t.weight ?? 1,
-      team_mode: t.type === "team" ? (t.teamMode ?? "round_robin") : "round_robin",
-      team_rr_cursor: t.type === "team" ? (cursors.get(t.teamId ?? 0) ?? 0) : 0,
-      position: position++,
-    });
-  }
-}
+// Rules are saved by saveRoutingRule (routing-actions.ts); switching on/off, the bin and order live here.
 
 export async function setRuleActive(ruleId: number, active: boolean): Promise<ActionState> {
   const admin = await requireAdminFor("lead_setup");
@@ -319,39 +212,4 @@ export async function moveRule(ruleId: number, direction: "up" | "down"): Promis
   if (moved) await log(admin.userId, "assignment_rules_reordered", { rule_id: id, direction });
   refresh();
   return { ok: true };
-}
-
-// ---------------------------------------------------------------------------
-// Preview: who gets the next lead?
-// ---------------------------------------------------------------------------
-
-export type NextLeadPreview =
-  | { ok: false; error: string }
-  | {
-      ok: true;
-      autoAssign: boolean;
-      rules: RulePreview;
-      /** No rule named anyone: the desk round-robin's next person (or null: Unassigned queue). */
-      fallback: { name: string } | null;
-      deskName: string;
-    };
-
-export async function previewNextLead(input: { desk: string; source: string; integrationId: string }): Promise<NextLeadPreview> {
-  await requireAdminFor("lead_setup");
-  const desk = deskFrom(input.desk);
-  if (!desk) return { ok: false, error: "Choose a desk." };
-  const source = String(input.source ?? "").trim().slice(0, 60);
-  const integrationId = toId(input.integrationId);
-  try {
-    const [autoAssign, rules] = await Promise.all([autoAssignOn(), previewRules({ desk, source, integrationId })]);
-    let fallback: { name: string } | null = null;
-    if (!rules.pick && !rules.random) {
-      const next = await nextAssignee(desk);
-      fallback = next ? { name: staffName(next) } : null;
-    }
-    return { ok: true, autoAssign, rules, fallback, deskName: deskLabel(desk) };
-  } catch (err) {
-    console.error("[team-actions] preview failed", err);
-    return { ok: false, error: "Could not work out the next agent. Try again." };
-  }
 }

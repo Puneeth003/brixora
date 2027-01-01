@@ -7,6 +7,7 @@ import { normalizeIndianPhone } from "./format";
 import { ENTRY_STAGE, isOpenStage, resolveStage, stageLabel, stagesFor } from "./lead-stages";
 import { fitsClient, inPreferredLocality, NEW_MATCH_DAYS, type MatchListing } from "./match";
 import { teamScopeSql } from "./team-scope";
+import type { PropertyCategory } from "./routing-types";
 import type { Client, ClientActivityType, ClientType, CustomFieldValue, ListingType, PropertyType } from "./types";
 
 // CRM data rules. Admins see every client; an agent sees the clients assigned to them,
@@ -27,9 +28,11 @@ export function clientScope(staff: Staff, opts: { includeDeleted?: boolean } = {
   const live = opts.includeDeleted ? "" : `${NOT_DELETED} AND `;
   if (staff.role === "admin") return { sql: opts.includeDeleted ? "1 = 1" : NOT_DELETED, values: [] };
   const team = teamScopeSql(staff);
+  // Co-owners of a shared lead (lead routing, migration 026) see and work it too.
+  const shared = "c.id IN (SELECT co.client_id FROM client_owners co WHERE co.user_id = ?)";
   return team
-    ? { sql: `${live}(c.assigned_to = ? OR ${team.sql})`, values: [staff.userId, ...team.values] }
-    : { sql: `${live}c.assigned_to = ?`, values: [staff.userId] };
+    ? { sql: `${live}(c.assigned_to = ? OR ${shared} OR ${team.sql})`, values: [staff.userId, staff.userId, ...team.values] }
+    : { sql: `${live}(c.assigned_to = ? OR ${shared})`, values: [staff.userId, staff.userId] };
 }
 
 /** The client, if this staff member may see it (Trash only with includeDeleted). */
@@ -313,6 +316,10 @@ export type LeadIntake = {
   /** lead_sources key, e.g. "99acres", "facebook_ads". */
   source: string;
   integrationId?: number | null;
+  /** Residential / commercial / plot (lead routing conditions). */
+  propertyCategory?: PropertyCategory | null;
+  /** Where exactly it came from: Facebook form, campaign, ad (lead routing conditions). */
+  sourceMeta?: Record<string, string> | null;
   listingType?: ListingType | null;
   propertyTypes?: PropertyType[];
   localities?: string | null;
@@ -386,6 +393,8 @@ export async function createOrMergeLead(input: LeadIntake, attempt = 0): Promise
           notes: input.notes?.slice(0, 4000) || null,
           custom_json: input.customFields && Object.keys(input.customFields).length ? input.customFields : null,
           integration_id: input.integrationId ?? null,
+          property_category: input.propertyCategory ?? null,
+          source_meta: input.sourceMeta && Object.keys(input.sourceMeta).length ? input.sourceMeta : null,
           created_by: input.actorId ?? null,
           last_contact_at: new Date(),
         });
@@ -410,6 +419,9 @@ export async function createOrMergeLead(input: LeadIntake, attempt = 0): Promise
       }
       if (!existing.property_id && wanted.property_id) fill.property_id = wanted.property_id;
       if (!existing.integration_id && input.integrationId) fill.integration_id = input.integrationId;
+      if (!existing.property_category && input.propertyCategory) fill.property_category = input.propertyCategory;
+      // Describes the latest arrival (routing of a reopened lead uses it).
+      if (input.sourceMeta && Object.keys(input.sourceMeta).length) fill.source_meta = input.sourceMeta;
       if (input.customFields) {
         const current = existing.custom_json ?? {};
         const extra = Object.fromEntries(Object.entries(input.customFields).filter(([k]) => current[k] === undefined || current[k] === null || current[k] === ""));

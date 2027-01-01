@@ -27,6 +27,7 @@ export type NotifyTemplate =
   | "new_listing_for_you" // [name, property, locality, price, link] approved new-listing match
   | "staff_matches_pending" // [what's waiting, link] to the lead owner and admins
   | "staff_new_lead" // [name, phone, requirement, link] to the lead owner
+  | "staff_lead_offer" // [first name, what they want, minutes, claim link] to everyone a lead is offered to
   | "staff_broadcast_reply"; // [broadcast, name, phone, reply, chat link] to the team number
 
 export type TemplateName = NotifyTemplate | "otp_login";
@@ -52,6 +53,7 @@ export const TEMPLATES: { key: TemplateName; category: "Authentication" | "Utili
   { key: "staff_matches_pending", category: "Utility", purpose: "Matches waiting for approval (to lead owner and admins)", params: ["what", "link"], sample: ["5 matches for Anita (2 BHK flat in Whitefield)", "https://brixora.in/admin/matches"] },
   { key: "staff_broadcast_reply", category: "Utility", purpose: "Someone replied to a broadcast (to the team WhatsApp number)", params: ["broadcast", "name", "phone", "reply", "link"], sample: ["Diwali offers", "Anita", "+91 98450 12345", "Is the 2 BHK still available?", "https://brixora.in/admin/chats?c=919845012345"] },
   { key: "staff_new_lead", category: "Utility", purpose: "New lead assigned (to the lead owner)", params: ["name", "phone", "requirement", "link"], sample: ["Anita", "+91 98450 12345", "a 2 BHK flat in Whitefield", "https://brixora.in/admin/clients/3f2a9c1e-7b4d-4e8a-9f10-2c6b5d8e1a47"] },
+  { key: "staff_lead_offer", category: "Utility", purpose: "New lead offered to several staff: first to take it gets it (lead routing)", params: ["first name", "what they want", "minutes", "link"], sample: ["Anita", "to rent, 2 BHK, in Kadri", "10", "https://brixora.in/admin/claims"] },
 ];
 
 export type TemplateSetting = { name: string; lang: string; enabled: boolean; added: boolean };
@@ -83,7 +85,7 @@ export async function templateSettings(): Promise<Record<TemplateName, TemplateS
 }
 
 // Templates that still go to owners who replied STOP.
-const ESSENTIAL: TemplateName[] = ["otp_login", "listing_rejected", "change_rejected", "enquiry_forward", "staff_invite", "staff_matches_pending", "staff_new_lead", "staff_broadcast_reply"];
+const ESSENTIAL: TemplateName[] = ["otp_login", "listing_rejected", "change_rejected", "enquiry_forward", "staff_invite", "staff_matches_pending", "staff_new_lead", "staff_lead_offer", "staff_broadcast_reply"];
 const AUTH_TEMPLATES: TemplateName[] = ["otp_login"];
 
 type Result = { ok: boolean; status?: string; error?: string; suppressed?: boolean };
