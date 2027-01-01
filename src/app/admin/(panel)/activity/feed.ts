@@ -247,6 +247,7 @@ const CRM_VERBS: Partial<Record<ClientActivityType, string>> = {
 
 const LOG_VERBS: Record<string, string> = {
   approved: "approved",
+  approved_audit_skipped: "approved (site audit skipped)",
   rejected: "rejected",
   submitted: "submitted",
   edited: "edited",
@@ -450,6 +451,7 @@ const SETTINGS_VERBS: Record<string, string> = {
 /** Timeline dot category by action (the part before any ":"); anything else is "listing". */
 const TONE_BY_ACTION: Record<string, string> = {
   approved: "approved",
+  approved_audit_skipped: "approved",
   change_approved: "approved",
   reactivated: "approved",
   unblocked: "approved",

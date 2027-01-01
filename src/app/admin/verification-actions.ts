@@ -162,7 +162,7 @@ export async function completeVerification(_prev: ActionState, formData: FormDat
     if (!changed) return false;
     await tx.update(
       "properties",
-      result === "verified" ? { verified_at: now, verified_by: staff.userId } : { verified_at: null, verified_by: null },
+      result === "verified" ? { verified_at: now, verified_by: staff.userId, audit_skipped_at: null, audit_skipped_by: null, audit_skip_reason: null } : { verified_at: null, verified_by: null },
       "id = ?",
       [v.property_id],
     );

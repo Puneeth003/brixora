@@ -101,6 +101,9 @@ export default async function PropertyAdminPage({ params, searchParams }: PagePr
     ["pending", "under_review", "approved"].includes(p.status) ? matchingClientsFor(p) : Promise.resolve([]),
     db.all<DocumentRow>(DOCUMENT_ROW_SELECT, [id]),
   ]);
+  const skipper = p.audit_skipped_by
+    ? await db.one<{ name: string | null }>("SELECT name FROM users WHERE id = ?", [p.audit_skipped_by])
+    : null;
   const openVisit = visits.find((v) => v.status === "scheduled") ?? null;
   const pastVisits = visits.filter((v) => v.status !== "scheduled");
   // Field auditors first: they do the site audits.
@@ -153,6 +156,7 @@ export default async function PropertyAdminPage({ params, searchParams }: PagePr
             <h1 className="font-mono text-[28px] leading-tight font-extrabold tracking-tight">{p.reference_no}</h1>
             <PropertyStatusBadge status={p.status} listingType={p.listing_type} />
             {p.featured && <span className="badge bg-amber-100 text-amber-800">★ Featured</span>}
+            {p.audit_skipped_at && !p.verified_at && <span className="badge bg-amber-100 text-amber-800">Audit skipped</span>}
           </div>
           <p className="mt-1 truncate font-semibold text-[var(--s-text-2)]">{p.title}</p>
           <p className="mt-1 text-sm text-[var(--s-muted)]">
@@ -160,6 +164,12 @@ export default async function PropertyAdminPage({ params, searchParams }: PagePr
             {p.approved_at && ` · approved ${formatDate(p.approved_at)}`}
             {p.expires_at && ` · expires ${formatDate(p.expires_at)}`}
           </p>
+          {p.audit_skipped_at && !p.verified_at && (
+            <p className="mt-2 rounded-2xl bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              Published without a site audit by {skipper?.name ?? "an admin"} on {formatDate(p.audit_skipped_at)}
+              {p.audit_skip_reason ? `: ${p.audit_skip_reason}` : ""}. It isn&apos;t shown as Verified; schedule a visit in Site audit to verify it.
+            </p>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-4">
           <div className="text-right">
@@ -379,7 +389,7 @@ export default async function PropertyAdminPage({ params, searchParams }: PagePr
           {p.status !== "draft" && <PropertyDocuments propertyId={p.id} docs={documents} canReview canDelete />}
 
           {(p.status === "pending" || p.status === "under_review") && (
-            <DecisionPanel id={p.id} needsVerification={!p.verified_at} verifiedBySelf={p.verified_by === admin.userId} />
+            <DecisionPanel id={p.id} needsVerification={!p.verified_at} verifiedBySelf={p.verified_by === admin.userId} canSkipAudit={admin.role === "admin"} />
           )}
           {p.status === "rejected" && (
             <section className="card space-y-3 p-6 text-sm">
@@ -455,7 +465,7 @@ export default async function PropertyAdminPage({ params, searchParams }: PagePr
                 {(p.status === "expired" ||
                   (p.status === "archived" && !["sold_pending", "pending", "under_review"].includes(p.archived_from ?? ""))) && (
                   <form action={restoreProperty.bind(null, p.id)}>
-                    <button className="btn-primary" disabled={!p.verified_at} title={p.verified_at ? undefined : "Needs a new site audit first"}>
+                    <button className="btn-primary" disabled={!p.verified_at && !p.audit_skipped_at} title={p.verified_at || p.audit_skipped_at ? undefined : "Needs a new site audit first"}>
                       Restore to live
                     </button>
                   </form>
@@ -466,7 +476,7 @@ export default async function PropertyAdminPage({ params, searchParams }: PagePr
                   </form>
                 )}
               </div>
-              {(p.status === "approved" || (p.status === "expired" && p.verified_at)) && (
+              {(p.status === "approved" || (p.status === "expired" && (p.verified_at || p.audit_skipped_at))) && (
                 <form action={extendExpiry.bind(null, p.id)} className="flex items-end gap-2 border-t border-[var(--s-border)] pt-4">
                   <div className="flex-1">
                     <label className="label" htmlFor="days">
@@ -478,7 +488,7 @@ export default async function PropertyAdminPage({ params, searchParams }: PagePr
                 </form>
               )}
               {(p.status === "expired" || (p.status === "archived" && !["sold_pending", "pending", "under_review"].includes(p.archived_from ?? ""))) &&
-                !p.verified_at && (
+                !p.verified_at && !p.audit_skipped_at && (
                 <p className="rounded-2xl bg-amber-50 p-4 text-amber-900">
                   The site audit is out of date. Schedule a new one (Site audit above) before this listing can go live again.
                 </p>

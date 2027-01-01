@@ -82,6 +82,10 @@ export type Property = {
   approved_at: string | null;
   verified_at: string | null;
   verified_by: string | null;
+  /** Approved without the site audit (admin's choice); never shown as verified. */
+  audit_skipped_at?: string | null;
+  audit_skipped_by?: string | null;
+  audit_skip_reason?: string | null;
   rejected_reason: string | null;
   sold_at: string | null;
   expires_at: string | null;

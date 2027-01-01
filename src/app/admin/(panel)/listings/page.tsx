@@ -16,6 +16,7 @@ export const metadata: Metadata = { title: "Listings" };
 const TABS = [
   { key: "approved", label: "Live" },
   { key: "reaudit", label: "Live, needs re-audit" },
+  { key: "skipped", label: "Live, audit skipped" },
   { key: "expiring", label: "Expiring soon" },
   { key: "sold_pending", label: "Sold / rented – pending" },
   { key: "sold", label: "Sold / rented out" },
@@ -54,7 +55,10 @@ export default async function ListingsPage({ searchParams }: PageProps<"/admin/l
     values.push(daysFromNowIso(7));
   } else if (active === "reaudit") {
     // Changed since the site audit (big edit, new photos, price jump): the Verified badge is off.
-    where.push("p.status = 'approved'", notPastExpiry, "p.verified_at IS NULL");
+    where.push("p.status = 'approved'", notPastExpiry, "p.verified_at IS NULL", "p.audit_skipped_at IS NULL");
+  } else if (active === "skipped") {
+    // An admin approved it without the site visit on purpose.
+    where.push("p.status = 'approved'", notPastExpiry, "p.verified_at IS NULL", "p.audit_skipped_at IS NOT NULL");
   } else if (active === "approved") {
     where.push("p.status = 'approved'", notPastExpiry);
   } else if (active === "expired") {

@@ -345,7 +345,7 @@ async function loadPipeline(now: number, desk: Desk | null) {
       enq.values,
     ),
     db.count(`SELECT COUNT(*) FROM properties p WHERE p.status = 'approved' AND p.expires_at <= ? AND ${own.sql}`, [new Date(now + 7 * 86_400_000), ...own.values]),
-    db.count(`SELECT COUNT(*) FROM properties p WHERE p.status = 'approved' AND p.verified_at IS NULL AND ${own.sql}`, own.values),
+    db.count(`SELECT COUNT(*) FROM properties p WHERE p.status = 'approved' AND p.verified_at IS NULL AND p.audit_skipped_at IS NULL AND ${own.sql}`, own.values),
   ]);
   return { auditNeeded, visitsBooked, visitsOverdue, readyToApprove, auditIssues, docsToCheck, requests, newEnquiries, expiring, reaudit };
 }

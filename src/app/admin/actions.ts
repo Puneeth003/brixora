@@ -149,8 +149,17 @@ export async function approveProperty(_prev: ActionState, formData: FormData): P
     return { ok: false, error: `Can't approve a listing that is ${p.status}.` };
   }
   // Two-step approval: the auditor verifies on site, then a different admin approves.
-  if (!p.verified_at) return { ok: false, error: "The auditor hasn't verified this property on site yet. Schedule a site visit first." };
-  if (p.verified_by === admin.userId) {
+  // A real admin may skip the audit on purpose, with a reason; the listing then goes live
+  // without the Verified badge and is marked "Audit skipped".
+  const skip = !p.verified_at && formData.get("skip_audit") === "on";
+  const skipReason = String(formData.get("skip_reason") ?? "").trim().replace(/\s+/g, " ");
+  if (skip) {
+    if (admin.role !== "admin") return { ok: false, error: "Only an admin can skip the site audit." };
+    if (skipReason.length < 5 || skipReason.length > 255) return { ok: false, error: "Say why the site audit is skipped (5–255 characters)." };
+  } else if (!p.verified_at) {
+    return { ok: false, error: "The auditor hasn't verified this property on site yet. Schedule a site visit first, or tick \"Skip the site audit\"." };
+  }
+  if (!skip && p.verified_by === admin.userId) {
     return { ok: false, error: "You verified this property on site, so another admin must give the final approval." };
   }
 
@@ -170,8 +179,9 @@ export async function approveProperty(_prev: ActionState, formData: FormData): P
       reviewed_by: admin.userId,
       rejected_reason: null,
       archived_from: null,
+      ...(skip ? { audit_skipped_at: new Date(), audit_skipped_by: admin.userId, audit_skip_reason: skipReason } : {}),
     },
-    "id = ? AND status IN ('pending', 'under_review') AND verified_at IS NOT NULL",
+    `id = ? AND status IN ('pending', 'under_review') AND ${skip ? "verified_at IS NULL" : "verified_at IS NOT NULL"}`,
     [id],
   );
   if (!changed) return { ok: false, error: "This listing changed while you were looking at it. Reload the page." };
@@ -186,10 +196,17 @@ export async function approveProperty(_prev: ActionState, formData: FormData): P
     await db.update("property_images", { is_cover: true }, "id = ?", [imgs[0].id]);
   }
 
-  await logActivity({ entityType: "property", entityId: id, action: "approved", actorType: "admin", actorId: admin.userId });
+  await logActivity({
+    entityType: "property",
+    entityId: id,
+    action: skip ? "approved_audit_skipped" : "approved",
+    actorType: "admin",
+    actorId: admin.userId,
+    ...(skip ? { diff: { reason: skipReason } } : {}),
+  });
   invalidate(p.reference_no);
   await notify(await ownerPhone(p.owner_id), "listing_approved", [p.reference_no, propertyUrl(p.reference_no)]);
-  return { ok: true, message: "Approved and live. Owner notified." };
+  return { ok: true, message: skip ? "Approved and live without a site audit (marked Audit skipped). Owner notified." : "Approved and live. Owner notified." };
 }
 
 export async function rejectProperty(_prev: ActionState, formData: FormData): Promise<ActionState> {
@@ -342,7 +359,7 @@ export async function binProperty(id: string): Promise<ActionState> {
 
 /** True when an archived or expired listing may go back on the website. */
 function canGoLive(p: Property) {
-  if (!p.verified_at) return false;
+  if (!p.verified_at && !p.audit_skipped_at) return false;
   if (p.status === "expired") return true;
   return p.status === "archived" && (p.archived_from === "approved" || p.archived_from === "expired");
 }
