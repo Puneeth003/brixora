@@ -1,4 +1,5 @@
 import "server-only";
+import { notifyAdmins, notifyLeadAssigned } from "./push-events";
 import { isIP } from "node:net";
 import { isPublicIp, postJsonPinned } from "./safe-fetch";
 import { after } from "next/server";
@@ -849,6 +850,7 @@ async function runStep(a: Automation, run: RunRow, step: Step, log: RunLogEntry[
       await db.update("wa_conversations", { assigned_to: userId }, "phone = ?", [lead.phone]);
       if (to === "auto") await db.update("users", { last_assigned_at: new Date() }, "id = ?", [userId]);
       await logClientActivity({ clientId: lead.id, type: "assigned", body: `Assigned to ${name ?? "agent"} by ${by}` });
+      notifyLeadAssigned(lead.id, userId, null);
       ok(`Assigned to ${name}.`);
       return { next: "continue" };
     }
@@ -1040,6 +1042,7 @@ async function messageGate(
     payload: email ? JSON.stringify({ to: lead?.email }) : null,
   });
   await setContext(run, { [sendKey(step.id)]: "pending" });
+  notifyAdmins("approval_waiting", "Message waiting for approval", `${a?.name ?? "Journey"} → ${lead?.name ?? phone ?? "a lead"}`, "/admin/automations/approvals", "approvals");
   ok("Waiting for review in Messages to approve.");
   return { next: "hold", ms: null };
 }

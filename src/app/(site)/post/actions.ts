@@ -1,5 +1,6 @@
 "use server";
 
+import { notifyAdmins } from "@/lib/push-events";
 import { checkStaff, getOwner } from "@/lib/auth";
 import { normalizeIndianPhone } from "@/lib/format";
 import { db, nextReferenceNo, uuid } from "@/lib/db";
@@ -283,6 +284,16 @@ export async function finalizeSubmission(
   // The owner hears that their property is with the team, whoever typed it in.
   const owner = await db.one<{ phone: string | null; name: string | null }>("SELECT phone, name FROM users WHERE id = ?", [property.owner_id]);
   if (owner?.phone) await notify(owner.phone, "submission_received", [owner.name ?? "there", property.reference_no]);
+  // Admins: a listing to review (not when an admin or agent typed it in themselves).
+  if (who.kind !== "staff" || who.partner) {
+    notifyAdmins(
+      "submission",
+      `New listing to review: ${property.reference_no}`,
+      [property.title, property.locality, who.kind === "staff" ? "from a channel partner" : "from the owner"].filter(Boolean).join(" · "),
+      `/admin/properties/${property.id}`,
+      `submission:${property.id}`,
+    );
+  }
 
   return { ok: true, ref: property.reference_no };
 }

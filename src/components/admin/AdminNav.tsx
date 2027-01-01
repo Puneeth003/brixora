@@ -472,6 +472,11 @@ export function UserCard({ name, email, role, signOut }: { name: string; email: 
           <Link href="/admin/settings" onClick={() => setOpen(false)} className="block rounded-xl px-3 py-2.5 text-sm font-semibold text-zinc-700 hover:bg-[var(--s-hover)]">
             Profile & settings
           </Link>
+          {role !== "partner" && (
+            <Link href="/admin/notifications" onClick={() => setOpen(false)} className="block rounded-xl px-3 py-2.5 text-sm font-semibold text-zinc-700 hover:bg-[var(--s-hover)]">
+              Notifications & app
+            </Link>
+          )}
           <Link href="/" className="block rounded-xl px-3 py-2.5 text-sm font-semibold text-zinc-700 hover:bg-[var(--s-hover)]">
             View website
           </Link>

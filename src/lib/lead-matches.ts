@@ -1,4 +1,6 @@
 import "server-only";
+import { pushSoon, pushTo } from "./push";
+import { notifyAdmins } from "./push-events";
 import { after } from "next/server";
 import { db, transaction, uuid } from "./db";
 import { randomToken } from "./crypto";
@@ -181,6 +183,9 @@ async function alertStaff(people: (Person | null)[], what: string) {
     seen.add(phone);
     await notify(phone, "staff_matches_pending", [what, link]);
   }
+  // The same, as a notification on their phones and PCs.
+  const ids = people.map((p) => p?.id).filter((x): x is string => Boolean(x));
+  pushSoon(() => pushTo(ids, "approval_waiting", { title: "Matches waiting for approval", body: what.charAt(0).toUpperCase() + what.slice(1), url: "/admin/matches", tag: "matches" }));
 }
 
 /** Listings already sent to this lead (any shortlist) or turned down by them. */
@@ -289,6 +294,7 @@ export async function leadArrived(clientId: string, opts: { created: boolean }) 
               preview: welcomePreview(params),
               payload: JSON.stringify({ params }),
             });
+          if (!waiting) notifyAdmins("approval_waiting", "Message waiting for approval", `Thank-you message to ${client.name}`, "/admin/automations/approvals", "approvals");
         } else {
           const sent = await notify(phone, "enquiry_welcome", params);
           if (sent.ok && !sent.suppressed) await logClientActivity({ clientId, type: "whatsapp", body: "Thank-you message sent on WhatsApp (automatic)." });

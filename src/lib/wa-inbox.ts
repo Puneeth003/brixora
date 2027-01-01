@@ -1,4 +1,5 @@
 import "server-only";
+import { notifyChatMessage } from "./push-events";
 import { db, uuid } from "./db";
 import { createOrMergeLead, clientScope } from "./crm";
 import { normalizeIndianPhone } from "./format";
@@ -314,6 +315,8 @@ export async function recordInbound(m: InboundWa, profileName: string | null, no
       source: "customer",
     });
     await touch(phone, kind, body, "in");
+    // Staff notification: to the chat's agent, or the admins when nobody has the chat.
+    notifyChatMessage(phone, preview(kind, body));
     if (conv.status === "resolved" && settings.reopenOnReply) await db.update("wa_conversations", { status: "open" }, "phone = ?", [phone]);
 
     await autoReply(phone, body, kind, before === null || before.last_inbound_at === null, settings, profileName ?? conv.profile_name, now);

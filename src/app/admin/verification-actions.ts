@@ -1,5 +1,6 @@
 "use server";
 
+import { notifyAdmins } from "@/lib/push-events";
 import { revalidatePath, updateTag } from "next/cache";
 import sharp from "sharp";
 import { requireStaff, type Staff, requireAdminFor } from "@/lib/auth";
@@ -171,6 +172,16 @@ export async function completeVerification(_prev: ActionState, formData: FormDat
     return true;
   });
   if (!saved) return { ok: false, error: "This visit was closed or cancelled in the meantime." };
+  // Admins hear when an auditor finishes (not when an admin completed it themselves).
+  if (staff.role !== "admin") {
+    notifyAdmins(
+      "audit_done",
+      `Site audit done: ${v.reference_no}`,
+      `${staff.name ?? "The auditor"}: ${result === "verified" ? "verified" : "issues found"}${pinCheck === "far_from_pin" ? " · far from the map pin" : ""}`,
+      `/admin/verifications/${v.id}`,
+      `audit:${v.id}`,
+    );
+  }
   await logActivity({
     entityType: "property",
     entityId: v.property_id,

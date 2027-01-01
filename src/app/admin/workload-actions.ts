@@ -1,5 +1,6 @@
 "use server";
 
+import { notifyLeadAssigned } from "@/lib/push-events";
 import { revalidatePath } from "next/cache";
 import { requireAdminFor } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -26,5 +27,6 @@ export async function assignClient(formData: FormData) {
   if (!changed) return;
 
   await logClientActivity({ clientId, type: "assigned", body: `Assigned to ${agent.name ?? agent.email ?? "agent"}`, actorId: admin.userId });
+  notifyLeadAssigned(clientId, agent.id, admin.userId);
   revalidatePath("/admin/workload");
 }

@@ -1,5 +1,6 @@
 "use server";
 
+import { notifyLeadAssigned } from "@/lib/push-events";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdminFor } from "@/lib/auth";
@@ -89,6 +90,7 @@ export async function assignEnquiryLead(enquiryId: string, formData: FormData) {
   if (!agent) return;
   if (await db.update("clients", { assigned_to: agent.id }, "id = ?", [lead.client_id])) {
     await logClientActivity({ clientId: lead.client_id, type: "assigned", body: `Assigned to ${agent.name ?? "an agent"}`, actorId: admin.userId });
+    notifyLeadAssigned(lead.client_id, agent.id, admin.userId);
   }
   refresh(enquiryId, lead.client_id);
 }

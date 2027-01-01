@@ -1,5 +1,6 @@
 "use server";
 
+import { notifyLeadAssigned } from "@/lib/push-events";
 import { recordInBin } from "@/lib/bin";
 
 import { afterWonMove, NEEDS_DEAL_ERROR, needsWonDeal } from "@/lib/won-gate";
@@ -141,6 +142,7 @@ export async function saveClient(_prev: ActionState, formData: FormData): Promis
     }
     if (staff.role === "admin" && assignee !== before.assigned_to) {
       await logClientActivity({ clientId: id, type: "assigned", body: await assigneeName(assignee), actorId: staff.userId });
+      notifyLeadAssigned(id, assignee, staff.userId);
     }
     // The lead is shown in the Leads drawer and on its own page: redraw both.
     revalidatePath("/admin/clients");
@@ -158,6 +160,7 @@ export async function saveClient(_prev: ActionState, formData: FormData): Promis
   const newId = uuid();
   await db.insert("clients", { id: newId, ...row, status: "new", assigned_to: assignee, created_by: staff.userId });
   await logClientActivity({ clientId: newId, type: "note", body: "Client added.", actorId: staff.userId });
+  notifyLeadAssigned(newId, assignee, staff.userId);
   // Added from the Leads list's "Add lead" popup: open the new lead in the list's drawer.
   redirect(formData.get("after") === "drawer" ? `/admin/clients?lead=${newId}` : `/admin/clients/${newId}`);
 }

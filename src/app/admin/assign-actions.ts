@@ -1,5 +1,6 @@
 "use server";
 
+import { notifyLeadAssigned, notifyLeadsAssigned } from "@/lib/push-events";
 import { revalidatePath } from "next/cache";
 import { requireFullAdmin } from "@/lib/auth";
 import { diffFields, logActivity, SETTINGS_ENTITY_ID } from "@/lib/activity";
@@ -57,6 +58,7 @@ export async function assignFromQueue(_prev: ActionState, formData: FormData): P
   }
   await db.update("users", { last_assigned_at: new Date() }, "id = ?", [agent.id]);
   await logClientActivity({ clientId, type: "assigned", body: `Assigned to ${agent.name ?? agent.email ?? "agent"}`, actorId: admin.userId });
+  notifyLeadAssigned(clientId, agent.id, admin.userId);
   revalidatePath("/admin/clients");
   return { ok: true, message: `Assigned to ${agent.name ?? agent.email ?? "agent"}.` };
 }
@@ -75,10 +77,15 @@ export async function retryAutoAssign(_prev: ActionState, formData: FormData): P
   if (!(await autoAssignOn())) return { ok: false, error: "Automatic assignment is switched off in Automations → Lead routing." };
 
   let assigned = 0;
+  const perAgent = new Map<string, number>();
   for (const r of rows) {
     const out = await assignLead(r.id, { actorId: admin.userId });
-    if (out.assignedTo) assigned++;
+    if (out.assignedTo) {
+      assigned++;
+      perAgent.set(out.assignedTo, (perAgent.get(out.assignedTo) ?? 0) + 1);
+    }
   }
+  for (const [agentId, n] of perAgent) notifyLeadsAssigned(agentId, n, admin.userId);
   revalidatePath("/admin/clients");
   const left = rows.length - assigned;
   if (!assigned) return { ok: false, error: `No one is on ${desk ? `the ${deskLabel(desk)}` : "these desks"} to take leads yet. Give an agent a desk on their staff page, or assign by hand.` };

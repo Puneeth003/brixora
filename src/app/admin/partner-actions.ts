@@ -1,5 +1,6 @@
 "use server";
 
+import { notifyNewLead } from "@/lib/push-events";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requirePartner } from "@/lib/auth";
@@ -132,6 +133,7 @@ export async function submitPartnerLead(_prev: ActionState, formData: FormData):
       await logClientActivity({ clientId, type: "note", body: `Referred by partner ${partnerName}: ${summary}`, actorId: partner.userId });
       // Desk + round-robin owner; a failure here must not lose the lead.
       await assignLead(clientId, { actorId: partner.userId }).catch((err) => console.error("[partner] assign failed", err));
+      notifyNewLead(clientId);
       revalidatePath("/admin", "layout");
       return ACCEPTED;
     }

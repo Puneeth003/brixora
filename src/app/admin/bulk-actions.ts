@@ -1,5 +1,6 @@
 "use server";
 
+import { notifyLeadsAssigned } from "@/lib/push-events";
 import { afterWonMove } from "@/lib/won-gate";
 import { revalidatePath } from "next/cache";
 import { requireStaff, type Staff, requireFullAdmin } from "@/lib/auth";
@@ -72,6 +73,7 @@ export async function bulkAssign(input: { ids: string[]; agentId: string }): Pro
     await logClientActivity({ clientId: c.id, type: "assigned", body: `Assigned to ${who}`, actorId: admin.userId });
   }
   if (moved) await db.update("users", { last_assigned_at: new Date() }, "id = ?", [agent.id]);
+  notifyLeadsAssigned(agent.id, moved, admin.userId);
   const already = leads.length - moved;
   return done(moved ? `Assigned ${plural(moved, "lead")} to ${who}.` : `Nothing to change.`, already ? [`${plural(already, "lead")} already with ${who} or changed by someone else.`] : []);
 }

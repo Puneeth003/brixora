@@ -166,6 +166,10 @@ export type Table =
   | "broadcasts"
   | "broadcast_recipients"
   | "broadcast_drafts"
+  // Staff push notifications (migration 027)
+  | "push_subscriptions"
+  | "push_prefs"
+  | "push_sent"
   | "wa_optouts"
   // WhatsApp live chat (migration 019)
   | "wa_conversations"

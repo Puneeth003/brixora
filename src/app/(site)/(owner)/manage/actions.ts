@@ -1,5 +1,6 @@
 "use server";
 
+import { notifyAdmins } from "@/lib/push-events";
 import { updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -73,6 +74,7 @@ export async function requestPriceChange(_prev: ActionState, formData: FormData)
     diff: { request_id: req.id, price: parsed.data.price },
   });
   await notify(ctx.owner.phone, "change_received", [ctx.property.reference_no, CHANGE_TYPE_LABELS.price]);
+  notifyAdmins("change_request", `Price change asked: ${ctx.property.reference_no}`, "The owner wants a new price. Review it in Change requests.", `/admin/requests/${req.id}`, `request:${req.id}`);
   return { ok: true, message: "Price change requested. We'll review it and confirm on WhatsApp." };
 }
 
@@ -180,6 +182,7 @@ export async function submitDetailsRequest(requestId: string): Promise<Result> {
     diff: { request_id: requestId },
   });
   await notify(ctx.owner.phone, "change_received", [ctx.ref, CHANGE_TYPE_LABELS.details]);
+  notifyAdmins("change_request", `Details change asked: ${ctx.ref}`, "The owner changed the listing's details. Review it in Change requests.", `/admin/requests/${requestId}`, `request:${requestId}`);
   return { ok: true };
 }
 
@@ -206,6 +209,7 @@ export async function requestSold(_prev: ActionState, formData: FormData): Promi
     diff: { request_id: req.id, status: { from: "approved", to: "sold_pending" } },
   });
   await notify(ctx.owner.phone, "change_received", [ctx.property.reference_no, CHANGE_TYPE_LABELS.sold]);
+  notifyAdmins("change_request", `Marked sold: ${ctx.property.reference_no}`, "The owner says it's sold; it's hidden until you confirm. Review it in Change requests.", `/admin/requests/${req.id}`, `request:${req.id}`);
   return { ok: true, message: "Thanks! The listing is hidden now. We'll confirm the sale on WhatsApp." };
 }
 

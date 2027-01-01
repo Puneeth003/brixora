@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { PushPrompt } from "@/components/admin/PushPrompt";
 import { connection } from "next/server";
 import { requireStaff, type Staff } from "@/lib/auth";
 import { clientScope, newMatchesFor } from "@/lib/crm";
@@ -114,6 +115,8 @@ export default async function DashboardPage() {
             </span>
           )}
         </div>
+
+        <PushPrompt />
 
         <section className="admin-hero-gold flex items-center gap-6">
           <div className="relative min-w-0 flex-1">

@@ -4,6 +4,7 @@ import type { Staff } from "./auth";
 import { assignLead } from "./assign";
 import { clientDesk, isDesk, type Desk } from "./desks";
 import { normalizeIndianPhone } from "./format";
+import { notifyEnquiry, notifyNewLead } from "./push-events";
 import { ENTRY_STAGE, isOpenStage, resolveStage, stageLabel, stagesFor } from "./lead-stages";
 import { fitsClient, inPreferredLocality, NEW_MATCH_DAYS, type MatchListing } from "./match";
 import { teamScopeSql } from "./team-scope";
@@ -202,6 +203,9 @@ export async function recordEnquiryInCrm(e: {
     await logClientActivity({ clientId: clientId!, type: "enquiry", body: e.message, propertyId: e.propertyId });
     // Desk + round-robin owner for the lead; a failure here must not unlink the enquiry.
     await assignLead(clientId!).catch((err) => console.error("[crm] assign failed", err));
+    // Staff notification: a new (or reopened) lead, or an enquiry from a lead already open.
+    if (!existing || existing.deleted_at || existing.status === "won" || existing.status === "lost") notifyNewLead(clientId!);
+    else notifyEnquiry(clientId!, e.propertyId);
     if (e.visitAt) {
       // The time they picked becomes a visit request for Leads → Site visits.
       const owner = await db.one<{ assigned_to: string | null }>("SELECT assigned_to FROM clients WHERE id = ?", [clientId]);
@@ -293,6 +297,7 @@ export async function recordRequirementInCrm(e: {
   await logClientActivity({ clientId: clientId!, type: "enquiry", body: e.summary });
   // Desk + round-robin owner for the lead; never fails the requirement.
   await assignLead(clientId!).catch((err) => console.error("[crm] assign failed", err));
+  if (!existing || existing.status === "won" || existing.status === "lost") notifyNewLead(clientId!);
   leadArrivedLater(clientId!, !existing);
   return clientId!;
 }
@@ -438,7 +443,11 @@ export async function createOrMergeLead(input: LeadIntake, attempt = 0): Promise
     await logClientActivity({ clientId, type: input.activityType ?? "enquiry", body: input.message?.slice(0, 4000) || null, propertyId: input.propertyId ?? null, actorId: input.actorId ?? null });
     if (input.assign !== false) await assignLead(clientId, { actorId: input.actorId ?? null }).catch((err) => console.error("[crm] assign failed", err));
     // Automatic intake only (integrations, Lead Ads): not CSV imports or staff typing a lead in.
-    if (!input.actorId) leadArrivedLater(clientId, created);
+    if (!input.actorId) {
+      leadArrivedLater(clientId, created);
+      // Staff notification (not for CSV imports or leads staff type in themselves).
+      if (created || restored || reopened) notifyNewLead(clientId);
+    }
     return { ok: true, clientId, created, restored, reopened };
   } catch (err) {
     console.error("[crm] lead intake failed", err);

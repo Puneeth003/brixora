@@ -1,4 +1,5 @@
 import "server-only";
+import { notifyLeadAssigned, notifyLeadOffer } from "./push-events";
 import { db, transaction, uuid } from "./db";
 import { logClientActivity } from "./crm";
 import { displayPhone, formatPrice } from "./format";
@@ -111,6 +112,7 @@ export async function offerLead(clientId: string, recipients: Agent[], rule: Rul
       type: "note",
       body: `Offered to ${recipients.length} ${recipients.length === 1 ? "person" : "people"} (${recipients.map(who).join(", ")}): the first to take it gets it. Open for ${rule.claimMinutes} min (rule: ${rule.name}).`,
     });
+    notifyLeadOffer(clientId, recipients.map((r) => r.id), rule.claimMinutes);
     const c = await brief(clientId);
     if (c) {
       const link = `${site.url}/admin/claims`;
@@ -194,6 +196,7 @@ async function handTo(clientId: string, agent: Agent, expected: string | null, h
   await logClientActivity({ clientId, type: "assigned", body: `${note} → ${who(agent)}`, actorId: null });
   await recordHandout(clientId, agent, how, rule, tried);
   await alertOwner(agent.id, clientId);
+  notifyLeadAssigned(clientId, agent.id, null);
   return true;
 }
 

@@ -1,5 +1,6 @@
 "use server";
 
+import { notifyLeadAssigned } from "@/lib/push-events";
 import { revalidatePath } from "next/cache";
 import { requireFullAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -47,6 +48,7 @@ export async function changeLeadOwner(clientId: string, ownerId: string, expecte
 
   await logClientActivity({ clientId, type: "assigned", body: to ? `Owner changed to ${who}` : "Owner removed: unassigned", actorId: admin.userId });
   if (to) await db.update("users", { last_assigned_at: new Date() }, "id = ?", [to]);
+  notifyLeadAssigned(clientId, to || null, admin.userId);
   revalidatePath("/admin/clients");
   revalidatePath(`/admin/clients/${clientId}`);
   return { ok: true, message: to ? `Owner changed to ${who}.` : "Lead is now unassigned." };
