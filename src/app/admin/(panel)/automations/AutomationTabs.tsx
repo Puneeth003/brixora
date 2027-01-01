@@ -26,7 +26,8 @@ const TABS: { key: AutomationTab; href: string; label: string }[] = [
 export async function AutomationTabs({ active, matches = 0 }: { active: AutomationTab; matches?: number }) {
   const approvals = await pendingApprovalCount();
   return (
-    <nav aria-label="Automations" className="mb-6 max-w-full overflow-x-auto">
+    <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+    <nav aria-label="Automations" className="max-w-full overflow-x-auto">
       <div className="inline-flex gap-0.5 rounded-2xl bg-[var(--s-seg)] p-1">
         {TABS.map((t) => {
           const on = active === t.key;
@@ -47,5 +48,13 @@ export async function AutomationTabs({ active, matches = 0 }: { active: Automati
         })}
       </div>
     </nav>
+      {/* The WhatsApp screens open these two; a way back to them. */}
+      {(active === "replies" || active === "notifications") && (
+        <Link href="/admin/chats" className="btn-secondary inline-flex items-center gap-1.5 px-4 py-2 text-sm">
+          <span aria-hidden>←</span>
+          Back to WhatsApp
+        </Link>
+      )}
+    </div>
   );
 }
