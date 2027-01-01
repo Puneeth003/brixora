@@ -707,7 +707,25 @@ function ThreadPane({ me, now, staff, labels, quickReplies, active }: Props & { 
           ) : !canType ? (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">
               <span>
-                {conv?.last_inbound_at ? "It's been more than 24 hours since their last message." : "They haven't messaged you yet."} WhatsApp only allows an approved template until they reply.
+                {(() => {
+                  // A template went out after their last message: say it's waiting on their reply.
+                  const lastIn = active.items.findLast((m) => m.direction === "in");
+                  const sentAfter = active.items.findLast((m) => m.direction === "out" && m.status !== "failed" && (!lastIn || m.at > lastIn.at));
+                  if (sentAfter) {
+                    const seen = sentAfter.status === "read" ? "read" : sentAfter.status === "delivered" ? "delivered" : "sent";
+                    return (
+                      <>
+                        <strong>Your message was {seen} ({dayLabel(sentAfter.at, now).replace(/^(Today|Yesterday)$/, (w) => w.toLowerCase())}, {clock(sentAfter.at)}).</strong> The chat opens for typing as soon as they reply. That&apos;s
+                        WhatsApp&apos;s rule: a template doesn&apos;t open the chat, only their reply does. Until then you can send another approved template.
+                      </>
+                    );
+                  }
+                  return (
+                    <>
+                      {conv?.last_inbound_at ? "It's been more than 24 hours since their last message." : "They haven't messaged you yet."} WhatsApp only allows an approved template until they reply.
+                    </>
+                  );
+                })()}
               </span>
               <button type="button" onClick={() => setShowTemplates(true)} className="btn-primary !py-2 text-sm">
                 Send template
