@@ -1,5 +1,5 @@
 -- Sample workflow data for the admin panel: submissions in every state, change requests,
--- enquiries, WhatsApp message log and activity. Every name starts with "Sample".
+-- enquiries, WhatsApp message log and activity. Every name starts with "Sample"; people are "Sample" + first name (e.g. "Sample Prakash").
 -- ONLY for a demo / staging database, never the live one: live automations and WhatsApp
 -- alerts would act on these rows. Needs every migration up to 025. Apply after db/seed.sql:
 --   mysql -h HOST -u USER -p DBNAME < db/demo-workflow.sql
@@ -18,10 +18,10 @@ SET @now = UTC_TIMESTAMP(3);
 -- Demo owners
 -- ---------------------------------------------------------------------------
 INSERT INTO users (id, role, name, phone, phone_verified_at, created_at) VALUES
-  ('00000000-0000-4000-8000-0000000000a1', 'owner', 'Sample Anitha Shetty',  '919999900001', @now - INTERVAL 20 DAY, @now - INTERVAL 20 DAY),
-  ('00000000-0000-4000-8000-0000000000a2', 'owner', 'Sample Rahul Kamath',   '919999900002', @now - INTERVAL 12 DAY, @now - INTERVAL 12 DAY),
-  ('00000000-0000-4000-8000-0000000000a3', 'owner', 'Sample Fathima Rizwan', '919999900003', @now - INTERVAL 6 DAY,  @now - INTERVAL 6 DAY),
-  ('00000000-0000-4000-8000-0000000000a4', 'owner', 'Sample Sandeep Pai',    '919999900004', @now - INTERVAL 40 DAY, @now - INTERVAL 40 DAY)
+  ('00000000-0000-4000-8000-0000000000a1', 'owner', 'Sample Anitha',  '919999900001', @now - INTERVAL 20 DAY, @now - INTERVAL 20 DAY),
+  ('00000000-0000-4000-8000-0000000000a2', 'owner', 'Sample Rahul',   '919999900002', @now - INTERVAL 12 DAY, @now - INTERVAL 12 DAY),
+  ('00000000-0000-4000-8000-0000000000a3', 'owner', 'Sample Fathima', '919999900003', @now - INTERVAL 6 DAY,  @now - INTERVAL 6 DAY),
+  ('00000000-0000-4000-8000-0000000000a4', 'owner', 'Sample Sandeep',    '919999900004', @now - INTERVAL 40 DAY, @now - INTERVAL 40 DAY)
 ON DUPLICATE KEY UPDATE name = VALUES(name);
 -- Sample owners never get WhatsApp messages.
 UPDATE users SET wa_opt_out = 1 WHERE id LIKE '00000000-0000-4000-8000-0000000000a_';
@@ -136,7 +136,9 @@ UPDATE properties SET title = CONCAT('Sample ', title)
   WHERE id LIKE '00000000-0000-4000-a000-0000000000__' AND title NOT LIKE 'Sample %';
 UPDATE properties SET verified_at = approved_at
   WHERE id LIKE '00000000-0000-4000-a000-0000000000__' AND approved_at IS NOT NULL AND verified_at IS NULL AND audit_skipped_at IS NULL;
-UPDATE enquiries SET name = CONCAT('Sample ', name) WHERE id LIKE '00000000-0000-4000-e000-%' AND name NOT LIKE 'Sample %';
+-- People are "Sample" + first name only, e.g. "Sample Prakash".
+UPDATE enquiries SET name = CONCAT('Sample ', SUBSTRING_INDEX(TRIM(IF(name LIKE 'Sample %', SUBSTRING(name, 8), name)), ' ', 1))
+  WHERE id LIKE '00000000-0000-4000-e000-%';
 
 UPDATE app_config SET value = GREATEST(CAST(value AS UNSIGNED), 34) WHERE name = 'ref_seq';
 
@@ -160,25 +162,25 @@ INSERT IGNORE INTO change_requests (id, property_id, type, proposed, status, req
 -- Enquiries (some today, one not forwarded)
 -- ---------------------------------------------------------------------------
 INSERT IGNORE INTO enquiries (id, property_id, name, phone, message, created_at, forwarded, forward_error) VALUES
-  ('00000000-0000-4000-e000-000000000001', '00000000-0000-4000-8000-000000000001', 'Sample Prakash Rao',     '919845011111', 'Is the price negotiable? Looking to buy within 2 months.', @now - INTERVAL 40 MINUTE, 1, NULL),
-  ('00000000-0000-4000-e000-000000000002', '00000000-0000-4000-8000-000000000002', 'Sample Divya Nayak',     '919845022222', 'We are a family of three. Is it available from 15th?', @now - INTERVAL 3 HOUR, 1, NULL),
-  ('00000000-0000-4000-e000-000000000003', '00000000-0000-4000-8000-000000000006', 'Sample Arjun Bhat',      '919845033333', 'Need office for 25 people, can we visit tomorrow?', @now - INTERVAL 5 HOUR, 0, '(#131030) Recipient phone number not in allowed list'),
-  ('00000000-0000-4000-e000-000000000004', '00000000-0000-4000-8000-000000000003', 'Sample Meera D''Souza',  '919845044444', NULL, @now - INTERVAL 1 DAY, 1, NULL),
-  ('00000000-0000-4000-e000-000000000005', '00000000-0000-4000-8000-000000000009', 'Sample Imran Sheikh',    '919845055555', 'NRI buyer, can you share a video walkthrough?', @now - INTERVAL 2 DAY, 1, NULL),
-  ('00000000-0000-4000-e000-000000000006', '00000000-0000-4000-8000-000000000010', 'Sample Kavya Hegde',     '919845066666', 'Is it okay for two working women?', @now - INTERVAL 3 DAY, 1, NULL),
-  ('00000000-0000-4000-e000-000000000007', '00000000-0000-4000-8000-000000000005', 'Sample Suresh Poojary',  '919845077777', 'Please share survey number and RTC.', @now - INTERVAL 4 DAY, 1, NULL),
-  ('00000000-0000-4000-e000-000000000008', '00000000-0000-4000-8000-000000000001', 'Sample Nisha Kotian',    '919845088888', 'Do you have similar flats in Kadri under 70 L?', @now - INTERVAL 6 DAY, 1, NULL);
+  ('00000000-0000-4000-e000-000000000001', '00000000-0000-4000-8000-000000000001', 'Sample Prakash',     '919845011111', 'Is the price negotiable? Looking to buy within 2 months.', @now - INTERVAL 40 MINUTE, 1, NULL),
+  ('00000000-0000-4000-e000-000000000002', '00000000-0000-4000-8000-000000000002', 'Sample Divya',     '919845022222', 'We are a family of three. Is it available from 15th?', @now - INTERVAL 3 HOUR, 1, NULL),
+  ('00000000-0000-4000-e000-000000000003', '00000000-0000-4000-8000-000000000006', 'Sample Arjun',      '919845033333', 'Need office for 25 people, can we visit tomorrow?', @now - INTERVAL 5 HOUR, 0, '(#131030) Recipient phone number not in allowed list'),
+  ('00000000-0000-4000-e000-000000000004', '00000000-0000-4000-8000-000000000003', 'Sample Meera',  '919845044444', NULL, @now - INTERVAL 1 DAY, 1, NULL),
+  ('00000000-0000-4000-e000-000000000005', '00000000-0000-4000-8000-000000000009', 'Sample Imran',    '919845055555', 'NRI buyer, can you share a video walkthrough?', @now - INTERVAL 2 DAY, 1, NULL),
+  ('00000000-0000-4000-e000-000000000006', '00000000-0000-4000-8000-000000000010', 'Sample Kavya',     '919845066666', 'Is it okay for two working women?', @now - INTERVAL 3 DAY, 1, NULL),
+  ('00000000-0000-4000-e000-000000000007', '00000000-0000-4000-8000-000000000005', 'Sample Suresh',  '919845077777', 'Please share survey number and RTC.', @now - INTERVAL 4 DAY, 1, NULL),
+  ('00000000-0000-4000-e000-000000000008', '00000000-0000-4000-8000-000000000001', 'Sample Nisha',    '919845088888', 'Do you have similar flats in Kadri under 70 L?', @now - INTERVAL 6 DAY, 1, NULL);
 
 -- ---------------------------------------------------------------------------
 -- WhatsApp message log
 -- ---------------------------------------------------------------------------
 INSERT IGNORE INTO messages (id, recipient_phone, template_name, payload, wa_message_id, status, error, attempts, enquiry_id, created_at) VALUES
-  ('00000000-0000-4000-f000-000000000001', '919800000000', 'enquiry_forward', '{"params":["BRX-2026-0001","Sample Prakash Rao","+91 98450 11111","Is the price negotiable? Looking to buy within 2 months.","http://localhost:3001/properties/BRX-2026-0001"]}', 'wamid.demo1', 'read', NULL, 1, '00000000-0000-4000-e000-000000000001', @now - INTERVAL 40 MINUTE),
-  ('00000000-0000-4000-f000-000000000002', '919800000000', 'enquiry_forward', '{"params":["BRX-2026-0002","Sample Divya Nayak","+91 98450 22222","We are a family of three. Is it available from 15th?","http://localhost:3001/properties/BRX-2026-0002"]}', 'wamid.demo2', 'delivered', NULL, 1, '00000000-0000-4000-e000-000000000002', @now - INTERVAL 3 HOUR),
-  ('00000000-0000-4000-f000-000000000003', '919800000000', 'enquiry_forward', '{"params":["BRX-2026-0006","Sample Arjun Bhat","+91 98450 33333","Need office for 25 people, can we visit tomorrow?","http://localhost:3001/properties/BRX-2026-0006"]}', NULL, 'failed', '(#131030) Recipient phone number not in allowed list', 2, '00000000-0000-4000-e000-000000000003', @now - INTERVAL 5 HOUR),
-  ('00000000-0000-4000-f000-000000000004', '919999900003', 'submission_received', '{"params":["Sample Fathima Rizwan","BRX-2026-0027"]}', 'wamid.demo4', 'delivered', NULL, 1, NULL, @now - INTERVAL 5 HOUR),
+  ('00000000-0000-4000-f000-000000000001', '919800000000', 'enquiry_forward', '{"params":["BRX-2026-0001","Sample Prakash","+91 98450 11111","Is the price negotiable? Looking to buy within 2 months.","http://localhost:3001/properties/BRX-2026-0001"]}', 'wamid.demo1', 'read', NULL, 1, '00000000-0000-4000-e000-000000000001', @now - INTERVAL 40 MINUTE),
+  ('00000000-0000-4000-f000-000000000002', '919800000000', 'enquiry_forward', '{"params":["BRX-2026-0002","Sample Divya","+91 98450 22222","We are a family of three. Is it available from 15th?","http://localhost:3001/properties/BRX-2026-0002"]}', 'wamid.demo2', 'delivered', NULL, 1, '00000000-0000-4000-e000-000000000002', @now - INTERVAL 3 HOUR),
+  ('00000000-0000-4000-f000-000000000003', '919800000000', 'enquiry_forward', '{"params":["BRX-2026-0006","Sample Arjun","+91 98450 33333","Need office for 25 people, can we visit tomorrow?","http://localhost:3001/properties/BRX-2026-0006"]}', NULL, 'failed', '(#131030) Recipient phone number not in allowed list', 2, '00000000-0000-4000-e000-000000000003', @now - INTERVAL 5 HOUR),
+  ('00000000-0000-4000-f000-000000000004', '919999900003', 'submission_received', '{"params":["Sample Fathima","BRX-2026-0027"]}', 'wamid.demo4', 'delivered', NULL, 1, NULL, @now - INTERVAL 5 HOUR),
   ('00000000-0000-4000-f000-000000000005', '919999900003', 'otp_login', '{"params":["******"]}', 'wamid.demo5', 'read', NULL, 1, NULL, @now - INTERVAL 6 HOUR),
-  ('00000000-0000-4000-f000-000000000006', '919999900002', 'submission_received', '{"params":["Sample Rahul Kamath","BRX-2026-0026"]}', 'wamid.demo6', 'read', NULL, 1, NULL, @now - INTERVAL 30 HOUR),
+  ('00000000-0000-4000-f000-000000000006', '919999900002', 'submission_received', '{"params":["Sample Rahul","BRX-2026-0026"]}', 'wamid.demo6', 'read', NULL, 1, NULL, @now - INTERVAL 30 HOUR),
   ('00000000-0000-4000-f000-000000000007', '919999900002', 'listing_rejected', '{"params":["BRX-2026-0029","Please add a clear title, a proper description and photos of the rooms."]}', 'wamid.demo7', 'read', NULL, 1, NULL, @now - INTERVAL 7 DAY),
   ('00000000-0000-4000-f000-000000000008', '919999900004', 'change_received', '{"params":["BRX-2026-0030","Mark as sold"]}', NULL, 'failed', 'Message undeliverable', 1, NULL, @now - INTERVAL 1 DAY),
   ('00000000-0000-4000-f000-000000000009', '919999900001', 'sold_confirmed', '{"params":["BRX-2026-0031"]}', 'wamid.demo9', 'delivered', NULL, 1, NULL, @now - INTERVAL 10 DAY);

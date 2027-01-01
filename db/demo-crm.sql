@@ -2,7 +2,8 @@
 -- in every stage with timelines, tags, reminders and site visits, deals (closed, in
 -- progress, commission pending), a shortlist link, matches waiting for approval, WhatsApp
 -- live chats, a sent broadcast, teams, the audit flow (visit booked, audit passed, audit
--- skipped) and a partner's listing. Every name starts with "Sample".
+-- skipped) and a partner's listing. Every name starts with "Sample"; people are "Sample" +
+-- first name only (e.g. "Sample Priya").
 --
 -- ONLY for a demo / staging database, never the live one: live automations, match alerts and
 -- WhatsApp notifications would act on these rows. Every sample phone number is put on the
@@ -38,11 +39,11 @@ SET @reshma  = '00000000-0000-4000-8000-0000000000b6';  -- agent, Sale desk (own
 -- Staff (no phone numbers, so no team alerts go out for them)
 -- ---------------------------------------------------------------------------
 INSERT INTO users (id, role, is_active, agent_type, desk, name, email, company, rera_no, commission_pct, notes, wa_opt_out, created_at) VALUES
-  (@priya,   'agent', 1, 'agent',   'buy',  'Sample Priya Shenoy',  'sample.priya@example.com',   NULL, 'PRM/KA/RERA/1257/AG/0101', 1.00, 'Buyers, Kadri–Bejai belt.', 1, @now - INTERVAL 90 DAY),
-  (@karthik, 'agent', 1, 'agent',   'rent', 'Sample Karthik Rai',   'sample.karthik@example.com', NULL, NULL, 1.00, 'Rentals and commercial.', 1, @now - INTERVAL 60 DAY),
-  (@ashwin,  'agent', 1, 'broker',  NULL,   'Sample Ashwin Mendon', 'sample.ashwin@example.com',  'Sample Coastline Realty', 'PRM/KA/RERA/1257/AG/0442', 0.50, 'Channel partner for Surathkal / Mulki.', 1, @now - INTERVAL 45 DAY),
-  (@nikhil,  'agent', 1, 'auditor', NULL,   'Sample Nikhil Salian', 'sample.nikhil@example.com',  NULL, NULL, NULL, 'Field auditor: site visits before approval.', 1, @now - INTERVAL 30 DAY),
-  (@reshma,  'agent', 1, 'agent',   'sale', 'Sample Reshma Alva',   'sample.reshma@example.com',  NULL, NULL, 1.00, 'Owners selling; takes seller leads.', 1, @now - INTERVAL 20 DAY)
+  (@priya,   'agent', 1, 'agent',   'buy',  'Sample Priya',  'sample.priya@example.com',   NULL, 'PRM/KA/RERA/1257/AG/0101', 1.00, 'Buyers, Kadri–Bejai belt.', 1, @now - INTERVAL 90 DAY),
+  (@karthik, 'agent', 1, 'agent',   'rent', 'Sample Karthik',   'sample.karthik@example.com', NULL, NULL, 1.00, 'Rentals and commercial.', 1, @now - INTERVAL 60 DAY),
+  (@ashwin,  'agent', 1, 'broker',  NULL,   'Sample Ashwin', 'sample.ashwin@example.com',  'Sample Coastline Realty', 'PRM/KA/RERA/1257/AG/0442', 0.50, 'Channel partner for Surathkal / Mulki.', 1, @now - INTERVAL 45 DAY),
+  (@nikhil,  'agent', 1, 'auditor', NULL,   'Sample Nikhil', 'sample.nikhil@example.com',  NULL, NULL, NULL, 'Field auditor: site visits before approval.', 1, @now - INTERVAL 30 DAY),
+  (@reshma,  'agent', 1, 'agent',   'sale', 'Sample Reshma',   'sample.reshma@example.com',  NULL, NULL, 1.00, 'Owners selling; takes seller leads.', 1, @now - INTERVAL 20 DAY)
 ON DUPLICATE KEY UPDATE name = VALUES(name), email = VALUES(email), agent_type = VALUES(agent_type), desk = VALUES(desk), company = VALUES(company), wa_opt_out = 1;
 
 -- ---------------------------------------------------------------------------
@@ -52,47 +53,47 @@ INSERT INTO clients (id, name, phone, email, type, desk, status, source, listing
   budget_min, budget_max, deal_value, temperature, notes, lost_reason, property_id, assigned_to, broker_id,
   next_follow_up, last_contact_at, first_contact_at, stage_changed_at, created_by, created_at) VALUES
   -- Website enquirers
-  ('00000000-0000-4000-c100-000000000011', 'Sample Prakash Rao', '919845011111', NULL, 'buyer', 'buy', 'contacted', 'website', 'sale',
+  ('00000000-0000-4000-c100-000000000011', 'Sample Prakash', '919845011111', NULL, 'buyer', 'buy', 'contacted', 'website', 'sale',
    '["apartment"]', 'Kadri, Bejai', 3, 7000000, 9000000, NULL, 'warm', 'Wants east-facing, ready to move.', NULL,
    '00000000-0000-4000-8000-000000000001', @priya, NULL, @now - INTERVAL 2 HOUR, @now - INTERVAL 1 DAY, @now - INTERVAL 30 MINUTE, @now - INTERVAL 1 DAY, NULL, @now - INTERVAL 40 MINUTE),
-  ('00000000-0000-4000-c100-000000000012', 'Sample Divya Nayak', '919845022222', 'divya.n@example.com', 'tenant', 'rent', 'site_visit', 'website', 'rent',
+  ('00000000-0000-4000-c100-000000000012', 'Sample Divya', '919845022222', 'divya.n@example.com', 'tenant', 'rent', 'site_visit', 'website', 'rent',
    '["apartment"]', 'Bejai, Kodialbail', 2, NULL, 25000, NULL, 'hot', 'Family of three, 2-year lease.', NULL,
    '00000000-0000-4000-8000-000000000002', @karthik, NULL, @now + INTERVAL 1 DAY, @now - INTERVAL 3 HOUR, @now - INTERVAL 160 MINUTE, @now - INTERVAL 3 HOUR, NULL, @now - INTERVAL 3 HOUR),
-  ('00000000-0000-4000-c100-000000000013', 'Sample Arjun Bhat', '919845033333', NULL, 'tenant', 'rent', 'new', 'website', 'rent',
+  ('00000000-0000-4000-c100-000000000013', 'Sample Arjun', '919845033333', NULL, 'tenant', 'rent', 'new', 'website', 'rent',
    '["office"]', 'Hampankatta', NULL, NULL, 160000, NULL, NULL, 'Office for 25 people.', NULL,
    '00000000-0000-4000-8000-000000000006', @karthik, NULL, @now + INTERVAL 3 HOUR, NULL, NULL, @now - INTERVAL 5 HOUR, NULL, @now - INTERVAL 5 HOUR),
-  ('00000000-0000-4000-c100-000000000014', 'Sample Meera D''Souza', '919845044444', NULL, 'buyer', 'buy', 'negotiation', 'website', 'sale',
+  ('00000000-0000-4000-c100-000000000014', 'Sample Meera', '919845044444', NULL, 'buyer', 'buy', 'negotiation', 'website', 'sale',
    '["villa","independent_house"]', 'Derebail, Kottara', 4, 25000000, 35000000, NULL, 'hot', 'Second visit with parents on Sunday.', NULL,
    '00000000-0000-4000-8000-000000000003', @priya, NULL, @now + INTERVAL 2 DAY, @now - INTERVAL 2 DAY, @now - INTERVAL 23 HOUR, @now - INTERVAL 2 DAY, NULL, @now - INTERVAL 1 DAY),
-  ('00000000-0000-4000-c100-000000000015', 'Sample Imran Sheikh', '919845055555', NULL, 'buyer', 'buy', 'won', 'website', 'sale',
+  ('00000000-0000-4000-c100-000000000015', 'Sample Imran', '919845055555', NULL, 'buyer', 'buy', 'won', 'website', 'sale',
    '["apartment"]', 'Lalbagh', 3, 14000000, 17000000, 16000000, NULL, 'NRI buyer, closed via video walkthrough.', NULL,
    '00000000-0000-4000-8000-000000000009', @priya, @ashwin, NULL, @now - INTERVAL 12 DAY, @now - INTERVAL 2 DAY, @now - INTERVAL 12 DAY, NULL, @now - INTERVAL 30 DAY),
-  ('00000000-0000-4000-c100-000000000016', 'Sample Kavya Hegde', '919845066666', NULL, 'tenant', 'rent', 'lost', 'website', 'rent',
+  ('00000000-0000-4000-c100-000000000016', 'Sample Kavya', '919845066666', NULL, 'tenant', 'rent', 'lost', 'website', 'rent',
    '["apartment"]', 'Kankanady', 1, NULL, 12000, NULL, 'cold', NULL, 'Found a flat through a relative',
    '00000000-0000-4000-8000-000000000010', @karthik, NULL, NULL, @now - INTERVAL 2 DAY, @now - INTERVAL 3 DAY, @now - INTERVAL 2 DAY, NULL, @now - INTERVAL 3 DAY),
-  ('00000000-0000-4000-c100-000000000017', 'Sample Suresh Poojary', '919845077777', NULL, 'investor', 'buy', 'new', 'website', 'sale',
+  ('00000000-0000-4000-c100-000000000017', 'Sample Suresh', '919845077777', NULL, 'investor', 'buy', 'new', 'website', 'sale',
    '["plot"]', 'Surathkal', NULL, 4000000, 7000000, NULL, NULL, 'Asked for survey number and RTC.', NULL,
    '00000000-0000-4000-8000-000000000005', NULL, NULL, NULL, NULL, NULL, @now - INTERVAL 4 DAY, NULL, @now - INTERVAL 4 DAY),
-  ('00000000-0000-4000-c100-000000000018', 'Sample Nisha Kotian', '919845088888', NULL, 'buyer', 'buy', 'new', 'website', 'sale',
+  ('00000000-0000-4000-c100-000000000018', 'Sample Nisha', '919845088888', NULL, 'buyer', 'buy', 'new', 'website', 'sale',
    '["apartment"]', 'Kadri', 2, NULL, 7000000, NULL, NULL, 'Similar flats in Kadri under 70 L.', NULL,
    '00000000-0000-4000-8000-000000000001', NULL, NULL, NULL, NULL, NULL, @now - INTERVAL 6 DAY, NULL, @now - INTERVAL 6 DAY),
-  ('00000000-0000-4000-c100-000000000019', 'Sample Lavanya Kamath', '919811100006', NULL, 'buyer', 'buy', 'won', 'facebook_ads', 'sale',
+  ('00000000-0000-4000-c100-000000000019', 'Sample Lavanya', '919811100006', NULL, 'buyer', 'buy', 'won', 'facebook_ads', 'sale',
    '["independent_house"]', 'Urwa', 3, 9000000, 10000000, 9800000, NULL, 'Came from the Facebook lead form. Agreement signed.', NULL,
    '00000000-0000-4000-8000-000000000007', @priya, NULL, NULL, @now - INTERVAL 1 DAY, @now - INTERVAL 20 DAY, @now - INTERVAL 1 DAY, NULL, @now - INTERVAL 21 DAY),
   -- Walk-in, phone, partner and referral leads
-  ('00000000-0000-4000-c100-000000000001', 'Sample Ganesh Acharya', '919811100001', 'ganesh.a@example.com', 'buyer', 'buy', 'new', 'walk_in', 'sale',
+  ('00000000-0000-4000-c100-000000000001', 'Sample Ganesh', '919811100001', 'ganesh.a@example.com', 'buyer', 'buy', 'new', 'walk_in', 'sale',
    '["apartment"]', 'Kodialbail, Lalbagh', 3, 9000000, 13000000, NULL, 'warm', 'Walked into the office, wants ready-to-move.', NULL,
    NULL, @priya, NULL, @now + INTERVAL 5 HOUR, NULL, NULL, @now - INTERVAL 1 DAY, @priya, @now - INTERVAL 1 DAY),
-  ('00000000-0000-4000-c100-000000000002', 'Sample Sowmya Bhandary', '919811100002', NULL, 'seller', 'sale', 'contacted', 'phone', 'sale',
+  ('00000000-0000-4000-c100-000000000002', 'Sample Sowmya', '919811100002', NULL, 'seller', 'sale', 'contacted', 'phone', 'sale',
    '["independent_house"]', 'Urwa', NULL, NULL, NULL, NULL, 'warm', 'Selling her parents'' house in Urwa. Photos next week.', NULL,
    NULL, @reshma, NULL, @now - INTERVAL 1 DAY, @now - INTERVAL 4 DAY, @now - INTERVAL 6 DAY, @now - INTERVAL 4 DAY, @reshma, @now - INTERVAL 6 DAY),
-  ('00000000-0000-4000-c100-000000000003', 'Sample Mohammed Arif', '919811100003', NULL, 'investor', 'buy', 'negotiation', 'broker', 'sale',
+  ('00000000-0000-4000-c100-000000000003', 'Sample Mohammed', '919811100003', NULL, 'investor', 'buy', 'negotiation', 'broker', 'sale',
    '["plot"]', 'Surathkal, Mulki', NULL, 4000000, 8000000, NULL, 'hot', 'Plots near NITK for rental cottages.', NULL,
    '00000000-0000-4000-8000-000000000005', @priya, @ashwin, @now + INTERVAL 1 DAY, @now - INTERVAL 1 DAY, @now - INTERVAL 14 DAY, @now - INTERVAL 1 DAY, @ashwin, @now - INTERVAL 15 DAY),
-  ('00000000-0000-4000-c100-000000000004', 'Sample Deepa & Vinay Pai', '919811100004', NULL, 'tenant', 'rent', 'new', 'whatsapp', 'rent',
+  ('00000000-0000-4000-c100-000000000004', 'Sample Deepa', '919811100004', NULL, 'tenant', 'rent', 'new', 'whatsapp', 'rent',
    '["apartment"]', 'Kadri', 2, 15000, 22000, NULL, NULL, 'Moving from Bengaluru next month.', NULL,
    NULL, NULL, NULL, NULL, NULL, NULL, @now - INTERVAL 3 HOUR, NULL, @now - INTERVAL 3 HOUR),
-  ('00000000-0000-4000-c100-000000000005', 'Sample Ramesh Kotian', '919811100005', NULL, 'landlord', 'rent', 'won', 'referral', 'rent',
+  ('00000000-0000-4000-c100-000000000005', 'Sample Ramesh', '919811100005', NULL, 'landlord', 'rent', 'won', 'referral', 'rent',
    '["shop"]', 'Falnir', NULL, NULL, NULL, 180000, NULL, 'Let his Falnir showroom through us.', NULL,
    '00000000-0000-4000-8000-000000000008', @karthik, NULL, NULL, @now - INTERVAL 20 DAY, @now - INTERVAL 39 DAY, @now - INTERVAL 20 DAY, @karthik, @now - INTERVAL 40 DAY)
 ON DUPLICATE KEY UPDATE name = VALUES(name);
@@ -220,7 +221,7 @@ INSERT IGNORE INTO lead_match_drafts (id, client_id, kind, property_ids, status,
 INSERT INTO wa_conversations (phone, profile_name, client_id, status, assigned_to, labels, starred, unread, last_message_at, last_inbound_at, last_preview, last_direction, created_at) VALUES
   ('919845022222', 'Sample Divya', '00000000-0000-4000-c100-000000000012', 'open', @karthik, '["Sample rent"]', 1, 1,
    @now - INTERVAL 40 MINUTE, @now - INTERVAL 40 MINUTE, 'Can the owner do 20,000 if we sign for 2 years?', 'in', @now - INTERVAL 1 DAY),
-  ('919811100004', 'Sample Deepa Pai', '00000000-0000-4000-c100-000000000004', 'pending', NULL, NULL, 0, 2,
+  ('919811100004', 'Sample Deepa', '00000000-0000-4000-c100-000000000004', 'pending', NULL, NULL, 0, 2,
    @now - INTERVAL 3 HOUR, @now - INTERVAL 3 HOUR, 'Any 2 BHK in Kadri around 20k?', 'in', @now - INTERVAL 3 HOUR),
   ('919845055555', 'Sample Imran', '00000000-0000-4000-c100-000000000015', 'resolved', @priya, NULL, 0, 0,
    @now - INTERVAL 11 DAY, @now - INTERVAL 11 DAY, 'Thank you, all the best!', 'out', @now - INTERVAL 20 DAY)
@@ -241,9 +242,9 @@ INSERT INTO broadcasts (id, name, template_name, template_lang, template_categor
    '{"picked":["00000000-0000-4000-c100-000000000011","00000000-0000-4000-c100-000000000014","00000000-0000-4000-c100-000000000001"]}', 'done', @now - INTERVAL 3 DAY, @now - INTERVAL 3 DAY, @now - INTERVAL 3 DAY, @now - INTERVAL 3 DAY)
 ON DUPLICATE KEY UPDATE name = VALUES(name);
 INSERT IGNORE INTO broadcast_recipients (broadcast_id, phone, name, params, status, sent_at, replied_at) VALUES
-  ('00000000-0000-4000-c960-000000000001', '919845011111', 'Sample Prakash Rao', '{"body":["Sample Prakash","Mangalore"],"header":[]}', 'read', @now - INTERVAL 3 DAY, @now - INTERVAL 2 DAY),
-  ('00000000-0000-4000-c960-000000000001', '919845044444', 'Sample Meera D''Souza', '{"body":["Sample Meera","Mangalore"],"header":[]}', 'delivered', @now - INTERVAL 3 DAY, NULL),
-  ('00000000-0000-4000-c960-000000000001', '919811100001', 'Sample Ganesh Acharya', '{"body":["Sample Ganesh","Mangalore"],"header":[]}', 'failed', NULL, NULL);
+  ('00000000-0000-4000-c960-000000000001', '919845011111', 'Sample Prakash', '{"body":["Sample Prakash","Mangalore"],"header":[]}', 'read', @now - INTERVAL 3 DAY, @now - INTERVAL 2 DAY),
+  ('00000000-0000-4000-c960-000000000001', '919845044444', 'Sample Meera', '{"body":["Sample Meera","Mangalore"],"header":[]}', 'delivered', @now - INTERVAL 3 DAY, NULL),
+  ('00000000-0000-4000-c960-000000000001', '919811100001', 'Sample Ganesh', '{"body":["Sample Ganesh","Mangalore"],"header":[]}', 'failed', NULL, NULL);
 
 -- ---------------------------------------------------------------------------
 -- Teams
@@ -259,7 +260,7 @@ INSERT IGNORE INTO team_members (team_id, user_id, role)
 -- Member account: a visitor (no listings) who made enquiries and saved properties
 -- ---------------------------------------------------------------------------
 INSERT INTO users (id, role, name, phone, email, phone_verified_at, last_login_at, wa_opt_out, created_at) VALUES
-  ('00000000-0000-4000-8000-0000000000a5', 'owner', 'Sample Divya Nayak', '919845022222', 'divya.n@example.com',
+  ('00000000-0000-4000-8000-0000000000a5', 'owner', 'Sample Divya', '919845022222', 'divya.n@example.com',
    @now - INTERVAL 3 DAY, @now - INTERVAL 2 HOUR, 1, @now - INTERVAL 3 DAY)
 ON DUPLICATE KEY UPDATE name = VALUES(name), wa_opt_out = 1;
 UPDATE users SET last_login_at = @now - INTERVAL 1 DAY WHERE id IN ('00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000a3');
