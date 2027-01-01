@@ -1488,157 +1488,187 @@
   border-color: #fecaca;
   background: #fef2f2;
 }
-.leads-ui .dw-hero {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  flex-wrap: wrap;
-  padding: 14px 18px;
-  background: linear-gradient(135deg, #101828, #1d2939);
-  color: #fff;
-}
-.leads-ui .dw-hero-l {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-.leads-ui .dw-hero-val {
-  font-size: 22px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-}
-.leads-ui .dw-hero-val-lbl {
-  font-size: 10.5px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.6px;
-  color: rgba(255, 255, 255, 0.55);
-}
-.leads-ui .dw-hero-chips {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-.leads-ui .dw-hero-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 220px;
-  padding: 6px 11px;
-  border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.12);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  font-size: 12px;
-  font-weight: 600;
-  color: #fff;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.leads-ui .dw-hero-chip svg {
-  width: 13px;
-  height: 13px;
-  opacity: 0.85;
-}
-.leads-ui .dw-hero-chip .dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-}
-.leads-ui .dw-hero-chip.muted {
-  color: rgba(255, 255, 255, 0.6);
-  border-style: dashed;
-}
-.leads-ui .dw-tabs {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
+/* Action-first top: Call / WhatsApp / Full page, the key facts, then temperature, flags, tags. */
+.leads-ui .dw-top {
+  padding: 14px 18px 16px;
   background: #fff;
   border-bottom: 1px solid #eef1f5;
-  padding: 10px 12px 12px;
-  gap: 2px;
+}
+.leads-ui .dw-actions {
+  display: flex;
+  gap: 8px;
+}
+.leads-ui .dw-act {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-radius: 12px;
+  border: 1px solid #e7ebf0;
+  background: #fff;
+  color: var(--lx-text);
+  font-size: 13.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  transition: background 0.12s, border-color 0.12s, box-shadow 0.12s;
+}
+.leads-ui .dw-act svg {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}
+.leads-ui .dw-act:hover {
+  background: var(--lx-hover);
+}
+.leads-ui .dw-act:focus-visible {
+  outline: none;
+  box-shadow: var(--lx-ring);
+}
+.leads-ui .dw-act-call {
+  background: var(--lx-brand);
+  border-color: var(--lx-brand);
+  color: #fff;
+}
+.leads-ui .dw-act-call:hover {
+  background: var(--lx-deep);
+}
+.leads-ui .dw-act-wa {
+  background: #effbf3;
+  border-color: #c6eed5;
+  color: #137a3c;
+}
+.leads-ui .dw-act-wa:hover {
+  background: #e2f7ea;
+}
+.leads-ui .dw-act-icon {
+  flex: 0 0 44px;
+}
+.leads-ui .dw-facts {
+  margin: 14px 0 0;
+  border: 1px solid #eef1f5;
+  border-radius: 14px;
+  overflow: hidden;
+}
+.leads-ui .dw-facts > div {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+}
+.leads-ui .dw-facts > div + div {
+  border-top: 1px solid #f1f3f6;
+}
+.leads-ui .dw-facts dt {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--lx-muted);
+}
+.leads-ui .dw-facts dd {
+  margin: 0;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--lx-text);
+  overflow-wrap: anywhere;
+}
+.leads-ui .dw-stage {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 800;
+}
+.leads-ui .dw-stage .dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.leads-ui .dw-late {
+  color: #dc2626;
+  font-weight: 800;
+}
+.leads-ui .dw-warn {
+  color: #b45309;
+  font-weight: 800;
+}
+.leads-ui .dw-muted {
+  color: var(--lx-muted);
+  font-weight: 500;
+}
+.leads-ui .dw-flags {
+  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+/* Text tabs: one row that scrolls sideways on a phone. */
+.leads-ui .dw-pills {
+  display: flex;
+  gap: 4px;
+  padding: 8px 12px;
+  background: #fff;
+  border-bottom: 1px solid #eef1f5;
+  overflow-x: auto;
+  scrollbar-width: none;
   position: sticky;
   top: 0;
   z-index: 5;
 }
-.leads-ui .dw-tab {
-  flex: 1 1 0;
-  display: flex;
-  flex-direction: column;
+.leads-ui .dw-pills::-webkit-scrollbar {
+  display: none;
+}
+.leads-ui .dw-pill {
+  flex: 0 0 auto;
+  display: inline-flex;
   align-items: center;
-  justify-content: flex-start;
-  gap: 7px;
-  padding: 0;
+  gap: 6px;
+  height: 36px;
+  padding: 0 13px;
   border: none;
+  border-radius: 10px;
   background: transparent;
-  cursor: pointer;
-  font-size: 11px;
-  font-weight: 600;
-  color: #98a2b3;
+  color: var(--lx-muted);
+  font-size: 13px;
+  font-weight: 700;
   white-space: nowrap;
-  transition: color 0.15s;
-  min-width: 0;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
 }
-.leads-ui .dw-tab-ico {
-  width: 40px;
-  height: 40px;
-  border-radius: 13px;
-  background: #f4f6f9;
-  border: 1px solid #eef1f5;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: all 0.18s;
-  color: #667085;
-  position: relative;
+.leads-ui .dw-pill:hover {
+  background: var(--lx-hover);
+  color: var(--lx-text);
 }
-.leads-ui .dw-tab-ico svg {
-  width: 17px;
-  height: 17px;
+.leads-ui .dw-pill.active {
+  background: var(--lx-soft);
+  color: var(--lx-brand);
 }
-.leads-ui .dw-tab-ico .dw-tab-badge {
-  position: absolute;
-  top: -5px;
-  right: -6px;
-  min-width: 17px;
-  height: 17px;
-  padding: 0 4px;
+.leads-ui .dw-pill:focus-visible {
+  outline: none;
+  box-shadow: var(--lx-ring);
+}
+.leads-ui .dw-pill-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
   border-radius: 999px;
   background: var(--lx-ink);
   color: #fff;
-  font-size: 9.5px;
-  font-weight: 800;
-  display: grid;
-  place-items: center;
-  border: 2px solid #fff;
-}
-.leads-ui .dw-tab-lbl {
   font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.2px;
+  font-weight: 800;
+  display: inline-grid;
+  place-items: center;
 }
-.leads-ui .dw-tab:hover {
-  color: #101828;
-}
-.leads-ui .dw-tab:hover .dw-tab-ico {
-  background: color-mix(in srgb, var(--lx-brand) 8%, #fff);
-  border-color: color-mix(in srgb, var(--lx-brand) 22%, #fff);
-  color: var(--lx-brand);
-}
-.leads-ui .dw-tab.active {
-  color: var(--lx-brand);
-}
-.leads-ui .dw-tab.active .dw-tab-ico {
+.leads-ui .dw-pill.active .dw-pill-badge {
   background: var(--lx-brand);
-  border-color: transparent;
-  color: #fff;
-  box-shadow: 0 8px 18px -8px color-mix(in srgb, var(--lx-brand) 70%, transparent);
 }
 .leads-ui .dw-tagstrip {
   display: flex;
@@ -2207,24 +2237,19 @@
   .leads-ui .dw-hd {
     border-radius: 0;
   }
-  .leads-ui .dw-tab-lbl {
-    font-size: 9.5px;
-  }
-  .leads-ui .dw-tab-ico {
-    width: 36px;
-    height: 36px;
+  .leads-ui .dw-top {
+    padding: 12px 14px 14px;
   }
 }
 @media (max-width: 560px) {
   .leads-ui .dw-grid {
     grid-template-columns: 1fr;
   }
-  .leads-ui .dw-tabs {
-    overflow-x: auto;
-    justify-content: flex-start;
-    gap: 8px;
+  .leads-ui .dw-act {
+    font-size: 13px;
+    gap: 6px;
   }
-  .leads-ui .dw-tab {
-    flex: 0 0 56px;
+  .leads-ui .dw-facts > div {
+    grid-template-columns: 78px minmax(0, 1fr);
   }
 }

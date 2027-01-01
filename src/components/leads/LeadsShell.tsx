@@ -128,7 +128,10 @@ function PendingDrawer({ name, onClose, returnFocus }: { name?: string; onClose:
             <IconX />
           </button>
         </div>
-        <div className="dw-hero" style={{ minHeight: 64 }} />
+        <div className="dw-top">
+          <div className="dw-skel h-11" />
+          <div className="dw-skel mt-3 h-28" />
+        </div>
         <div className="dw-body space-y-3">
           <div className="dw-skel h-24" />
           <div className="dw-skel h-40" />

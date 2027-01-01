@@ -6,7 +6,8 @@ import { useLeads, type DrawerTab } from "./LeadsShell";
 import { IconX } from "./icons";
 import { useFocusTrap } from "./useFocusTrap";
 
-// The Luca right-side drawer around one lead: header, dark hero band, icon tabs, tag strip
+// The right-side drawer around one lead: header, the action-first top (call / WhatsApp, key
+// facts, tags), text tabs
 // and the panes (all rendered by the server, LeadDrawer.tsx). Esc, the backdrop and × close
 // it (back to the list URL without ?lead). Tabs switch here, without a server round trip.
 // Focus moves into the drawer, stays there (Tab cycles) and returns to the row on close.
@@ -31,6 +32,7 @@ export function DrawerFrame({
   tabs: DrawerTabDef[];
   /** Avatar, title and header buttons (the close button is added here). */
   header: React.ReactNode;
+  /** The top block under the header (actions, key facts, flags and tags). */
   hero: React.ReactNode;
   strip: React.ReactNode;
   panes: Partial<Record<DrawerTab, React.ReactNode>>;
@@ -109,7 +111,7 @@ export function DrawerFrame({
           )}
         </div>
         {hero}
-        <div className="dw-tabs" role="tablist" aria-label="Lead sections">
+        <div className="dw-pills" role="tablist" aria-label="Lead sections">
           {tabs.map((t) => (
             <button
               key={t.key}
@@ -118,14 +120,11 @@ export function DrawerFrame({
               id={`dw-tab-${t.key}`}
               aria-selected={tab === t.key}
               aria-controls={`dw-pane-${t.key}`}
-              className={`dw-tab${tab === t.key ? " active" : ""}`}
+              className={`dw-pill${tab === t.key ? " active" : ""}`}
               onClick={() => show(t.key)}
             >
-              <span className="dw-tab-ico">
-                {t.icon}
-                {t.badge ? <span className="dw-tab-badge">{t.badge > 99 ? "99+" : t.badge}</span> : null}
-              </span>
-              <span className="dw-tab-lbl">{t.label}</span>
+              {t.label}
+              {t.badge ? <span className="dw-pill-badge">{t.badge > 99 ? "99+" : t.badge}</span> : null}
             </button>
           ))}
         </div>

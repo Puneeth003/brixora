@@ -10,10 +10,8 @@ import { displayPhone, formatDate, formatDateTime, formatPrice } from "@/lib/for
 import { allSources, sourceLabel, sourceOptions } from "@/lib/lead-sources";
 import { findStage, stagesFor } from "@/lib/lead-stages";
 import { allTags, tagsForClient } from "@/lib/lead-tags";
-import { temperatureInfo } from "@/lib/lead-tags-shared";
 import { isLooking } from "@/lib/match";
 import { istInputValue } from "@/lib/time";
-import { requirementSummary } from "@/components/crm/ClientBadges";
 import { ActivityForm, ClientForm } from "@/components/crm/forms";
 import { StagePipeline } from "@/components/crm/stages/StagePipeline";
 import { StageSlaBadge } from "@/components/crm/stages/StageSlaBadge";
@@ -76,7 +74,7 @@ export async function LeadDrawer({ staff, id, tab, now }: { staff: Staff; id: st
   if (!c) return <MissingLead />;
 
   const desk = clientDesk(c);
-  const [stages, sources, tags, library, people, counts, owners] = await Promise.all([
+  const [stages, sources, tags, library, people, counts, owners, recent] = await Promise.all([
     stagesFor(desk),
     allSources(),
     tagsForClient(c.id).catch(() => []),
@@ -90,12 +88,17 @@ export async function LeadDrawer({ staff, id, tab, now }: { staff: Staff; id: st
       [c.id, c.id, c.id, c.id],
     ).catch(() => null),
     staff.role === "admin" ? staffOptions() : Promise.resolve([]),
+    db.all<ActivityRow>(
+      `SELECT a.id, a.type, a.body, a.actor_id, a.created_at, a.edited_at, u.name AS actor_name, p.reference_no
+         FROM client_activities a LEFT JOIN users u ON u.id = a.actor_id LEFT JOIN properties p ON p.id = a.property_id
+        WHERE a.client_id = ? ORDER BY a.created_at DESC LIMIT 3`,
+      [c.id],
+    ).catch(() => [] as ActivityRow[]),
   ]);
   const person = (pid: string | null) => people.find((p) => p.id === pid);
   const agent = person(c.assigned_to);
   const creator = person(c.created_by);
   const stage = findStage(stages, c.status);
-  const temp = temperatureInfo(c.temperature);
   const deskText = DESKS.find((d) => d.value === desk)?.label ?? "";
   const lt = c.listing_type ?? undefined;
   // Sellers and landlords offer a property; buyers, tenants and investors want one. The
@@ -128,9 +131,11 @@ export async function LeadDrawer({ staff, id, tab, now }: { staff: Staff; id: st
     { key: "notes", label: "Notes", icon: <IconNote />, badge: n(counts?.notes) },
     { key: "reminders", label: "Reminders", icon: <IconBell />, badge: n(counts?.reminders) },
     { key: "files", label: "Files", icon: <IconDoc />, badge: n(counts?.files) },
-    { key: "suggestions", label: "Matches", icon: <IconSpark /> },
     { key: "visits", label: "Visits", icon: <IconHome />, badge: n(counts?.visits) },
+    { key: "suggestions", label: "Matches", icon: <IconSpark /> },
   ];
+  // Files last: the least used.
+  tabs.push(tabs.splice(tabs.findIndex((t) => t.key === "files"), 1)[0]!);
 
   const header = (
     <>
@@ -155,65 +160,86 @@ export async function LeadDrawer({ staff, id, tab, now }: { staff: Staff; id: st
     </>
   );
 
-  const hero = (
-    <div className="dw-hero">
-      <div className="dw-hero-l">
-        <span className="dw-hero-val-lbl">{c.deal_value ? "Deal value" : budget ? (ownerSide ? (c.type === "landlord" || c.listing_type === "rent" ? "Expected rent" : "Asking price") : "Budget") : ownerSide ? "Offering" : "Looking for"}</span>
-        <span className="dw-hero-val">{c.deal_value ? formatPrice(Number(c.deal_value), lt) : (budget ?? requirementSummary({ ...c, budget_min: null, budget_max: null }).split(" · ")[0])}</span>
-      </div>
-      <div className="dw-hero-chips">
-        <span className="dw-hero-chip" title="Stage">
-          <span className="dot" style={{ backgroundColor: stage?.color ?? "#94a3b8" }} />
-          {stage?.label ?? c.status}
-        </span>
-        <span className={`dw-hero-chip${agent ? "" : " muted"}`} title="Agent">
-          <IconUser />
-          {agent ? (agent.name ?? agent.email) : "Unassigned"}
-        </span>
-        {deskText && (
-          <span className="dw-hero-chip" title="Desk">
-            <IconLayers />
-            {deskText}
-          </span>
-        )}
-        {temp && (
-          <span className="dw-hero-chip" title={temp.hint}>
-            <span aria-hidden>{temp.icon}</span>
-            {temp.label}
-          </span>
-        )}
-      </div>
-    </div>
-  );
+  const overdue = c.next_follow_up ? new Date(c.next_follow_up).getTime() < now : false;
+  const wantsLine = [
+    intent,
+    c.bedrooms ? (ownerSide ? `${c.bedrooms} BHK` : `${c.bedrooms}+ BHK`) : null,
+    budget,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
-  const strip = (
-    <div className="dw-tagstrip">
-      <div className="ts-row">
-        <span className="ts-lbl">Temp</span>
-        <TemperatureControl clientId={c.id} value={flags.temperature} size="sm" />
-        <span className="ts-spacer" />
-        <a href={`tel:+${c.phone}`} className="ts-act ts-call" title={`Call ${displayPhone(c.phone)}`} aria-label={`Call ${c.name}`}>
+  // Action-first top: the three things people do most, then the facts that decide what to do.
+  const top = (
+    <div className="dw-top">
+      <div className="dw-actions">
+        <a href={`tel:+${c.phone}`} className="dw-act dw-act-call" aria-label={`Call ${c.name}`}>
           <IconPhone />
+          Call
         </a>
-        <a href={`https://wa.me/${c.phone}`} target="_blank" rel="noopener" className="ts-act ts-wa" title="WhatsApp" aria-label={`WhatsApp ${c.name}`}>
+        <a href={`https://wa.me/${c.phone}`} target="_blank" rel="noopener" className="dw-act dw-act-wa" aria-label={`WhatsApp ${c.name}`}>
           <IconWhatsApp />
+          WhatsApp
         </a>
+        <Link href={`/admin/clients/${c.id}`} className="dw-act" title="Open the full lead page">
+          <IconExternal />
+          Full page
+        </Link>
         {c.email && (
-          <a href={`mailto:${c.email}`} className="ts-act ts-mail" title={c.email} aria-label={`Email ${c.name}`}>
+          <a href={`mailto:${c.email}`} className="dw-act dw-act-icon" title={c.email} aria-label={`Email ${c.name}`}>
             <IconMail />
           </a>
         )}
-        <Link href={`/admin/clients/${c.id}`} className="ts-act ts-open" title="Open the full lead page">
-          <IconExternal />
-          Open full page
-        </Link>
       </div>
-      <div className="ts-row">
-        <span className="ts-lbl">Flags</span>
+
+      <dl className="dw-facts">
+        <div>
+          <dt>Stage</dt>
+          <dd>
+            <span className="dw-stage">
+              <span className="dot" style={{ backgroundColor: stage?.color ?? "#94a3b8" }} />
+              {stage?.label ?? c.status}
+            </span>
+            <StageSlaBadge client={c} now={now} />
+          </dd>
+        </div>
+        <div>
+          <dt>Owner</dt>
+          <dd>
+            {staff.role === "admin" ? (
+              <OwnerPicker clientId={c.id} ownerId={c.assigned_to} staff={owners} />
+            ) : agent ? (
+              (agent.name ?? agent.email)
+            ) : (
+              <span className="dw-warn">Unassigned</span>
+            )}
+          </dd>
+        </div>
+        <div>
+          <dt>Follow-up</dt>
+          <dd>{c.next_follow_up ? <span className={overdue ? "dw-late" : ""}>{overdue ? "Overdue · " : ""}{formatDateTime(c.next_follow_up)}</span> : <span className="dw-muted">Not planned</span>}</dd>
+        </div>
+        <div>
+          <dt>{ownerSide ? "Offers" : "Wants"}</dt>
+          <dd>{wantsLine}</dd>
+        </div>
+        {c.localities && (
+          <div>
+            <dt>{ownerSide ? "Locality" : "Areas"}</dt>
+            <dd>{c.localities}</dd>
+          </div>
+        )}
+        {c.deal_value ? (
+          <div>
+            <dt>Deal value</dt>
+            <dd className="font-extrabold">{formatPrice(Number(c.deal_value), lt)}</dd>
+          </div>
+        ) : null}
+      </dl>
+
+      <div className="dw-flags">
+        <TemperatureControl clientId={c.id} value={flags.temperature} size="sm" />
         <FlagToggles clientId={c.id} state={flags} size="sm" />
-      </div>
-      <div className="ts-row">
-        <span className="ts-lbl">Tags</span>
         <TagEditor clientId={c.id} tags={tags} library={library} canCreate={staff.role === "admin"} />
       </div>
     </div>
@@ -230,12 +256,36 @@ export async function LeadDrawer({ staff, id, tab, now }: { staff: Staff; id: st
     <>
       <section className="dw-card">
         <div className="dw-card-hd">
-          <IconLayers /> Stage
-          <span className="ml-auto normal-case tracking-normal">
-            <StageSlaBadge client={c} now={now} />
-          </span>
+          <IconLayers /> Move stage
         </div>
         <StagePipeline client={c} staff={staff} />
+      </section>
+
+      <section className="dw-card">
+        <div className="dw-card-hd">
+          <IconClock /> Latest activity
+        </div>
+        {recent.length ? (
+          <ol className="act-list">
+            {recent.map((a) => (
+              <li key={a.id} className="act-item">
+                <span className="act-dot" style={{ "--dotc": DOT[a.type] ?? "#64748b" } as React.CSSProperties}>
+                  <ActivityIcon type={a.type} />
+                </span>
+                <div className="act-body">
+                  <strong>{label(ACTIVITY_TYPES, a.type)}</strong>{" "}
+                  <small>
+                    {a.actor_name ? `${a.actor_name} · ` : ""}
+                    {formatDateTime(a.created_at)}
+                  </small>
+                  {a.body && <p className="act-text line-clamp-2">{a.body}</p>}
+                </div>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="dw-empty">Nothing logged yet. Log a call or note in the Activity tab.</p>
+        )}
       </section>
 
       <section className="dw-card">
@@ -246,18 +296,8 @@ export async function LeadDrawer({ staff, id, tab, now }: { staff: Staff; id: st
           {field("Mobile", <a href={`tel:+${c.phone}`}>{displayPhone(c.phone)}</a>)}
           {field("Alternate phone", c.alt_phone)}
           {field("Email", c.email ? <a href={`mailto:${c.email}`}>{c.email}</a> : null, true)}
-          {staff.role === "admin" ? (
-            <div className="dw-field">
-              <div className="dw-field-lbl">Owner</div>
-              <div className="dw-field-val">
-                <OwnerPicker clientId={c.id} ownerId={c.assigned_to} staff={owners} />
-              </div>
-            </div>
-          ) : (
-            field("Owner", agent ? (agent.name ?? agent.email) : null)
-          )}
           {field("Source", sourceLabel(sources, c.source))}
-          {field("Next follow-up", c.next_follow_up ? <span className={new Date(c.next_follow_up).getTime() < now ? "font-bold text-red-600" : ""}>{formatDateTime(c.next_follow_up)}</span> : null)}
+          {field("Desk", deskText || null)}
           {field("Last contact", c.last_contact_at ? formatDateTime(c.last_contact_at) : null)}
           {field("Added", `${formatDateTime(c.created_at)}${creator ? ` · by ${creator.name ?? creator.email}` : ""}`, true)}
         </div>
@@ -269,9 +309,7 @@ export async function LeadDrawer({ staff, id, tab, now }: { staff: Staff; id: st
         </div>
         <div className="dw-grid">
           {field("Lead", `${label(CLIENT_TYPES, c.type)} · ${intent.toLowerCase()}`)}
-          {field("Bedrooms", c.bedrooms ? (ownerSide ? `${c.bedrooms} BHK` : `${c.bedrooms}+ BHK`) : null)}
-          {field(ownerSide ? (c.type === "landlord" || c.listing_type === "rent" ? "Expected rent" : "Asking price") : "Budget", budget, true)}
-          {field(ownerSide ? "Locality" : "Localities", c.localities, true)}
+          {field(ownerSide ? (c.type === "landlord" || c.listing_type === "rent" ? "Expected rent" : "Asking price") : "Budget", budget)}
           {field("Property types", c.property_types?.length ? c.property_types.join(", ").replace(/_/g, " ") : null, true)}
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -304,8 +342,8 @@ export async function LeadDrawer({ staff, id, tab, now }: { staff: Staff; id: st
       initialTab={tab}
       tabs={tabs}
       header={header}
-      hero={hero}
-      strip={strip}
+      hero={top}
+      strip={null}
       panes={{
         overview,
         activity: (
