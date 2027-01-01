@@ -20,6 +20,7 @@ styled components. Never ship the browser's/system's default look.
 | `window.confirm()` / `alert()` / `prompt()`                   | `useConfirm()` — `src/components/ConfirmDialog.tsx`, or an inline message |
 | Browser validation bubbles ("Please fill out this field")     | Inline error text under the field (see `PostWizard` / `Dropdown`'s `onInvalid`) |
 | Menus / panels                                                | Styled popovers like `ProfileMenu` or `ListingRemoveMenu`      |
+| `title="…"` hover tooltips with details                       | `HoverCard` — `src/components/HoverCard.tsx` (see the Calendar) |
 
 - Both components submit the same values as the native controls (hidden input), so server
   code doesn't change when swapping.

@@ -117,24 +117,6 @@ export function remindersInBucket(staff: Staff, owner: ReminderOwner, bucket: Re
   ]);
 }
 
-/** Open reminders between `from` and `to` (UTC ms) for the Calendar: own, or everyone's for admins. */
-export function remindersInRange(staff: Staff, from: number, to: number) {
-  const scope = listScope(staff, { kind: staff.role === "admin" ? "all" : "mine" });
-  return db.all<ReminderItem>(
-    `${SELECT} WHERE ${scope.sql} AND r.done_at IS NULL AND r.remind_at >= ? AND r.remind_at < ? ORDER BY r.remind_at ASC LIMIT 500`,
-    [...scope.values, new Date(from), new Date(to)],
-  );
-}
-
-/** Open reminders already overdue (Calendar banner): own, or everyone's for admins. */
-export function overdueReminderCount(staff: Staff, now: number) {
-  const scope = listScope(staff, { kind: staff.role === "admin" ? "all" : "mine" });
-  return db.count(`SELECT COUNT(*) FROM lead_reminders r JOIN clients c ON c.id = r.client_id WHERE ${scope.sql} AND r.done_at IS NULL AND r.remind_at < ?`, [
-    ...scope.values,
-    new Date(now),
-  ]);
-}
-
 /**
  * Open reminders for this staff member due by the end of today (sidebar badge), on leads
  * they can see and not in Trash (the same rows My reminders lists). Never throws.
